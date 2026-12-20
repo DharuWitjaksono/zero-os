@@ -96,7 +96,7 @@ echo "1. Build uefi-loader..."
 cargo build ${LOCK_FLAG} -p uefi-loader --target x86_64-unknown-uefi
 
 echo "2. Build zero-kernel (boot_ok + qemu-debug-exit)..."
-RUSTFLAGS="-C link-arg=-Tlinker/zero-kernel.ld" \
+RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \
     cargo build ${LOCK_FLAG} -p zero-kernel --target x86_64-unknown-none --features qemu-debug-exit
 
 ESP_OK="target/rg01-esp-ok"
@@ -108,7 +108,7 @@ cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_OK}/EFI/ZERO/zero-kernel.
 run_qemu_case "boot_ok" "${ESP_OK}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "ZERO_BOOT_OK"
 
 echo "3. Build zero-kernel (test-panic + qemu-debug-exit)..."
-RUSTFLAGS="-C link-arg=-Tlinker/zero-kernel.ld" \
+RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \
     cargo build ${LOCK_FLAG} -p zero-kernel --target x86_64-unknown-none --features "test-panic,qemu-debug-exit"
 
 ESP_PANIC="target/rg01-esp-panic"
