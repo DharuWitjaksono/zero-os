@@ -148,7 +148,7 @@ impl LegacyVirtQueue {
 
 #[repr(C, align(4096))]
 pub struct VirtioNetDmaBuffers {
-    pub tx_buf: [u8; 256],
+    pub tx_buf: [u8; 2048],
     pub rx_buf: [u8; 2048],
 }
 
@@ -161,7 +161,7 @@ impl Default for VirtioNetDmaBuffers {
 impl VirtioNetDmaBuffers {
     pub const fn new() -> Self {
         Self {
-            tx_buf: [0u8; 256],
+            tx_buf: [0u8; 2048],
             rx_buf: [0u8; 2048],
         }
     }
