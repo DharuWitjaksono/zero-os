@@ -1,4 +1,4 @@
-use crate::serial;
+use crate::{percpu::MAX_CPUS, serial};
 use arch::{
     Gdt64, Idt64, Tss64, DOUBLE_FAULT_IST_INDEX, DOUBLE_FAULT_VECTOR, KERNEL_CODE_SELECTOR,
     KERNEL_DATA_SELECTOR, PAGE_FAULT_VECTOR, PIC1_OFFSET, PIC2_OFFSET, TIMER_VECTOR, TSS_SELECTOR,
@@ -22,11 +22,14 @@ const DOUBLE_FAULT_STACK_SIZE: usize = 16 * 1024;
 const TARGET_TIMER_HZ: u32 = 100;
 
 #[repr(C, align(16))]
+#[derive(Copy, Clone)]
 struct AlignedStack([u8; DOUBLE_FAULT_STACK_SIZE]);
 
-static mut DOUBLE_FAULT_STACK: AlignedStack = AlignedStack([0; DOUBLE_FAULT_STACK_SIZE]);
-static mut TSS: Tss64 = Tss64::new();
-static mut GDT: Gdt64 = Gdt64::new();
+static mut DOUBLE_FAULT_STACKS: [AlignedStack; MAX_CPUS] =
+    [AlignedStack([0; DOUBLE_FAULT_STACK_SIZE]); MAX_CPUS];
+static mut TSS_LIST: [Tss64; MAX_CPUS] = [const { Tss64::new() }; MAX_CPUS];
+static mut GDT_LIST: [Gdt64; MAX_CPUS] = [const { Gdt64::new() }; MAX_CPUS];
+// Shared read-only across all CPUs once initialized by the BSP.
 static mut IDT: Idt64 = Idt64::new();
 
 static TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
@@ -39,47 +42,61 @@ extern "C" {
 
 global_asm!(
     r#"
-.macro EXC_STUB vec
+.macro EXC_NO_ERR_STUB vec
 .global zero_exc_stub_\vec
 zero_exc_stub_\vec:
     cli
+    push 0
     mov rdi, \vec
+    mov rsi, [rsp]
+    mov rdx, [rsp + 8]
     and rsp, -16
     call zero_exception_handler
 .endm
 
-EXC_STUB 0
-EXC_STUB 1
-EXC_STUB 2
-EXC_STUB 3
-EXC_STUB 4
-EXC_STUB 5
-EXC_STUB 6
-EXC_STUB 7
-EXC_STUB 8
-EXC_STUB 9
-EXC_STUB 10
-EXC_STUB 11
-EXC_STUB 12
-EXC_STUB 13
-EXC_STUB 14
-EXC_STUB 15
-EXC_STUB 16
-EXC_STUB 17
-EXC_STUB 18
-EXC_STUB 19
-EXC_STUB 20
-EXC_STUB 21
-EXC_STUB 22
-EXC_STUB 23
-EXC_STUB 24
-EXC_STUB 25
-EXC_STUB 26
-EXC_STUB 27
-EXC_STUB 28
-EXC_STUB 29
-EXC_STUB 30
-EXC_STUB 31
+.macro EXC_ERR_STUB vec
+.global zero_exc_stub_\vec
+zero_exc_stub_\vec:
+    cli
+    mov rdi, \vec
+    mov rsi, [rsp]
+    mov rdx, [rsp + 8]
+    and rsp, -16
+    call zero_exception_handler
+.endm
+
+EXC_NO_ERR_STUB 0
+EXC_NO_ERR_STUB 1
+EXC_NO_ERR_STUB 2
+EXC_NO_ERR_STUB 3
+EXC_NO_ERR_STUB 4
+EXC_NO_ERR_STUB 5
+EXC_NO_ERR_STUB 6
+EXC_NO_ERR_STUB 7
+EXC_ERR_STUB 8
+EXC_NO_ERR_STUB 9
+EXC_ERR_STUB 10
+EXC_ERR_STUB 11
+EXC_ERR_STUB 12
+EXC_ERR_STUB 13
+EXC_ERR_STUB 14
+EXC_NO_ERR_STUB 15
+EXC_NO_ERR_STUB 16
+EXC_ERR_STUB 17
+EXC_NO_ERR_STUB 18
+EXC_NO_ERR_STUB 19
+EXC_NO_ERR_STUB 20
+EXC_ERR_STUB 21
+EXC_NO_ERR_STUB 22
+EXC_NO_ERR_STUB 23
+EXC_NO_ERR_STUB 24
+EXC_NO_ERR_STUB 25
+EXC_NO_ERR_STUB 26
+EXC_NO_ERR_STUB 27
+EXC_NO_ERR_STUB 28
+EXC_ERR_STUB 29
+EXC_ERR_STUB 30
+EXC_NO_ERR_STUB 31
 
 .section .rodata
 .align 8
@@ -147,6 +164,7 @@ zero_pf_stub:
     cli
     mov rdi, [rsp]
     mov rsi, cr2
+    mov rdx, [rsp + 8]
     and rsp, -16
     call zero_pf_handler
 "#
@@ -163,29 +181,56 @@ unsafe fn io_wait() {
 }
 
 #[no_mangle]
-extern "sysv64" fn zero_exception_handler(vector: u64) -> ! {
-    let _ = writeln!(serial::SerialPort, "CPU_EXCEPTION: vector={}", vector);
+extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) -> ! {
+    if vector == PAGE_FAULT_VECTOR as u64 {
+        let cr2: u64;
+        unsafe {
+            asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags));
+        }
+        let _ = writeln!(
+            serial::SerialPort,
+            "CPU_EXCEPTION: vector={} err=0x{:x} cr2=0x{:x} rip=0x{:x}",
+            vector,
+            err_code,
+            cr2,
+            rip
+        );
+    } else {
+        let _ = writeln!(
+            serial::SerialPort,
+            "CPU_EXCEPTION: vector={} err=0x{:x} rip=0x{:x}",
+            vector,
+            err_code,
+            rip
+        );
+    }
     #[cfg(feature = "qemu-debug-exit")]
     crate::qemu_exit(0x11);
     crate::halt_loop();
 }
 
 #[no_mangle]
-extern "sysv64" fn zero_pf_handler(err_code: u64, cr2: u64) -> ! {
+extern "sysv64" fn zero_pf_handler(err_code: u64, cr2: u64, rip: u64) -> ! {
     let _ = crate::ring3_test::handle_expected_page_fault(err_code, cr2);
     let _ = writeln!(
         serial::SerialPort,
-        "CPU_EXCEPTION: vector=14 err=0x{:x} cr2=0x{:x}",
+        "CPU_EXCEPTION: vector=14 err=0x{:x} cr2=0x{:x} rip=0x{:x}",
         err_code,
-        cr2
+        cr2,
+        rip
     );
     #[cfg(feature = "qemu-debug-exit")]
     crate::qemu_exit(0x11);
     crate::halt_loop();
 }
 
-pub unsafe fn set_tss_rsp0(rsp0: u64) {
-    let tss = &mut *addr_of_mut!(TSS);
+/// Set `TSS_LIST[cpu_id].rsp[0]` for Ring 3 -> Ring 0 trap/interrupt stack switching.
+///
+/// # Safety
+/// Must be called with a unique `cpu_id < MAX_CPUS` for the owning CPU.
+pub unsafe fn set_cpu_tss_rsp0(cpu_id: usize, rsp0: u64) {
+    assert!(cpu_id < MAX_CPUS, "cpu_id exceeds MAX_CPUS");
+    let tss = &mut (*addr_of_mut!(TSS_LIST))[cpu_id];
     tss.rsp[0] = rsp0;
 }
 
@@ -235,12 +280,19 @@ unsafe fn init_pit(hz: u32) {
     outb(PIT_CH0_DATA, ((divisor >> 8) & 0xFF) as u8);
 }
 
-unsafe fn load_gdt_and_tss() {
-    let df_stack_top = (addr_of!(DOUBLE_FAULT_STACK.0) as u64) + DOUBLE_FAULT_STACK_SIZE as u64;
-    let tss = &mut *addr_of_mut!(TSS);
+/// Load a unique GDT, TSS, and Double-Fault IST stack for `cpu_id`.
+///
+/// # Safety
+/// Must be called once per physical CPU with a unique `cpu_id < MAX_CPUS`, and before
+/// `percpu::init_cpu` (because reloading `gs` with selector 0 clears `IA32_GS_BASE`).
+pub unsafe fn load_cpu_gdt_tss(cpu_id: usize) {
+    assert!(cpu_id < MAX_CPUS, "cpu_id exceeds MAX_CPUS");
+    let df_stack_top = (addr_of!((*addr_of!(DOUBLE_FAULT_STACKS))[cpu_id].0) as u64)
+        + DOUBLE_FAULT_STACK_SIZE as u64;
+    let tss = &mut (*addr_of_mut!(TSS_LIST))[cpu_id];
     tss.ist[0] = df_stack_top;
 
-    let gdt = &mut *addr_of_mut!(GDT);
+    let gdt = &mut (*addr_of_mut!(GDT_LIST))[cpu_id];
     gdt.set_tss(addr_of!(*tss) as u64, (size_of::<Tss64>() - 1) as u32)
         .expect("GDT TSS install failed");
 
@@ -272,7 +324,17 @@ unsafe fn load_gdt_and_tss() {
     );
 }
 
-unsafe fn load_idt() {
+/// Load the shared read-only IDT initialized by the BSP.
+///
+/// # Safety
+/// Must only be called after `init_gdt_tss_idt_and_timer` has populated `IDT`.
+pub unsafe fn load_shared_idt() {
+    let idt = &*addr_of!(IDT);
+    let idt_ptr = idt.pointer();
+    asm!("lidt [{0}]", in(reg) &idt_ptr, options(readonly, nostack, preserves_flags));
+}
+
+unsafe fn init_shared_idt() {
     let idt = &mut *addr_of_mut!(IDT);
     let table = &*addr_of!(zero_exc_table);
     for (vec, &handler) in table.iter().enumerate() {
@@ -301,15 +363,14 @@ unsafe fn load_idt() {
     )
     .expect("IDT timer gate install failed");
 
-    let idt_ptr = idt.pointer();
-    asm!("lidt [{0}]", in(reg) &idt_ptr, options(readonly, nostack, preserves_flags));
+    load_shared_idt();
 }
 
 pub fn init_gdt_tss_idt_and_timer() -> u64 {
     unsafe {
         asm!("cli", options(nomem, nostack));
-        load_gdt_and_tss();
-        load_idt();
+        load_cpu_gdt_tss(0);
+        init_shared_idt();
         remap_pic_and_unmask_timer();
         init_pit(TARGET_TIMER_HZ);
         TIMER_TICKS.store(0, Ordering::Relaxed);

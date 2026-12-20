@@ -15,15 +15,13 @@ const USER_MAX_VA: u64 = 0x0000_8000_0000_0000;
 const SYSCALL_ERR_BAD_PTR: u64 = 0xFFFF_FFFF_FFFF_FFFE;
 
 #[repr(C, align(16))]
+#[derive(Copy, Clone)]
 struct SyscallStack([u8; SYSCALL_KSTACK_SIZE]);
 
-static mut SYSCALL_KSTACK: SyscallStack = SyscallStack([0; SYSCALL_KSTACK_SIZE]);
-static mut RING3_TRAP_KSTACK: SyscallStack = SyscallStack([0; SYSCALL_KSTACK_SIZE]);
-
-#[no_mangle]
-static mut RING3_RESUME_RSP: u64 = 0;
-#[no_mangle]
-static mut RING3_RESUME_RIP: u64 = 0;
+static mut SYSCALL_KSTACKS: [SyscallStack; percpu::MAX_CPUS] =
+    [SyscallStack([0; SYSCALL_KSTACK_SIZE]); percpu::MAX_CPUS];
+static mut RING3_TRAP_KSTACKS: [SyscallStack; percpu::MAX_CPUS] =
+    [SyscallStack([0; SYSCALL_KSTACK_SIZE]); percpu::MAX_CPUS];
 
 static RING3_PF_EXPECT_VA: AtomicU64 = AtomicU64::new(0);
 static RING3_PF_ERR_MASK: AtomicU64 = AtomicU64::new(0x5);
@@ -84,7 +82,7 @@ zero_syscall_entry:
     swapgs
     sysretq
 2:
-    swapgs
+    // Keep GS pointing at this CPU's PerCpu block so zero_ring3_resume reads gs:[40]/gs:[48].
     jmp zero_ring3_resume
 
 .global zero_ring3_launch
@@ -95,9 +93,10 @@ zero_ring3_launch:
     push r13
     push r14
     push r15
-    mov [rip + RING3_RESUME_RSP], rsp
+    // Save kernel resume frame in PerCpu (40 = ring3_resume_rsp, 48 = ring3_resume_rip).
+    mov gs:[40], rsp
     lea rax, [rip + 1f]
-    mov [rip + RING3_RESUME_RIP], rax
+    mov gs:[48], rax
     push rdx
     push rsi
     push 0x002
@@ -115,8 +114,8 @@ zero_ring3_launch:
 
 .global zero_ring3_resume
 zero_ring3_resume:
-    mov rsp, [rip + RING3_RESUME_RSP]
-    jmp [rip + RING3_RESUME_RIP]
+    mov rsp, gs:[40]
+    jmp gs:[48]
 "#
 );
 
@@ -240,10 +239,10 @@ pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
 /// (`USER_CODE_SELECTOR`/`USER_DATA_SELECTOR`), verify `syscall`/`sysretq` roundtrip,
 /// real Ring 3 negative pointer rejections (`nr = 3`), and supervisor-read `#PF` isolation.
 pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -> Ring3Result {
-    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
-    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
     percpu::set_syscall_kstack_top(0, syscall_kstack_top);
-    arch_x86::set_tss_rsp0(trap_kstack_top);
+    arch_x86::set_cpu_tss_rsp0(0, trap_kstack_top);
 
     let efer = rdmsr(MSR_EFER);
     wrmsr(MSR_EFER, efer | EFER_SCE);
@@ -312,10 +311,10 @@ pub unsafe fn run_ring3_read_probe(
     err_mask: u64,
     err_want: u64,
 ) -> ProcReadResult {
-    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
-    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
     percpu::set_syscall_kstack_top(0, syscall_kstack_top);
-    arch_x86::set_tss_rsp0(trap_kstack_top);
+    arch_x86::set_cpu_tss_rsp0(0, trap_kstack_top);
 
     RING3_SYSCALL_RET.store(0, Ordering::Release);
     RING3_PF_ERR.store(0, Ordering::Release);

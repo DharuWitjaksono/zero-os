@@ -6,7 +6,7 @@ const MSR_KERNEL_GS_BASE: u32 = 0xC000_0102;
 pub const MAX_CPUS: usize = 8;
 
 /// Per-CPU state block stored at `IA32_GS_BASE` / `IA32_KERNEL_GS_BASE`.
-/// Field order at offsets 0/8/12/16/24 is fixed for assembly access via `gs:[offset]`.
+/// Field order at offsets 0/8/12/16/24/32/40/48 is fixed for assembly access via `gs:[offset]`.
 #[repr(C, align(64))]
 pub struct PerCpu {
     pub self_ptr: u64,
@@ -15,12 +15,16 @@ pub struct PerCpu {
     pub syscall_kstack_top: u64,
     pub saved_user_rsp: u64,
     pub online: u64,
+    pub ring3_resume_rsp: u64,
+    pub ring3_resume_rip: u64,
 }
 
 const _: () = {
     assert!(core::mem::offset_of!(PerCpu, self_ptr) == 0);
     assert!(core::mem::offset_of!(PerCpu, syscall_kstack_top) == 16);
     assert!(core::mem::offset_of!(PerCpu, saved_user_rsp) == 24);
+    assert!(core::mem::offset_of!(PerCpu, ring3_resume_rsp) == 40);
+    assert!(core::mem::offset_of!(PerCpu, ring3_resume_rip) == 48);
 };
 
 impl PerCpu {
@@ -32,6 +36,8 @@ impl PerCpu {
             syscall_kstack_top: 0,
             saved_user_rsp: 0,
             online: 0,
+            ring3_resume_rsp: 0,
+            ring3_resume_rip: 0,
         }
     }
 }

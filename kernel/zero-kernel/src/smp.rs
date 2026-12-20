@@ -6,7 +6,7 @@ use acpi::MadtSummary;
 use pmm::PAGE_SIZE;
 use sync::Spinlock;
 
-use crate::percpu;
+use crate::{arch_x86, percpu};
 
 pub const TRAMPOLINE_PHYS: u64 = 0x8000;
 const GDT_BASE_PHYS: u64 = 0x80A0;
@@ -132,6 +132,12 @@ fn bump_counters(cpu_id: usize) {
 
 extern "sysv64" fn ap_entry(cpu_id: u64, apic_id: u64) -> ! {
     let base = LAPIC_BASE.load(Ordering::Acquire);
+    // Load this AP's unique GDT/TSS/Double-Fault IST stack and shared IDT before setting GS_BASE.
+    // SAFETY: Each AP runs with a unique `cpu_id < MAX_CPUS` assigned by BSP.
+    unsafe {
+        arch_x86::load_cpu_gdt_tss(cpu_id as usize);
+        arch_x86::load_shared_idt();
+    }
     // SAFETY: Each AP runs with a unique `cpu_id < MAX_CPUS` assigned by BSP.
     let (_id, gs_ok) = unsafe { percpu::init_cpu(cpu_id as usize, apic_id as u32) };
     assert!(gs_ok, "AP PerCpu GS_BASE init failed");
