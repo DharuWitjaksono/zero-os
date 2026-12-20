@@ -17,11 +17,13 @@ pub const REG_ICR_LOW: usize = 0x300;
 pub const REG_ICR_HIGH: usize = 0x310;
 
 pub const SVR_ENABLE: u32 = 1 << 8;
+pub const ICR_DELIVERY_FIXED: u32 = 0b000 << 8;
 pub const ICR_DELIVERY_INIT: u32 = 0b101 << 8;
 pub const ICR_DELIVERY_STARTUP: u32 = 0b110 << 8;
 pub const ICR_LEVEL_ASSERT: u32 = 1 << 14;
 pub const ICR_TRIGGER_LEVEL: u32 = 1 << 15;
 pub const ICR_DELIVERY_PENDING: u32 = 1 << 12;
+pub const ICR_SHORTHAND_ALL_EXCL_SELF: u32 = 0b11 << 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LapicError {
@@ -42,6 +44,17 @@ pub fn validate_base(base: u64) -> Result<(), LapicError> {
 #[inline]
 pub const fn icr_high_dest(apic_id: u8) -> u32 {
     (apic_id as u32) << 24
+}
+
+/// Encode ICR low word for a fixed-vector edge-triggered IPI (optional all-excluding-self).
+#[inline]
+pub const fn icr_low_fixed(vector: u8, all_excluding_self: bool) -> u32 {
+    let shorthand = if all_excluding_self {
+        ICR_SHORTHAND_ALL_EXCL_SELF
+    } else {
+        0
+    };
+    ICR_DELIVERY_FIXED | ICR_LEVEL_ASSERT | shorthand | (vector as u32)
 }
 
 /// Encode ICR low word for INIT IPI assert or deassert.
@@ -144,6 +157,30 @@ pub unsafe fn wait_icr_idle(base: u64, max_spins: u32) -> Result<(), LapicError>
     Err(LapicError::IcrTimeout)
 }
 
+/// Send a fixed-vector IPI (e.g. TLB shootdown) to `apic_id`.
+///
+/// # Safety
+/// `base` must point to a mapped, page-aligned xAPIC MMIO page.
+pub unsafe fn send_fixed_ipi(base: u64, apic_id: u8, vector: u8) -> Result<(), LapicError> {
+    validate_base(base)?;
+    wait_icr_idle(base, 100_000)?;
+    write_reg(base, REG_ICR_HIGH, icr_high_dest(apic_id));
+    write_reg(base, REG_ICR_LOW, icr_low_fixed(vector, false));
+    wait_icr_idle(base, 100_000)
+}
+
+/// Broadcast a fixed-vector IPI (e.g. TLB shootdown) to all online CPUs excluding self.
+///
+/// # Safety
+/// `base` must point to a mapped, page-aligned xAPIC MMIO page.
+pub unsafe fn send_fixed_ipi_all_excluding_self(base: u64, vector: u8) -> Result<(), LapicError> {
+    validate_base(base)?;
+    wait_icr_idle(base, 100_000)?;
+    write_reg(base, REG_ICR_HIGH, 0);
+    write_reg(base, REG_ICR_LOW, icr_low_fixed(vector, true));
+    wait_icr_idle(base, 100_000)
+}
+
 /// Send an INIT IPI (assert or deassert) to `apic_id`.
 ///
 /// # Safety
@@ -190,6 +227,8 @@ mod tests {
         assert_eq!(icr_low_init(true), 0x0000_C500);
         assert_eq!(icr_low_init(false), 0x0000_8500);
         assert_eq!(icr_low_sipi(0x8000), Ok(0x0000_0608));
+        assert_eq!(icr_low_fixed(0xFE, false), 0x0000_40FE);
+        assert_eq!(icr_low_fixed(0xFE, true), 0x000C_40FE);
     }
 
     #[test]

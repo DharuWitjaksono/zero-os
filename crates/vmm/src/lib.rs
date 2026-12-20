@@ -280,6 +280,31 @@ where
     Ok(())
 }
 
+/// Clone kernel-owned PML4 entries into a new zeroed PML4 frame for per-process `CR3` isolation.
+/// Copies `PML4[0]` (identity-mapped kernel/MMIO bootstrap window) and `PML4[256..512]`
+/// (higher-half kernel space) while leaving user-space slots `PML4[1..256]` empty.
+///
+/// # Safety
+/// `src_pml4_phys` must be a valid page-aligned PML4 table and `dst_pml4_phys` must be a
+/// distinct, writable, page-aligned 4 KiB frame accessible through `phys_to_virt`.
+pub unsafe fn clone_kernel_pml4<T>(
+    src_pml4_phys: u64,
+    dst_pml4_phys: u64,
+    phys_to_virt: &mut T,
+) -> Result<(), VmmError>
+where
+    T: FnMut(u64) -> *mut PageTable,
+{
+    validate_phys_aligned(src_pml4_phys)?;
+    validate_phys_aligned(dst_pml4_phys)?;
+    let src = &*phys_to_virt(src_pml4_phys);
+    let dst = &mut *phys_to_virt(dst_pml4_phys);
+    dst.entries = [PageTableEntry::empty(); 512];
+    dst.entries[0] = src.entries[0];
+    dst.entries[256..512].copy_from_slice(&src.entries[256..512]);
+    Ok(())
+}
+
 /// Return the leaf `PageTableEntry` for `virt` so callers can inspect permission bits.
 ///
 /// # Safety
@@ -626,6 +651,67 @@ mod tests {
                 ),
                 Err(VmmError::PrivilegeEscalation)
             );
+        }
+    }
+
+    #[test]
+    fn cloned_process_pml4s_isolate_user_space() {
+        let mut arena = MockArena::new(32);
+        let mut next = 3u64;
+        let kernel_pml4 = 0u64;
+        let proc_a = PAGE_SIZE;
+        let proc_b = 2 * PAGE_SIZE;
+        let mut alloc = || {
+            if next >= 32 {
+                return None;
+            }
+            let addr = next * PAGE_SIZE;
+            next += 1;
+            Some(addr)
+        };
+        let mut p2v = |p: u64| arena.ptr_of(p);
+
+        const USER_VA: u64 = 0x0000_0080_0000_0000; // PML4[1]
+        const KERNEL_VA: u64 = 0x0000_0000_0020_0000; // PML4[0]
+
+        unsafe {
+            map_4k(
+                kernel_pml4,
+                KERNEL_VA,
+                0x0020_0000,
+                PageFlags::WRITABLE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            clone_kernel_pml4(kernel_pml4, proc_a, &mut p2v).unwrap();
+            clone_kernel_pml4(kernel_pml4, proc_b, &mut p2v).unwrap();
+
+            map_4k(
+                proc_a,
+                USER_VA,
+                0x0100_0000,
+                PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            assert_eq!(translate(proc_a, USER_VA, &mut p2v), Some(0x0100_0000));
+            assert_eq!(translate(proc_b, USER_VA, &mut p2v), None);
+            assert_eq!(translate(proc_a, KERNEL_VA, &mut p2v), Some(0x0020_0000));
+            assert_eq!(translate(proc_b, KERNEL_VA, &mut p2v), Some(0x0020_0000));
+
+            map_4k(
+                proc_b,
+                USER_VA,
+                0x0200_0000,
+                PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            assert_eq!(translate(proc_a, USER_VA, &mut p2v), Some(0x0100_0000));
+            assert_eq!(translate(proc_b, USER_VA, &mut p2v), Some(0x0200_0000));
         }
     }
 }
