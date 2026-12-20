@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/boot-info",
     "crates/elf64",
+    "crates/pmm",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]
