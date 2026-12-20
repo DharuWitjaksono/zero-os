@@ -177,12 +177,15 @@ unsafe fn install_trampoline(pml4_phys: u64) {
         write_volatile((GDT_BASE_PHYS + (i as u64) * 8) as *mut u64, *desc);
     }
 
-    // 6-byte GDTR (limit: u16, base: u32) at 0x80D0.
-    write_volatile(
-        GDTR_PHYS as *mut u16,
-        (core::mem::size_of_val(&gdt) - 1) as u16,
-    );
-    write_volatile((GDTR_PHYS + 2) as *mut u32, GDT_BASE_PHYS as u32);
+    // 6-byte GDTR (limit: u16, base: u32) at 0x80D0 (byte writes avoid unaligned u32 write_volatile).
+    let limit = (core::mem::size_of_val(&gdt) - 1) as u16;
+    let base = GDT_BASE_PHYS as u32;
+    let mut gdtr = [0u8; 6];
+    gdtr[0..2].copy_from_slice(&limit.to_le_bytes());
+    gdtr[2..6].copy_from_slice(&base.to_le_bytes());
+    for (i, b) in gdtr.iter().enumerate() {
+        write_volatile((GDTR_PHYS + i as u64) as *mut u8, *b);
+    }
 
     let pm32_phys = (TRAMPOLINE_PHYS as usize + (pm32 - start)) as u32;
     let lm64_phys = (TRAMPOLINE_PHYS as usize + (lm64 - start)) as u32;

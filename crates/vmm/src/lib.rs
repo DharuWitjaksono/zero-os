@@ -377,6 +377,9 @@ where
     if (virt & PAGE_MASK) != 0 {
         return Err(VmmError::UnalignedVirtAddr);
     }
+    if !is_canonical_va(virt) {
+        return Err(VmmError::NonCanonicalVirtAddr);
+    }
     validate_phys_aligned(pml4_phys)?;
 
     let pml4 = &*phys_to_virt(pml4_phys);
