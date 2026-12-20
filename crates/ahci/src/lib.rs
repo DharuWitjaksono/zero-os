@@ -291,6 +291,7 @@ pub unsafe fn read_sector_ro(
             ready = true;
             break;
         }
+        core::hint::spin_loop();
     }
     if !ready {
         return Err(AhciError::Timeout);
@@ -317,6 +318,7 @@ pub unsafe fn read_sector_ro(
             completed = true;
             break;
         }
+        core::hint::spin_loop();
     }
 
     fence(Ordering::SeqCst);
