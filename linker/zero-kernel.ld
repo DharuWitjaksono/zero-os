@@ -1,4 +1,4 @@
-﻿ENTRY(_start)
+ENTRY(_start)
 
 /* RG-01: Identity-mapped 2 MiB base agar bootloader UEFI dapat langsung
    melakukan jump sebelum page table higher-half disiapkan di M1/M2. */
