@@ -8,6 +8,7 @@ mod cap_test;
 mod fb;
 mod hipc_test;
 mod pci_test;
+mod percpu;
 mod ring3_test;
 mod sched_test;
 mod serial;
@@ -20,15 +21,15 @@ use core::fmt::Write;
 use core::mem::size_of;
 use core::panic::PanicInfo;
 use core::ptr::addr_of;
-use core::ptr::addr_of_mut;
 use core::slice;
 use pmm::{BitmapPmm, PAGE_SIZE};
+use sync::Spinlock;
 use vmm::{
     map_2m, map_4k, translate, translate_entry, PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE,
 };
 
 // 16_384 * 64 frame * 4 KiB = 4 GiB cakupan RAM fisik (256 KiB total di .bss).
-static mut PMM: BitmapPmm<16_384> = BitmapPmm::new();
+static PMM: Spinlock<BitmapPmm<16_384>> = Spinlock::new(BitmapPmm::new());
 
 const HIGHER_HALF_OFFSET: u64 = 0xFFFF_8000_0000_0000;
 const DIRECT_MAP_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
@@ -161,7 +162,7 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
         )
     };
 
-    let pmm = unsafe { &mut *addr_of_mut!(PMM) };
+    let mut pmm = PMM.lock();
     pmm.init_from_regions(regions);
 
     let k_start = addr_of!(__kernel_start) as u64;
@@ -375,6 +376,22 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     );
 
     init_memory_and_switch_cr3(boot_info, boot_info_ptr);
+    let (cpu_id, gs_base_ok) = unsafe { percpu::init_cpu(0, 0) };
+    assert!(cpu_id == 0 && gs_base_ok, "BSP PerCpu/GS_BASE init failed");
+    let pmm_lock_ok = {
+        let g = PMM.try_lock().expect("PMM try_lock failed");
+        let rejected = PMM.try_lock().is_none();
+        drop(g);
+        rejected && !PMM.is_locked()
+    };
+    assert!(pmm_lock_ok, "PMM Spinlock contention check failed");
+    let _ = writeln!(
+        serial::SerialPort,
+        "SMP_PREP: percpu_id={} gs_base_ok={} pmm_lock={} ok",
+        cpu_id,
+        gs_base_ok,
+        if pmm_lock_ok { "ok" } else { "fail" }
+    );
     let fb_ok = fb::init(&boot_info.framebuffer);
     if fb_ok {
         let _ = writeln!(
@@ -487,7 +504,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         const USER_CODE_VA: u64 = 0x0000_0080_0000_0000;
         const USER_STACK_VA: u64 = 0x0000_0080_0001_0000;
         let pml4_phys = read_cr3() & ADDR_MASK;
-        let pmm = &mut *addr_of_mut!(PMM);
+        let mut pmm = PMM.lock();
         let code_phys = pmm.alloc_frame().expect("PMM alloc user code frame failed");
         let stack_phys = pmm
             .alloc_frame()

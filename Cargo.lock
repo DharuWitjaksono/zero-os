@@ -144,6 +144,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sync"
+version = "0.1.0"
+
+[[package]]
 name = "ucs2"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -230,5 +234,6 @@ dependencies = [
  "sched",
  "shm",
  "sm",
+ "sync",
  "vmm",
 ]
