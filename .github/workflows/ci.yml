@@ -24,11 +24,16 @@ jobs:
       - name: Format, Unit Tests & Clippy Checks
         run: |
           cargo fmt --all -- --check
-          cargo test --locked -p elf64 -p pmm -p vmm -p arch -p sched -p cap -p hipc
-          cargo clippy --locked -p boot-info -p elf64 -p pmm -p vmm -p arch -p sched -p cap -p hipc -- -D warnings
+          cargo test --locked -p elf64 -p pmm -p vmm -p arch -p sched -p cap -p hipc -p sm -p acpi
+          cargo clippy --locked -p boot-info -p elf64 -p pmm -p vmm -p arch -p sched -p cap -p hipc -p sm -p acpi -- -D warnings
           cargo clippy --locked -p uefi-loader --target x86_64-unknown-uefi -- -D warnings
           cargo clippy --locked -p zero-kernel --target x86_64-unknown-none -- -D warnings
           cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,test-panic" -- -D warnings
+
+      - name: License & Source Policy (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses sources
 
   rg01-qemu-matrix:
     needs: rust-checks
