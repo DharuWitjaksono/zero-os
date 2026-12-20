@@ -2,6 +2,7 @@
 #![no_main]
 
 mod arch_x86;
+mod sched_test;
 mod serial;
 
 use boot_info::{BootInfo, MemoryRegion};
@@ -353,6 +354,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         serial::SerialPort,
         "INT: gdt=ok idt=ok timer_ticks={} ok",
         timer_ticks
+    );
+
+    let (switches, a_steps, b_steps) = sched_test::run_scheduler_self_test();
+    let _ = writeln!(
+        serial::SerialPort,
+        "SCHED: tasks=2 switches={} a={} b={} ok",
+        switches,
+        a_steps,
+        b_steps
     );
 
     #[cfg(feature = "test-panic")]

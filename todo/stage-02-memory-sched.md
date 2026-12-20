@@ -5,5 +5,5 @@
 - [x] Fondasi `crates/vmm`: 4-level x86-64 `PageTable`, `map_4k`, `map_2m`, `translate`, `translate_entry`, `unmap_4k` (`no_std`, *unit tested*).
 - [x] Pemetaan penuh 4 GiB *identity map* + 4 GiB *higher-half direct map* (termasuk framebuffer & MMIO) + aktivasi `CR3` baru dan verifikasi baca alias *higher-half* (CI run `50605435034`).
 - [x] Aktifkan `EFER.NXE` & `CR0.WP`, lalu perketat hak akses halaman kernel (`RX` text, `RO+NX` rodata, `RW+NX` data/bss) (CI run `50606163447`).
-- [ ] Fondasi `crates/arch` + GDT/TSS (IST1 double fault) + IDT (32 exceptions) + remap 8259A PIC & PIT timer IRQ0 + boot self-test `timer_ticks>=3` (menunggu CI hijau).
-- [ ] *Preemptive scheduler* & timer (APIC/PIT) + uji matrix `-smp 1/2/4` dan RAM ≤ 1 GiB.
+- [x] Fondasi `crates/arch` + GDT/TSS (IST1 double fault) + IDT (32 exceptions) + remap 8259A PIC & PIT timer IRQ0 + boot self-test `timer_ticks>=3` (CI run `50607009759`).
+- [ ] Fondasi `crates/sched` *round-robin* + *context switch* (`zero_context_switch`) + self-test boot 2 task & matrix `-smp 1/2/4` (menunggu CI hijau).

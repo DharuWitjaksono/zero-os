@@ -6,6 +6,7 @@ members = [
     "crates/pmm",
     "crates/vmm",
     "crates/arch",
+    "crates/sched",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]
