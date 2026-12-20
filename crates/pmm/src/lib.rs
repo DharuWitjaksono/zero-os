@@ -173,9 +173,9 @@ mod tests {
     fn init_skips_low_mem_and_non_usable() {
         let mut pmm: BitmapPmm<16> = BitmapPmm::new(); // 1024 frame = 4 MiB
         let regions = [
-            reg(0x0, 256, MemoryRegionKind::Usable),          // 0..1 MiB (diabaikan)
-            reg(0x10_0000, 16, MemoryRegionKind::Reserved),   // reserved
-            reg(0x11_0000, 8, MemoryRegionKind::Usable),      // 8 frame
+            reg(0x0, 256, MemoryRegionKind::Usable), // 0..1 MiB (diabaikan)
+            reg(0x10_0000, 16, MemoryRegionKind::Reserved), // reserved
+            reg(0x11_0000, 8, MemoryRegionKind::Usable), // 8 frame
             reg(0x20_0000, 4, MemoryRegionKind::FrameBuffer), // framebuffer
         ];
         pmm.init_from_regions(&regions);
