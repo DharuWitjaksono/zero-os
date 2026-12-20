@@ -10,6 +10,7 @@ const MSR_LSTAR: u32 = 0xC000_0082;
 const MSR_FMASK: u32 = 0xC000_0084;
 const EFER_SCE: u64 = 1 << 0;
 const SYSCALL_KSTACK_SIZE: usize = 16 * 1024;
+const USER_MIN_VA: u64 = 0x0000_0080_0000_0000;
 const USER_MAX_VA: u64 = 0x0000_8000_0000_0000;
 const SYSCALL_ERR_BAD_PTR: u64 = 0xFFFF_FFFF_FFFF_FFFE;
 
@@ -105,11 +106,11 @@ zero_ring3_resume:
 "#
 );
 
-/// Return `true` only when `[addr, addr + len)` is non-empty, canonical user-space (`< 2^47`),
-/// and does not wrap around 64-bit integer bounds.
+/// Return `true` only when `[addr, addr + len)` is non-empty, strictly inside the PML4[1]+
+/// user-space window (`[USER_MIN_VA, USER_MAX_VA)`), and does not overflow 64-bit bounds.
 #[inline]
 pub const fn validate_user_range(addr: u64, len: u64) -> bool {
-    if len == 0 || addr == 0 || addr >= USER_MAX_VA {
+    if len == 0 || addr < USER_MIN_VA || addr >= USER_MAX_VA {
         return false;
     }
     match addr.checked_add(len) {
