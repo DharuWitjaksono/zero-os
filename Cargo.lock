@@ -100,6 +100,13 @@ name = "sched"
 version = "0.1.0"
 
 [[package]]
+name = "shm"
+version = "0.1.0"
+dependencies = [
+ "cap",
+]
+
+[[package]]
 name = "sm"
 version = "0.1.0"
 dependencies = [
@@ -211,6 +218,7 @@ dependencies = [
  "hipc",
  "pmm",
  "sched",
+ "shm",
  "sm",
  "vmm",
 ]

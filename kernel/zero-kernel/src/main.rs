@@ -7,6 +7,7 @@ mod cap_test;
 mod hipc_test;
 mod sched_test;
 mod serial;
+mod shm_test;
 mod sm_test;
 
 use boot_info::{BootInfo, MemoryRegion};
@@ -407,6 +408,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         ioapics,
         ecam,
         acpi_info.has_fadt
+    );
+
+    let (shm_bytes, shm_ro_denied, shm_oob_denied) = shm_test::run_shm_self_test();
+    let _ = writeln!(
+        serial::SerialPort,
+        "SHM: page=4096 sector={} ro_reject={} oob_reject={} ok",
+        shm_bytes,
+        shm_ro_denied,
+        shm_oob_denied
     );
 
     #[cfg(feature = "test-panic")]

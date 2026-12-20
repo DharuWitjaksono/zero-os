@@ -11,6 +11,7 @@ members = [
     "crates/hipc",
     "crates/sm",
     "crates/acpi",
+    "crates/shm",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]
