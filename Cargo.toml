@@ -9,6 +9,7 @@ members = [
     "crates/sched",
     "crates/cap",
     "crates/hipc",
+    "crates/sm",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]

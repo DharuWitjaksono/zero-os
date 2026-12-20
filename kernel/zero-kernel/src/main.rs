@@ -6,6 +6,7 @@ mod cap_test;
 mod hipc_test;
 mod sched_test;
 mod serial;
+mod sm_test;
 
 use boot_info::{BootInfo, MemoryRegion};
 use core::arch::asm;
@@ -380,6 +381,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         "HIPC: tls=0x100 bytes={} zero_copy={} bounds_reject=ok ok",
         written,
         zero_copy
+    );
+
+    let (sm_count, sm_dup_reject, sm_auth_reject) = sm_test::run_sm_self_test();
+    let _ = writeln!(
+        serial::SerialPort,
+        "SM: reg=ok get=ok dup_reject={} auth_reject={} count={} ok",
+        sm_dup_reject,
+        sm_auth_reject,
+        sm_count
     );
 
     #[cfg(feature = "test-panic")]
