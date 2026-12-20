@@ -515,6 +515,36 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             && smp_res.atomic_count == expected_cnt
             && smp_res.lock_count == expected_cnt;
         assert!(ap_ok, "SMP AP bring-up or contention check failed");
+        // Drop write and execute permissions on the AP trampoline page now that all APs are parked.
+        unsafe {
+            let nx_flag = if cpu_supports_nx() {
+                PageFlags::NO_EXECUTE
+            } else {
+                0
+            };
+            let mut p2v = |phys: u64| phys as *mut PageTable;
+            let mut alloc_unused = || -> Option<u64> { None };
+            vmm::unmap_4k(pml4_phys, smp::TRAMPOLINE_PHYS, &mut p2v)
+                .expect("failed to unmap AP trampoline page");
+            map_4k(
+                pml4_phys,
+                smp::TRAMPOLINE_PHYS,
+                smp::TRAMPOLINE_PHYS,
+                nx_flag,
+                &mut alloc_unused,
+                &mut p2v,
+            )
+            .expect("failed to remap AP trampoline RO+NX");
+            core::arch::asm!(
+                "invlpg [{}]",
+                in(reg) smp::TRAMPOLINE_PHYS,
+                options(nostack, preserves_flags)
+            );
+            let entry = translate_entry(pml4_phys, smp::TRAMPOLINE_PHYS, &mut p2v)
+                .expect("AP trampoline entry missing");
+            assert_eq!(entry.flags() & PageFlags::WRITABLE, 0);
+            assert_eq!(entry.flags() & nx_flag, nx_flag);
+        }
         let _ = writeln!(
             serial::SerialPort,
             "SMP: online={} madt={} atomic_cnt={} lock_cnt={} ap_ok={} ok",

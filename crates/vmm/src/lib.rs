@@ -297,6 +297,9 @@ where
 {
     validate_phys_aligned(src_pml4_phys)?;
     validate_phys_aligned(dst_pml4_phys)?;
+    if src_pml4_phys == dst_pml4_phys {
+        return Err(VmmError::InvalidPhysAddr);
+    }
     let src = &*phys_to_virt(src_pml4_phys);
     let dst = &mut *phys_to_virt(dst_pml4_phys);
     dst.entries = [PageTableEntry::empty(); 512];
@@ -684,6 +687,10 @@ mod tests {
                 &mut p2v,
             )
             .unwrap();
+            assert_eq!(
+                clone_kernel_pml4(kernel_pml4, kernel_pml4, &mut p2v),
+                Err(VmmError::InvalidPhysAddr)
+            );
             clone_kernel_pml4(kernel_pml4, proc_a, &mut p2v).unwrap();
             clone_kernel_pml4(kernel_pml4, proc_b, &mut p2v).unwrap();
 
