@@ -620,11 +620,22 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         .expect("VirtIO-net ARP/ICMP probe failed");
         let smoltcp_ok = virtio_net::smoltcp_init_ok(mac, [10, 0, 2, 15], [10, 0, 2, 2]);
         assert!(smoltcp_ok, "smoltcp no_std interface init failed");
+        unsafe {
+            virtio_net::probe_smoltcp_icmp_legacy_io(
+                io_base,
+                [10, 0, 2, 15],
+                [10, 0, 2, 2],
+                core::ptr::addr_of_mut!(RX_QUEUE),
+                core::ptr::addr_of_mut!(TX_QUEUE),
+                core::ptr::addr_of_mut!(NET_BUFS),
+            )
+        }
+        .expect("smoltcp live VirtIO-net ICMP echo failed");
         let b = mac.0;
         let g = gw_mac.0;
         let _ = writeln!(
             serial::SerialPort,
-            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 smoltcp=ok ok",
+            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 smoltcp=ok smoltcp_icmp=ok ok",
             vnet.bus,
             vnet.device,
             vnet.function,
