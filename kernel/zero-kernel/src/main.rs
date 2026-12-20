@@ -7,6 +7,7 @@ mod arch_x86;
 mod cap_test;
 mod hipc_test;
 mod pci_test;
+mod ring3_test;
 mod sched_test;
 mod serial;
 mod shm_test;
@@ -450,6 +451,55 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     } else {
         panic!("AHCI controller not found on PCIe Bus 0");
     }
+
+    // Ring 3 hardware isolation self-test (PML4[1], completely outside 4 GiB kernel identity map).
+    let (user_code_va, user_stack_top) = unsafe {
+        const USER_CODE_VA: u64 = 0x0000_0080_0000_0000;
+        const USER_STACK_VA: u64 = 0x0000_0080_0001_0000;
+        let pml4_phys = read_cr3() & ADDR_MASK;
+        let pmm = &mut *addr_of_mut!(PMM);
+        let code_phys = pmm.alloc_frame().expect("PMM alloc user code frame failed");
+        let stack_phys = pmm
+            .alloc_frame()
+            .expect("PMM alloc user stack frame failed");
+        core::ptr::write_bytes(code_phys as *mut u8, 0, PAGE_SIZE as usize);
+        core::ptr::write_bytes(stack_phys as *mut u8, 0, PAGE_SIZE as usize);
+        let code_slice = slice::from_raw_parts_mut(code_phys as *mut u8, PAGE_SIZE as usize);
+        ring3_test::write_user_stub(code_slice, ring3_test::secret_va());
+
+        let mut alloc_table = || pmm.alloc_frame();
+        let mut p2v = |phys: u64| phys as *mut PageTable;
+        map_4k(
+            pml4_phys,
+            USER_CODE_VA,
+            code_phys,
+            PageFlags::USER_ACCESSIBLE,
+            &mut alloc_table,
+            &mut p2v,
+        )
+        .expect("VMM map user code failed");
+        map_4k(
+            pml4_phys,
+            USER_STACK_VA,
+            stack_phys,
+            PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+            &mut alloc_table,
+            &mut p2v,
+        )
+        .expect("VMM map user stack failed");
+        write_cr3(pml4_phys);
+        (USER_CODE_VA, USER_STACK_VA + PAGE_SIZE)
+    };
+    let r3 = unsafe { ring3_test::run_ring3_isolation_test(user_code_va, user_stack_top) };
+    assert!(r3.pf_caught, "Ring 3 supervisor read did not fault");
+    assert_eq!(r3.syscall_ret, 0xA5A5, "Ring 3 syscall/sysret mismatch");
+    assert_eq!(r3.pf_err & 0x5, 0x5, "Ring 3 #PF missing U/S violation");
+    let _ = writeln!(
+        serial::SerialPort,
+        "RING3: cpl=3 syscall=0x{:x} pf_vec=14 pf_err=0x{:x} user_read_kernel=denied ok",
+        r3.syscall_ret,
+        r3.pf_err
+    );
 
     #[cfg(feature = "test-panic")]
     {

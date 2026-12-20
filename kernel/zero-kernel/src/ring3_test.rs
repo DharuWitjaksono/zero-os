@@ -1,0 +1,206 @@
+use crate::arch_x86;
+use arch::{ia32_star_value, USER_CODE_SELECTOR, USER_DATA_SELECTOR};
+use core::arch::{asm, global_asm};
+use core::ptr::addr_of;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+const MSR_EFER: u32 = 0xC000_0080;
+const MSR_STAR: u32 = 0xC000_0081;
+const MSR_LSTAR: u32 = 0xC000_0082;
+const MSR_FMASK: u32 = 0xC000_0084;
+const EFER_SCE: u64 = 1 << 0;
+const SYSCALL_KSTACK_SIZE: usize = 16 * 1024;
+
+#[repr(C, align(16))]
+struct SyscallStack([u8; SYSCALL_KSTACK_SIZE]);
+
+static mut SYSCALL_KSTACK: SyscallStack = SyscallStack([0; SYSCALL_KSTACK_SIZE]);
+static mut RING3_TRAP_KSTACK: SyscallStack = SyscallStack([0; SYSCALL_KSTACK_SIZE]);
+
+#[no_mangle]
+static mut RING3_SAVED_USER_RSP: u64 = 0;
+#[no_mangle]
+static mut RING3_SYSCALL_KSTACK_TOP: u64 = 0;
+#[no_mangle]
+static mut RING3_RESUME_RSP: u64 = 0;
+#[no_mangle]
+static mut RING3_RESUME_RIP: u64 = 0;
+
+static RING3_PF_EXPECT_VA: AtomicU64 = AtomicU64::new(0);
+static RING3_PF_ERR: AtomicU64 = AtomicU64::new(0);
+static RING3_PF_CAUGHT: AtomicU64 = AtomicU64::new(0);
+static RING3_SYSCALL_RET: AtomicU64 = AtomicU64::new(0);
+static RING3_KERNEL_SECRET: u64 = 0xDEAD_BEEF_CAFE_BABEu64;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ring3Result {
+    pub syscall_ret: u64,
+    pub pf_err: u64,
+    pub pf_caught: bool,
+}
+
+extern "C" {
+    fn zero_syscall_entry();
+    fn zero_ring3_launch(user_rip: u64, user_rsp: u64);
+    fn zero_ring3_resume();
+}
+
+global_asm!(
+    r#"
+.section .text
+.global zero_syscall_entry
+zero_syscall_entry:
+    mov [rip + RING3_SAVED_USER_RSP], rsp
+    mov rsp, [rip + RING3_SYSCALL_KSTACK_TOP]
+    push rcx
+    push r11
+    mov rsi, rdi
+    mov rdi, rax
+    call zero_syscall_dispatch
+    pop r11
+    pop rcx
+    mov rsp, [rip + RING3_SAVED_USER_RSP]
+    sysretq
+
+.global zero_ring3_launch
+zero_ring3_launch:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [rip + RING3_RESUME_RSP], rsp
+    lea rax, [rip + 1f]
+    mov [rip + RING3_RESUME_RIP], rax
+    push 0x2B
+    push rsi
+    push 0x002
+    push 0x33
+    push rdi
+    iretq
+1:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+.global zero_ring3_resume
+zero_ring3_resume:
+    mov rsp, [rip + RING3_RESUME_RSP]
+    jmp [rip + RING3_RESUME_RIP]
+"#
+);
+
+#[no_mangle]
+extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64) -> u64 {
+    match nr {
+        1 => {
+            if arg0 == 0x5A5A {
+                0xA5A5
+            } else {
+                0xFFFF
+            }
+        }
+        2 => {
+            RING3_SYSCALL_RET.store(arg0, Ordering::Release);
+            0
+        }
+        _ => 0xFFFF_FFFF_FFFF_FFFFu64,
+    }
+}
+
+/// Called from `arch_x86` `#PF` stub. Returns to saved kernel frame if the fault matches the
+/// deliberate Ring 3 supervisor-memory read test.
+pub fn handle_expected_page_fault(err_code: u64, cr2: u64) -> bool {
+    let expect = RING3_PF_EXPECT_VA.load(Ordering::Acquire);
+    if expect != 0 && cr2 == expect && (err_code & 0x5) == 0x5 {
+        RING3_PF_EXPECT_VA.store(0, Ordering::Release);
+        RING3_PF_ERR.store(err_code, Ordering::Release);
+        RING3_PF_CAUGHT.store(1, Ordering::Release);
+        unsafe {
+            zero_ring3_resume();
+        }
+    }
+    false
+}
+
+#[inline]
+unsafe fn rdmsr(msr: u32) -> u64 {
+    let lo: u32;
+    let hi: u32;
+    asm!("rdmsr", in("ecx") msr, out("eax") lo, out("edx") hi, options(nomem, nostack));
+    ((hi as u64) << 32) | (lo as u64)
+}
+
+#[inline]
+unsafe fn wrmsr(msr: u32, val: u64) {
+    let lo = val as u32;
+    let hi = (val >> 32) as u32;
+    asm!("wrmsr", in("ecx") msr, in("eax") lo, in("edx") hi, options(nomem, nostack));
+}
+
+pub fn secret_va() -> u64 {
+    addr_of!(RING3_KERNEL_SECRET) as u64
+}
+
+/// Build the minimal 30-byte Ring 3 test program in `dst`:
+/// 1. `syscall` (`SYS_PING`, `rdi = 0x5A5A`) -> expects `rax = 0xA5A5` via `sysretq`.
+/// 2. `syscall` (`SYS_REPORT`, `rdi = rax`) -> records `rax` back in kernel.
+/// 3. `mov rax, [kernel_secret_va]` -> triggers hardware `#PF` (`err = 0x5`).
+pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
+    let mut code = [0u8; 32];
+    // mov eax, 1
+    code[0..5].copy_from_slice(&[0xB8, 0x01, 0x00, 0x00, 0x00]);
+    // mov edi, 0x5A5A
+    code[5..10].copy_from_slice(&[0xBF, 0x5A, 0x5A, 0x00, 0x00]);
+    // syscall
+    code[10..12].copy_from_slice(&[0x0F, 0x05]);
+    // mov rdi, rax
+    code[12..15].copy_from_slice(&[0x48, 0x89, 0xC7]);
+    // mov eax, 2
+    code[15..20].copy_from_slice(&[0xB8, 0x02, 0x00, 0x00, 0x00]);
+    // syscall
+    code[20..22].copy_from_slice(&[0x0F, 0x05]);
+    // movabs rcx, kernel_secret_va
+    code[22..24].copy_from_slice(&[0x48, 0xB9]);
+    let bytes = kernel_secret_va.to_le_bytes();
+    code[24..32].copy_from_slice(&bytes);
+    dst[0..32].copy_from_slice(&code);
+    // mov rax, [rcx]
+    dst[32..35].copy_from_slice(&[0x48, 0x8B, 0x01]);
+    // ud2 (safety trap)
+    dst[35..37].copy_from_slice(&[0x0F, 0x0B]);
+}
+
+/// Enable `SYSCALL`/`SYSRET`, configure `TSS.rsp[0]`, enter real Ring 3 (`CS=0x33, SS=0x2B`),
+/// verify `syscall`/`sysretq` roundtrip and supervisor-read `#PF` isolation.
+pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -> Ring3Result {
+    let _ = (USER_CODE_SELECTOR, USER_DATA_SELECTOR);
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    RING3_SYSCALL_KSTACK_TOP = syscall_kstack_top;
+    arch_x86::set_tss_rsp0(trap_kstack_top);
+
+    let efer = rdmsr(MSR_EFER);
+    wrmsr(MSR_EFER, efer | EFER_SCE);
+    wrmsr(MSR_STAR, ia32_star_value());
+    wrmsr(MSR_LSTAR, zero_syscall_entry as *const () as u64);
+    wrmsr(MSR_FMASK, 0x200);
+
+    RING3_SYSCALL_RET.store(0, Ordering::Release);
+    RING3_PF_ERR.store(0, Ordering::Release);
+    RING3_PF_CAUGHT.store(0, Ordering::Release);
+    RING3_PF_EXPECT_VA.store(secret_va(), Ordering::Release);
+
+    zero_ring3_launch(user_code_va, user_stack_top);
+
+    Ring3Result {
+        syscall_ret: RING3_SYSCALL_RET.load(Ordering::Acquire),
+        pf_err: RING3_PF_ERR.load(Ordering::Acquire),
+        pf_caught: RING3_PF_CAUGHT.load(Ordering::Acquire) == 1,
+    }
+}

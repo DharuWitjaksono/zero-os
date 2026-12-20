@@ -5,6 +5,8 @@ use core::mem::size_of;
 pub const KERNEL_CODE_SELECTOR: u16 = 0x08;
 pub const KERNEL_DATA_SELECTOR: u16 = 0x10;
 pub const TSS_SELECTOR: u16 = 0x18;
+pub const USER_DATA_SELECTOR: u16 = 0x2B;
+pub const USER_CODE_SELECTOR: u16 = 0x33;
 
 pub const PIC1_OFFSET: u8 = 0x20;
 pub const PIC2_OFFSET: u8 = 0x28;
@@ -13,13 +15,23 @@ pub const PIT_BASE_HZ: u32 = 1_193_182;
 
 pub const DOUBLE_FAULT_VECTOR: u8 = 8;
 pub const DOUBLE_FAULT_IST_INDEX: u8 = 1;
+pub const PAGE_FAULT_VECTOR: u8 = 14;
 
-pub const GDT_ENTRY_COUNT: usize = 5;
+pub const GDT_ENTRY_COUNT: usize = 7;
 pub const IDT_ENTRY_COUNT: usize = 256;
 
 const GDT_KERNEL_CODE_64: u64 = 0x00AF_9A00_0000_FFFF;
 const GDT_KERNEL_DATA_64: u64 = 0x00CF_9200_0000_FFFF;
+const GDT_USER_DATA_64: u64 = 0x00CF_F200_0000_FFFF;
+const GDT_USER_CODE_64: u64 = 0x00AF_FA00_0000_FFFF;
 const IDT_INTERRUPT_GATE_ATTR: u8 = 0x8E;
+
+/// Encode `IA32_STAR` for 64-bit `SYSCALL`/`SYSRET`:
+/// - `SYSCALL`: `CS = 0x08`, `SS = 0x10`
+/// - `SYSRET`: `SS = (0x20 + 8) | 3 = 0x2B`, `CS = (0x20 + 16) | 3 = 0x33`
+pub const fn ia32_star_value() -> u64 {
+    (0x0020u64 << 48) | ((KERNEL_CODE_SELECTOR as u64) << 32)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchError {
@@ -107,7 +119,15 @@ impl Default for Gdt64 {
 impl Gdt64 {
     pub const fn new() -> Self {
         Self {
-            entries: [0, GDT_KERNEL_CODE_64, GDT_KERNEL_DATA_64, 0, 0],
+            entries: [
+                0,
+                GDT_KERNEL_CODE_64,
+                GDT_KERNEL_DATA_64,
+                0,
+                0,
+                GDT_USER_DATA_64,
+                GDT_USER_CODE_64,
+            ],
         }
     }
 
@@ -292,6 +312,9 @@ mod tests {
         gdt.set_tss(0x20_0000, 103).unwrap();
         assert_ne!(gdt.entry(3), 0);
         assert_eq!(gdt.entry(4), 0);
+        assert_eq!(gdt.entry(5), GDT_USER_DATA_64);
+        assert_eq!(gdt.entry(6), GDT_USER_CODE_64);
+        assert_eq!(ia32_star_value(), (0x0020u64 << 48) | (0x0008u64 << 32));
         let ptr = gdt.pointer();
         let limit = ptr.limit;
         assert_eq!(limit as usize, size_of::<Gdt64>() - 1);

@@ -1,7 +1,7 @@
 use crate::serial;
 use arch::{
     Gdt64, Idt64, Tss64, DOUBLE_FAULT_IST_INDEX, DOUBLE_FAULT_VECTOR, KERNEL_CODE_SELECTOR,
-    KERNEL_DATA_SELECTOR, PIC1_OFFSET, PIC2_OFFSET, TIMER_VECTOR, TSS_SELECTOR,
+    KERNEL_DATA_SELECTOR, PAGE_FAULT_VECTOR, PIC1_OFFSET, PIC2_OFFSET, TIMER_VECTOR, TSS_SELECTOR,
 };
 use core::arch::{asm, global_asm};
 use core::fmt::Write;
@@ -34,6 +34,7 @@ static TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
 extern "C" {
     static zero_exc_table: [u64; 32];
     fn zero_timer_irq_stub();
+    fn zero_pf_stub();
 }
 
 global_asm!(
@@ -140,6 +141,14 @@ zero_timer_irq_stub:
     pop rcx
     pop rax
     iretq
+
+.global zero_pf_stub
+zero_pf_stub:
+    cli
+    mov rdi, [rsp]
+    mov rsi, cr2
+    and rsp, -16
+    call zero_pf_handler
 "#
 );
 
@@ -159,6 +168,25 @@ extern "sysv64" fn zero_exception_handler(vector: u64) -> ! {
     #[cfg(feature = "qemu-debug-exit")]
     crate::qemu_exit(0x11);
     crate::halt_loop();
+}
+
+#[no_mangle]
+extern "sysv64" fn zero_pf_handler(err_code: u64, cr2: u64) -> ! {
+    let _ = crate::ring3_test::handle_expected_page_fault(err_code, cr2);
+    let _ = writeln!(
+        serial::SerialPort,
+        "CPU_EXCEPTION: vector=14 err=0x{:x} cr2=0x{:x}",
+        err_code,
+        cr2
+    );
+    #[cfg(feature = "qemu-debug-exit")]
+    crate::qemu_exit(0x11);
+    crate::halt_loop();
+}
+
+pub unsafe fn set_tss_rsp0(rsp0: u64) {
+    let tss = &mut *addr_of_mut!(TSS);
+    tss.rsp[0] = rsp0;
 }
 
 #[no_mangle]
@@ -256,6 +284,14 @@ unsafe fn load_idt() {
         idt.set_interrupt_gate(vec as u8, handler, KERNEL_CODE_SELECTOR, ist)
             .expect("IDT exception gate install failed");
     }
+
+    idt.set_interrupt_gate(
+        PAGE_FAULT_VECTOR,
+        zero_pf_stub as *const () as u64,
+        KERNEL_CODE_SELECTOR,
+        0,
+    )
+    .expect("IDT #PF gate install failed");
 
     idt.set_interrupt_gate(
         TIMER_VECTOR,
