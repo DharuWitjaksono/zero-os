@@ -8,6 +8,10 @@ Status: **Planned** (design spec v1.3 imported as `PROPOSED`; Visual Lock `PENDI
   - Direction: **Spatial Desk** — **B1 Flat Top Workspace Strip**, single global workspace across all displays, **Context Anchor** popover pinned to its trigger display.
   - Interaction contract: roving keyboard focus (arrow keys move focus, `Enter`/`Space` activate, `Shift+F10` opens Context Anchor, `Escape` closes topmost layer), touch fallback without hover dependency (`>= 44x44` logical px provisional), distinct focus/selected/active/hover states, per-display logical scaling (negative origins valid), and hot-unplug clamp to primary without auto-moving windows back on reconnect.
   - Acceptance matrix: **26 test cases** (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) — all currently `NOT TESTED`.
+- **Design Workflow / Agent Skill Repos (verified MIT):**
+  - **Build / Design:** [`Pacheche/design-anything`](https://github.com/Pacheche/design-anything) (`v0.7.0`, MIT) — art direction, `DESIGN.md` systems, interface craft, motion, prototyping, and diagrams.
+  - **Audit / Refine:** [`Pacheche/unslop-anything`](https://github.com/Pacheche/unslop-anything) (`v0.11.0`, MIT) — evidence-based UI/visual audit to detect generic/AI-looking patterns and verify rendered fixes.
+  - External design references (not repos above): Apple Human Interface Guidelines and HarmonyOS design philosophy.
 - **Missing / Pending Design Documents (not yet in repo):**
   - `STAGE-06-ui-oobe.md` (covering 4-step OOBE, Quick Settings, Snap Layouts, and `desktop` vs `minimal` profile scope).
   - Global shortcut map reconciliation: **Sections 02, 03, and 10** (required before assigning a default Move Window chord).
