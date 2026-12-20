@@ -56,6 +56,9 @@ global_asm!(
     "mov ds, ax",
     "mov es, ax",
     "mov ss, ax",
+    "mov dx, 0x3F8",
+    "mov al, 0x31",
+    "out dx, al",
     "lgdt [0x80D0]",
     "mov eax, cr0",
     "or eax, 1",
@@ -67,6 +70,9 @@ global_asm!(
     "mov ds, ax",
     "mov es, ax",
     "mov ss, ax",
+    "mov dx, 0x3F8",
+    "mov al, 0x32",
+    "out dx, al",
     "mov eax, cr4",
     "or eax, 0x620",
     "mov cr4, eax",
@@ -131,10 +137,16 @@ fn bump_counters(cpu_id: usize) {
 }
 
 extern "sysv64" fn ap_entry(cpu_id: u64, apic_id: u64) -> ! {
+    unsafe {
+        core::arch::asm!("out dx, al", in("dx") 0x3F8u16, in("al") b'4', options(nomem, nostack));
+    }
     let base = LAPIC_BASE.load(Ordering::Acquire);
     // SAFETY: Each AP runs with a unique `cpu_id < MAX_CPUS` assigned by BSP.
     let (_id, gs_ok) = unsafe { percpu::init_cpu(cpu_id as usize, apic_id as u32) };
     assert!(gs_ok, "AP PerCpu GS_BASE init failed");
+    unsafe {
+        core::arch::asm!("out dx, al", in("dx") 0x3F8u16, in("al") b'5', options(nomem, nostack));
+    }
     // SAFETY: `base` is the validated identity-mapped xAPIC MMIO page.
     unsafe {
         let _ = lapic::enable(base, 0xFF);
