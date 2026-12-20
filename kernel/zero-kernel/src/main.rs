@@ -265,6 +265,29 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                     .expect("VMM higher-half kernel map_4k failed");
                     page += PAGE_SIZE;
                 }
+            } else if offset == 0 {
+                let mut page = 0u64;
+                while page < HUGE_PAGE_2M_SIZE {
+                    // Leave the single AP SIPI trampoline page (0x8000) executable so
+                    // APs do not take an NX #PF right after setting CR0.PG = 1.
+                    let flags = if page == smp::TRAMPOLINE_PHYS {
+                        PageFlags::WRITABLE
+                    } else {
+                        PageFlags::WRITABLE | nx_flag
+                    };
+                    map_4k(pml4_phys, page, page, flags, &mut alloc_table, &mut p2v)
+                        .expect("VMM low 2M map_4k failed");
+                    page += PAGE_SIZE;
+                }
+                map_2m(
+                    pml4_phys,
+                    HIGHER_HALF_OFFSET,
+                    0,
+                    PageFlags::WRITABLE | nx_flag,
+                    &mut alloc_table,
+                    &mut p2v,
+                )
+                .expect("VMM higher-half low 2M map_2m failed");
             } else {
                 map_2m(
                     pml4_phys,
