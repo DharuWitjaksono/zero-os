@@ -618,6 +618,150 @@ pub unsafe fn probe_arp_and_icmp_legacy_io(
     Err(VirtioNetError::IcmpTimeout)
 }
 
+/// Fixed-buffer `smoltcp::phy::Device` adapter for `no_std` Ethernet I/O without heap allocation.
+pub struct FixedFramePhy {
+    rx_buf: [u8; 1600],
+    rx_len: usize,
+    tx_buf: [u8; 1600],
+    tx_len: usize,
+    mtu: usize,
+}
+
+impl Default for FixedFramePhy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FixedFramePhy {
+    pub const fn new() -> Self {
+        Self {
+            rx_buf: [0u8; 1600],
+            rx_len: 0,
+            tx_buf: [0u8; 1600],
+            tx_len: 0,
+            mtu: 1514,
+        }
+    }
+
+    pub fn push_rx(&mut self, frame: &[u8]) -> bool {
+        if frame.len() > self.rx_buf.len() {
+            return false;
+        }
+        self.rx_buf[..frame.len()].copy_from_slice(frame);
+        self.rx_len = frame.len();
+        true
+    }
+
+    pub fn take_tx(&mut self) -> Option<&[u8]> {
+        if self.tx_len == 0 {
+            return None;
+        }
+        let len = self.tx_len;
+        self.tx_len = 0;
+        Some(&self.tx_buf[..len])
+    }
+}
+
+pub struct FixedRxToken<'a> {
+    buf: &'a [u8],
+}
+
+impl smoltcp::phy::RxToken for FixedRxToken<'_> {
+    fn consume<R, F>(self, f: F) -> R
+    where
+        F: FnOnce(&[u8]) -> R,
+    {
+        f(self.buf)
+    }
+}
+
+pub struct FixedTxToken<'a> {
+    buf: &'a mut [u8; 1600],
+    len_out: &'a mut usize,
+}
+
+impl smoltcp::phy::TxToken for FixedTxToken<'_> {
+    fn consume<R, F>(self, len: usize, f: F) -> R
+    where
+        F: FnOnce(&mut [u8]) -> R,
+    {
+        let clamped = len.min(self.buf.len());
+        *self.len_out = clamped;
+        f(&mut self.buf[..clamped])
+    }
+}
+
+impl smoltcp::phy::Device for FixedFramePhy {
+    type RxToken<'a>
+        = FixedRxToken<'a>
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = FixedTxToken<'a>
+    where
+        Self: 'a;
+
+    fn receive(
+        &mut self,
+        _timestamp: smoltcp::time::Instant,
+    ) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+        if self.rx_len == 0 {
+            return None;
+        }
+        let rx_len = self.rx_len;
+        self.rx_len = 0;
+        Some((
+            FixedRxToken {
+                buf: &self.rx_buf[..rx_len],
+            },
+            FixedTxToken {
+                buf: &mut self.tx_buf,
+                len_out: &mut self.tx_len,
+            },
+        ))
+    }
+
+    fn transmit(&mut self, _timestamp: smoltcp::time::Instant) -> Option<Self::TxToken<'_>> {
+        Some(FixedTxToken {
+            buf: &mut self.tx_buf,
+            len_out: &mut self.tx_len,
+        })
+    }
+
+    fn capabilities(&self) -> smoltcp::phy::DeviceCapabilities {
+        let mut caps = smoltcp::phy::DeviceCapabilities::default();
+        caps.medium = smoltcp::phy::Medium::Ethernet;
+        caps.max_transmission_unit = self.mtu;
+        caps
+    }
+}
+
+/// Smoke-test `smoltcp` `no_std` `Interface` configuration over `FixedFramePhy`
+/// with zero heap allocation (fixed IPv4 CIDR + default gateway route + empty poll).
+pub fn smoltcp_init_ok(mac: MacAddress, ip: [u8; 4], gw: [u8; 4]) -> bool {
+    let mut phy = FixedFramePhy::new();
+    let cfg = smoltcp::iface::Config::new(smoltcp::wire::HardwareAddress::Ethernet(
+        smoltcp::wire::EthernetAddress(mac.0),
+    ));
+    let now = smoltcp::time::Instant::from_millis(0);
+    let mut iface = smoltcp::iface::Interface::new(cfg, &mut phy, now);
+    let ipv4 = smoltcp::wire::Ipv4Address::new(ip[0], ip[1], ip[2], ip[3]);
+    let gw_ip = smoltcp::wire::Ipv4Address::new(gw[0], gw[1], gw[2], gw[3]);
+    iface.update_ip_addrs(|addrs| {
+        let _ = addrs.push(smoltcp::wire::IpCidr::new(
+            smoltcp::wire::IpAddress::Ipv4(ipv4),
+            24,
+        ));
+    });
+    if iface.routes_mut().add_default_ipv4_route(gw_ip).is_err() {
+        return false;
+    }
+    let mut sockets = smoltcp::iface::SocketSet::new(&mut [][..]);
+    let _ = iface.poll(now, &mut phy, &mut sockets);
+    iface.ipv4_addr() == Some(ipv4)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -701,5 +845,11 @@ mod tests {
             0x1234,
             1
         ));
+    }
+
+    #[test]
+    fn smoltcp_fixed_phy_initializes_ipv4() {
+        let mac = MacAddress([0x52, 0x54, 0x00, 0x12, 0x34, 0x56]);
+        assert!(smoltcp_init_ok(mac, [10, 0, 2, 15], [10, 0, 2, 2]));
     }
 }
