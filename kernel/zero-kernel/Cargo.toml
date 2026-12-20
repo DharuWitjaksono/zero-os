@@ -11,3 +11,4 @@ qemu-debug-exit = []
 [dependencies]
 boot-info = { path = "../../crates/boot-info" }
 pmm = { path = "../../crates/pmm" }
+vmm = { path = "../../crates/vmm" }

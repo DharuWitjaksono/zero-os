@@ -4,6 +4,7 @@ members = [
     "crates/boot-info",
     "crates/elf64",
     "crates/pmm",
+    "crates/vmm",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]

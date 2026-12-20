@@ -12,6 +12,7 @@ use core::ptr::addr_of;
 use core::ptr::addr_of_mut;
 use core::slice;
 use pmm::{BitmapPmm, PAGE_SIZE};
+use vmm::{map_4k, translate, unmap_4k, PageFlags, PageTable};
 
 // 16_384 * 64 frame * 4 KiB = 4 GiB cakupan RAM fisik (256 KiB total di .bss).
 static mut PMM: BitmapPmm<16_384> = BitmapPmm::new();
@@ -84,6 +85,54 @@ fn init_pmm_and_selftest(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
         k_start,
         k_end,
         test_frame
+    );
+
+    // Non-destructive VMM self-test: alokasikan 1 PML4 + hingga 3 tabel perantara,
+    // petakan virtual higher-half ke alamat kernel fisik, verifikasi translasi, lalu bersihkan.
+    const TEST_HIGHER_HALF: u64 = 0xFFFF_8000_0020_0000;
+    let pml4_phys = pmm.alloc_frame().expect("VMM failed to allocate PML4 frame");
+    unsafe {
+        core::ptr::write_bytes(pml4_phys as *mut u8, 0, PAGE_SIZE as usize);
+    }
+    let mut table_frames = [0u64; 3];
+    let mut table_count = 0usize;
+    let mut alloc_table = || -> Option<u64> {
+        let frame = pmm.alloc_frame()?;
+        if table_count < table_frames.len() {
+            table_frames[table_count] = frame;
+            table_count += 1;
+        }
+        Some(frame)
+    };
+    let mut p2v = |phys: u64| phys as *mut PageTable;
+    unsafe {
+        map_4k(
+            pml4_phys,
+            TEST_HIGHER_HALF,
+            k_start,
+            PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+            &mut alloc_table,
+            &mut p2v,
+        )
+        .expect("VMM map_4k failed");
+        let translated =
+            translate(pml4_phys, TEST_HIGHER_HALF + 0x123, &mut p2v).expect("VMM translate failed");
+        assert_eq!(translated, k_start + 0x123);
+        let unmapped = unmap_4k(pml4_phys, TEST_HIGHER_HALF, &mut p2v).expect("VMM unmap failed");
+        assert_eq!(unmapped, k_start);
+    }
+    for &frame in &table_frames[..table_count] {
+        pmm.free_frame(frame)
+            .expect("VMM failed to free intermediate table frame");
+    }
+    pmm.free_frame(pml4_phys)
+        .expect("VMM failed to free PML4 frame");
+    let _ = writeln!(
+        serial::SerialPort,
+        "VMM: higher_half_map=0x{:x}->0x{:x} tables={} ok",
+        TEST_HIGHER_HALF,
+        k_start,
+        table_count
     );
 }
 
