@@ -3,10 +3,23 @@
 
 mod serial;
 
-use boot_info::BootInfo;
+use boot_info::{BootInfo, MemoryRegion};
 use core::arch::asm;
 use core::fmt::Write;
+use core::mem::size_of;
 use core::panic::PanicInfo;
+use core::ptr::addr_of;
+use core::ptr::addr_of_mut;
+use core::slice;
+use pmm::{BitmapPmm, PAGE_SIZE};
+
+// 16_384 * 64 frame * 4 KiB = 4 GiB cakupan RAM fisik (256 KiB total di .bss).
+static mut PMM: BitmapPmm<16_384> = BitmapPmm::new();
+
+extern "C" {
+    static __kernel_start: u8;
+    static __kernel_end: u8;
+}
 
 #[cfg(feature = "qemu-debug-exit")]
 fn qemu_exit(code: u8) {
@@ -22,6 +35,56 @@ fn halt_loop() -> ! {
             asm!("cli; hlt", options(nomem, nostack));
         }
     }
+}
+
+fn init_pmm_and_selftest(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
+    let regions = unsafe {
+        slice::from_raw_parts(
+            boot_info.memory_map_addr as *const MemoryRegion,
+            boot_info.memory_map_entries as usize,
+        )
+    };
+
+    let pmm = unsafe { &mut *addr_of_mut!(PMM) };
+    pmm.init_from_regions(regions);
+
+    let k_start = addr_of!(__kernel_start) as u64;
+    let k_end = addr_of!(__kernel_end) as u64;
+    pmm.reserve_range(k_start, k_end);
+
+    let stack_start = boot_info
+        .kernel_stack_top
+        .saturating_sub(boot_info.kernel_stack_size);
+    pmm.reserve_range(stack_start, boot_info.kernel_stack_top);
+
+    let bi_start = boot_info_ptr as u64;
+    let bi_end = bi_start.saturating_add(size_of::<BootInfo>() as u64);
+    pmm.reserve_range(bi_start, bi_end);
+
+    let mmap_bytes = boot_info
+        .memory_map_entries
+        .saturating_mul(size_of::<MemoryRegion>() as u64);
+    pmm.reserve_range(
+        boot_info.memory_map_addr,
+        boot_info.memory_map_addr.saturating_add(mmap_bytes),
+    );
+
+    let test_frame = pmm
+        .alloc_frame()
+        .expect("PMM failed to allocate test frame");
+    assert!(test_frame != 0 && (test_frame & (PAGE_SIZE - 1)) == 0);
+    pmm.free_frame(test_frame)
+        .expect("PMM failed to free test frame");
+
+    let _ = writeln!(
+        serial::SerialPort,
+        "PMM: usable={} free={} kernel=0x{:x}..0x{:x} alloc_test=0x{:x} ok",
+        pmm.total_usable_frames(),
+        pmm.free_frames(),
+        k_start,
+        k_end,
+        test_frame
+    );
 }
 
 /// Kernel entry point called by the UEFI bootloader.
@@ -52,6 +115,8 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         boot_info.rsdp_addr,
         boot_info.framebuffer.addr
     );
+
+    init_pmm_and_selftest(boot_info, boot_info_ptr);
 
     #[cfg(feature = "test-panic")]
     {

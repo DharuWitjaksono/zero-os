@@ -14,6 +14,7 @@ PHDRS
 SECTIONS
 {
     . = KERNEL_BASE;
+    __kernel_start = .;
 
     .text : ALIGN(4096) {
         *(.text .text.*)
@@ -33,6 +34,9 @@ SECTIONS
         *(.bss .bss.*)
         *(COMMON)
     } :data
+
+    . = ALIGN(4096);
+    __kernel_end = .;
 
     /DISCARD/ : {
         *(.eh_frame*)
