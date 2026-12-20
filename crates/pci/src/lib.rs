@@ -120,6 +120,26 @@ unsafe fn read_cfg_u32(
     Ok(core::ptr::read_volatile(addr))
 }
 
+/// Enable PCI I/O Space (`bit 0`) and Bus Mastering (`bit 2`) for DMA-capable devices.
+///
+/// # Safety
+/// `ecam_base` must point to a mapped PCIe ECAM MMIO window valid for `(bus, device, function)`.
+pub unsafe fn enable_bus_master(
+    ecam_base: u64,
+    bus: u8,
+    device: u8,
+    function: u8,
+) -> Result<(), PciError> {
+    if ecam_base == 0 {
+        return Err(PciError::NullEcamBase);
+    }
+    let off = ecam_offset(bus, device, function, 0x04)?;
+    let addr = ecam_base.wrapping_add(off as u64) as *mut u32;
+    let cmd = core::ptr::read_volatile(addr);
+    core::ptr::write_volatile(addr, cmd | 0x0005);
+    Ok(())
+}
+
 /// Scan PCIe Bus 0 via ECAM volatile MMIO reads and locate AHCI / NVMe storage controllers.
 ///
 /// # Safety

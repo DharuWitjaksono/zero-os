@@ -1,18 +1,24 @@
 #![no_std]
 
-//! Minimal clean-room VirtIO-net (legacy PCI I/O BAR0) probe library.
+//! Minimal clean-room VirtIO-net (legacy PCI I/O BAR0) driver library with
+//! RX/TX virtqueue setup and ARP request/reply probing.
 //!
-//! DMA note: Virtqueue descriptor/avail/used rings (next step) assume identity-mapped
-//! RAM below 4 GiB and must use `read_volatile` / `write_volatile` with explicit
-//! `fence(Ordering::SeqCst/Release/Acquire)` — never overlapping `&mut [u8]` aliases
-//! while a descriptor is owned by the device. IOMMU isolation is required before
-//! moving this driver into user space.
+//! DMA invariant: Virtqueue descriptor, avail, and used rings plus packet buffers
+//! assume identity-mapped RAM below 4 GiB. All cross-device ring accesses use
+//! `read_volatile` / `write_volatile` with explicit `fence(Ordering::Release/Acquire/SeqCst)`
+//! and never hold `&mut [u8]` references across device ownership. IOMMU isolation is
+//! required before moving this driver into user space.
+
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+use core::sync::atomic::{fence, Ordering};
 
 pub const VIRTIO_VENDOR_ID: u16 = 0x1AF4;
 pub const VIRTIO_NET_DEVICE_ID_LEGACY: u16 = 0x1000;
 pub const VIRTIO_NET_DEVICE_ID_MODERN: u16 = 0x1041;
 
-// Legacy VirtIO-PCI I/O BAR0 register offsets (VirtIO 1.0 §4.1.4.8 / 0.9.5).
+// Legacy VirtIO-PCI I/O BAR0 register offsets (VirtIO 0.9.5 / 1.0 §4.1.4.8).
 pub const REG_DEVICE_FEATURES: u16 = 0x00;
 pub const REG_GUEST_FEATURES: u16 = 0x04;
 pub const REG_QUEUE_ADDR: u16 = 0x08;
@@ -26,17 +32,27 @@ pub const REG_NET_MAC: u16 = 0x14;
 pub const VIRTIO_STATUS_RESET: u8 = 0x00;
 pub const VIRTIO_STATUS_ACKNOWLEDGE: u8 = 0x01;
 pub const VIRTIO_STATUS_DRIVER: u8 = 0x02;
-pub const VIRTIO_STATUS_FEATURES_OK: u8 = 0x08;
 pub const VIRTIO_STATUS_DRIVER_OK: u8 = 0x04;
 
 pub const VIRTIO_NET_F_MAC: u32 = 1 << 5;
+pub const VIRTIO_NET_HDR_SIZE: usize = 10;
+pub const LEGACY_QUEUE_SIZE: usize = 256;
+pub const VRING_DESC_F_WRITE: u16 = 2;
+pub const ARP_FRAME_LEN: usize = 42;
+const ETHERTYPE_ARP: u16 = 0x0806;
+const ARP_OPER_REQUEST: u16 = 1;
+const ARP_OPER_REPLY: u16 = 2;
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+const POLL_LIMIT: u32 = 20_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VirtioNetError {
     InvalidIoBase,
-    UnsupportedDevice,
+    UnsupportedQueueSize(u16),
     MacNotAdvertised,
     InvalidMac,
+    TxTimeout,
+    ArpTimeout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,10 +73,144 @@ impl MacAddress {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
+pub struct VirtqDesc {
+    pub addr: u64,
+    pub len: u32,
+    pub flags: u16,
+    pub next: u16,
+}
+
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
+pub struct VirtqUsedElem {
+    pub id: u32,
+    pub len: u32,
+}
+
+/// 4 KiB-aligned legacy VirtIO split virtqueue for `Q = 256` (exact 12 KiB layout).
+#[repr(C, align(4096))]
+pub struct LegacyVirtQueue {
+    pub desc: [VirtqDesc; LEGACY_QUEUE_SIZE],
+    pub avail_flags: u16,
+    pub avail_idx: u16,
+    pub avail_ring: [u16; LEGACY_QUEUE_SIZE],
+    pub _avail_pad: [u8; 4096 - (4 + LEGACY_QUEUE_SIZE * 2)],
+    pub used_flags: u16,
+    pub used_idx: u16,
+    pub used_ring: [VirtqUsedElem; LEGACY_QUEUE_SIZE],
+    pub _used_pad: [u8; 4096 - (4 + LEGACY_QUEUE_SIZE * 8)],
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<VirtqDesc>() == 16);
+    assert!(core::mem::size_of::<VirtqUsedElem>() == 8);
+    assert!(core::mem::size_of::<LegacyVirtQueue>() == 12_288);
+    assert!(core::mem::offset_of!(LegacyVirtQueue, avail_flags) == 4096);
+    assert!(core::mem::offset_of!(LegacyVirtQueue, used_flags) == 8192);
+};
+
+impl Default for LegacyVirtQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LegacyVirtQueue {
+    pub const fn new() -> Self {
+        Self {
+            desc: [VirtqDesc {
+                addr: 0,
+                len: 0,
+                flags: 0,
+                next: 0,
+            }; LEGACY_QUEUE_SIZE],
+            avail_flags: 0,
+            avail_idx: 0,
+            avail_ring: [0u16; LEGACY_QUEUE_SIZE],
+            _avail_pad: [0u8; 4096 - (4 + LEGACY_QUEUE_SIZE * 2)],
+            used_flags: 0,
+            used_idx: 0,
+            used_ring: [VirtqUsedElem { id: 0, len: 0 }; LEGACY_QUEUE_SIZE],
+            _used_pad: [0u8; 4096 - (4 + LEGACY_QUEUE_SIZE * 8)],
+        }
+    }
+}
+
+#[repr(C, align(4096))]
+pub struct VirtioNetDmaBuffers {
+    pub tx_buf: [u8; 256],
+    pub rx_buf: [u8; 2048],
+}
+
+impl Default for VirtioNetDmaBuffers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VirtioNetDmaBuffers {
+    pub const fn new() -> Self {
+        Self {
+            tx_buf: [0u8; 256],
+            rx_buf: [0u8; 2048],
+        }
+    }
+}
+
 #[inline]
 pub const fn is_virtio_net_id(vendor_id: u16, device_id: u16) -> bool {
     vendor_id == VIRTIO_VENDOR_ID
         && (device_id == VIRTIO_NET_DEVICE_ID_LEGACY || device_id == VIRTIO_NET_DEVICE_ID_MODERN)
+}
+
+/// Build a 42-byte Ethernet + IPv4 ARP request frame.
+pub fn build_arp_request(src_mac: [u8; 6], src_ip: [u8; 4], target_ip: [u8; 4]) -> [u8; 42] {
+    let mut f = [0u8; 42];
+    // Ethernet header: dst = broadcast, src = src_mac, ethertype = 0x0806 (ARP)
+    f[0..6].copy_from_slice(&[0xFF; 6]);
+    f[6..12].copy_from_slice(&src_mac);
+    f[12..14].copy_from_slice(&ETHERTYPE_ARP.to_be_bytes());
+    // ARP payload: Ethernet (1), IPv4 (0x0800), hlen=6, plen=4, oper=request(1)
+    f[14..16].copy_from_slice(&1u16.to_be_bytes());
+    f[16..18].copy_from_slice(&0x0800u16.to_be_bytes());
+    f[18] = 6;
+    f[19] = 4;
+    f[20..22].copy_from_slice(&ARP_OPER_REQUEST.to_be_bytes());
+    f[22..28].copy_from_slice(&src_mac);
+    f[28..32].copy_from_slice(&src_ip);
+    f[32..38].copy_from_slice(&[0u8; 6]);
+    f[38..42].copy_from_slice(&target_ip);
+    f
+}
+
+/// Parse an Ethernet + IPv4 ARP reply matching `expected_ip` and return the sender MAC.
+pub fn parse_arp_reply(frame: &[u8], expected_ip: [u8; 4]) -> Option<MacAddress> {
+    if frame.len() < ARP_FRAME_LEN {
+        return None;
+    }
+    let ethertype = u16::from_be_bytes([frame[12], frame[13]]);
+    if ethertype != ETHERTYPE_ARP {
+        return None;
+    }
+    let htype = u16::from_be_bytes([frame[14], frame[15]]);
+    let ptype = u16::from_be_bytes([frame[16], frame[17]]);
+    let oper = u16::from_be_bytes([frame[20], frame[21]]);
+    if htype != 1 || ptype != 0x0800 || frame[18] != 6 || frame[19] != 4 || oper != ARP_OPER_REPLY {
+        return None;
+    }
+    if frame[28..32] != expected_ip {
+        return None;
+    }
+    let mut mac = [0u8; 6];
+    mac.copy_from_slice(&frame[22..28]);
+    let addr = MacAddress(mac);
+    if addr.is_valid() {
+        Some(addr)
+    } else {
+        None
+    }
 }
 
 #[cfg(all(target_arch = "x86_64", target_os = "none"))]
@@ -68,6 +218,14 @@ pub const fn is_virtio_net_id(vendor_id: u16, device_id: u16) -> bool {
 unsafe fn inb(port: u16) -> u8 {
     let val: u8;
     core::arch::asm!("in al, dx", in("dx") port, out("al") val, options(nomem, nostack, preserves_flags));
+    val
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+#[inline]
+unsafe fn inw(port: u16) -> u16 {
+    let val: u16;
+    core::arch::asm!("in ax, dx", in("dx") port, out("ax") val, options(nomem, nostack, preserves_flags));
     val
 }
 
@@ -85,18 +243,59 @@ unsafe fn outb(port: u16, val: u8) {
     core::arch::asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
 }
 
-/// Reset a legacy VirtIO-net PCI device, acknowledge it, verify `VIRTIO_NET_F_MAC`,
-/// and read its 6-byte hardware MAC address from I/O BAR0 (`+0x14..+0x19`).
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+#[inline]
+unsafe fn outw(port: u16, val: u16) {
+    core::arch::asm!("out dx, ax", in("dx") port, in("ax") val, options(nomem, nostack, preserves_flags));
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+#[inline]
+unsafe fn outl(port: u16, val: u32) {
+    core::arch::asm!("out dx, eax", in("dx") port, in("eax") val, options(nomem, nostack, preserves_flags));
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+#[inline]
+unsafe fn post_desc(q: *mut LegacyVirtQueue, slot: u16, addr: u64, len: u32, flags: u16) {
+    let d = addr_of_mut!((*q).desc[slot as usize]);
+    write_volatile(
+        d,
+        VirtqDesc {
+            addr,
+            len,
+            flags,
+            next: 0,
+        },
+    );
+    let idx = read_volatile(addr_of!((*q).avail_idx));
+    let ring_slot = (idx as usize) % LEGACY_QUEUE_SIZE;
+    write_volatile(addr_of_mut!((*q).avail_ring[ring_slot]), slot);
+    fence(Ordering::Release);
+    write_volatile(addr_of_mut!((*q).avail_idx), idx.wrapping_add(1));
+    fence(Ordering::SeqCst);
+}
+
+/// Initialize a legacy VirtIO-net PCI device (`0x1AF4:0x1000`), verify `VIRTIO_NET_F_MAC`,
+/// set up RX (queue 0) and TX (queue 1) virtqueues, send an ARP request for `gw_ip`,
+/// and wait for the ARP reply. Returns `(local_mac, gateway_mac)`.
 ///
 /// # Safety
-/// `io_base` must be the valid PCI I/O BAR0 base address of a legacy VirtIO-net device.
+/// - `io_base` must be the PCI I/O BAR0 base address with Bus Mastering enabled.
+/// - `rx_q`, `tx_q`, and `bufs` must reside in identity-mapped RAM below 4 GiB.
 #[cfg(all(target_arch = "x86_64", target_os = "none"))]
-pub unsafe fn probe_legacy_mac_io(io_base: u16) -> Result<(MacAddress, u32), VirtioNetError> {
+pub unsafe fn probe_and_arp_legacy_io(
+    io_base: u16,
+    src_ip: [u8; 4],
+    gw_ip: [u8; 4],
+    rx_q: *mut LegacyVirtQueue,
+    tx_q: *mut LegacyVirtQueue,
+    bufs: *mut VirtioNetDmaBuffers,
+) -> Result<(MacAddress, MacAddress), VirtioNetError> {
     if io_base == 0 || (io_base & 0x3) != 0 {
         return Err(VirtioNetError::InvalidIoBase);
     }
 
-    // Reset device, then advertise ACKNOWLEDGE | DRIVER.
     outb(io_base + REG_DEVICE_STATUS, VIRTIO_STATUS_RESET);
     outb(
         io_base + REG_DEVICE_STATUS,
@@ -107,6 +306,8 @@ pub unsafe fn probe_legacy_mac_io(io_base: u16) -> Result<(MacAddress, u32), Vir
     if (features & VIRTIO_NET_F_MAC) == 0 {
         return Err(VirtioNetError::MacNotAdvertised);
     }
+    // Negotiate MAC feature only so virtio_net_hdr stays strictly 10 bytes.
+    outl(io_base + REG_GUEST_FEATURES, VIRTIO_NET_F_MAC);
 
     let mut mac = [0u8; 6];
     let mut i = 0usize;
@@ -114,11 +315,125 @@ pub unsafe fn probe_legacy_mac_io(io_base: u16) -> Result<(MacAddress, u32), Vir
         mac[i] = inb(io_base + REG_NET_MAC + i as u16);
         i += 1;
     }
-    let addr = MacAddress(mac);
-    if !addr.is_valid() {
+    let local_mac = MacAddress(mac);
+    if !local_mac.is_valid() {
         return Err(VirtioNetError::InvalidMac);
     }
-    Ok((addr, features))
+
+    // Zero queues and buffers before handing addresses to the device.
+    core::ptr::write_bytes(rx_q as *mut u8, 0, core::mem::size_of::<LegacyVirtQueue>());
+    core::ptr::write_bytes(tx_q as *mut u8, 0, core::mem::size_of::<LegacyVirtQueue>());
+    core::ptr::write_bytes(
+        bufs as *mut u8,
+        0,
+        core::mem::size_of::<VirtioNetDmaBuffers>(),
+    );
+
+    // Queue 0: RX
+    outw(io_base + REG_QUEUE_SELECT, 0);
+    let rx_sz = inw(io_base + REG_QUEUE_SIZE);
+    if rx_sz as usize != LEGACY_QUEUE_SIZE {
+        return Err(VirtioNetError::UnsupportedQueueSize(rx_sz));
+    }
+    outl(io_base + REG_QUEUE_ADDR, ((rx_q as u64) >> 12) as u32);
+
+    // Queue 1: TX
+    outw(io_base + REG_QUEUE_SELECT, 1);
+    let tx_sz = inw(io_base + REG_QUEUE_SIZE);
+    if tx_sz as usize != LEGACY_QUEUE_SIZE {
+        return Err(VirtioNetError::UnsupportedQueueSize(tx_sz));
+    }
+    outl(io_base + REG_QUEUE_ADDR, ((tx_q as u64) >> 12) as u32);
+
+    // Pre-post RX descriptor 0 (writable by device) before marking DRIVER_OK.
+    let rx_buf_ptr = addr_of_mut!((*bufs).rx_buf[0]);
+    post_desc(rx_q, 0, rx_buf_ptr as u64, 1600, VRING_DESC_F_WRITE);
+
+    outb(
+        io_base + REG_DEVICE_STATUS,
+        VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_DRIVER_OK,
+    );
+    outw(io_base + REG_QUEUE_NOTIFY, 0);
+
+    // Build 10-byte zero virtio_net_hdr + 42-byte ARP request in TX buffer.
+    let tx_buf_ptr = addr_of_mut!((*bufs).tx_buf[0]);
+    let arp_req = build_arp_request(local_mac.0, src_ip, gw_ip);
+    let mut k = 0usize;
+    while k < VIRTIO_NET_HDR_SIZE {
+        write_volatile(tx_buf_ptr.add(k), 0);
+        k += 1;
+    }
+    k = 0;
+    while k < ARP_FRAME_LEN {
+        write_volatile(tx_buf_ptr.add(VIRTIO_NET_HDR_SIZE + k), arp_req[k]);
+        k += 1;
+    }
+
+    let tx_len = (VIRTIO_NET_HDR_SIZE + ARP_FRAME_LEN) as u32;
+    post_desc(tx_q, 0, tx_buf_ptr as u64, tx_len, 0);
+    outw(io_base + REG_QUEUE_NOTIFY, 1);
+
+    // Wait for TX completion.
+    let mut tx_done = false;
+    let mut spins = 0u32;
+    while spins < POLL_LIMIT {
+        if read_volatile(addr_of!((*tx_q).used_idx)) != 0 {
+            fence(Ordering::Acquire);
+            tx_done = true;
+            break;
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    if !tx_done {
+        return Err(VirtioNetError::TxTimeout);
+    }
+
+    // Wait for ARP reply on RX queue (skip stray non-ARP frames if any).
+    let mut seen_used = 0u16;
+    let mut attempts = 0u32;
+    while attempts < 8 {
+        let mut got_rx = false;
+        spins = 0;
+        while spins < POLL_LIMIT {
+            let cur_used = read_volatile(addr_of!((*rx_q).used_idx));
+            if cur_used != seen_used {
+                fence(Ordering::Acquire);
+                got_rx = true;
+                break;
+            }
+            core::hint::spin_loop();
+            spins += 1;
+        }
+        if !got_rx {
+            return Err(VirtioNetError::ArpTimeout);
+        }
+
+        let slot = (seen_used as usize) % LEGACY_QUEUE_SIZE;
+        let elem = read_volatile(addr_of!((*rx_q).used_ring[slot]));
+        seen_used = seen_used.wrapping_add(1);
+
+        let total_len = elem.len as usize;
+        if (VIRTIO_NET_HDR_SIZE + ARP_FRAME_LEN..=1600).contains(&total_len) {
+            let frame_len = total_len - VIRTIO_NET_HDR_SIZE;
+            let mut copy = [0u8; ARP_FRAME_LEN];
+            let mut j = 0usize;
+            while j < ARP_FRAME_LEN && j < frame_len {
+                copy[j] = read_volatile(rx_buf_ptr.add(VIRTIO_NET_HDR_SIZE + j));
+                j += 1;
+            }
+            if let Some(gw_mac) = parse_arp_reply(&copy, gw_ip) {
+                return Ok((local_mac, gw_mac));
+            }
+        }
+
+        // Re-post RX buffer for next incoming frame.
+        post_desc(rx_q, 0, rx_buf_ptr as u64, 1600, VRING_DESC_F_WRITE);
+        outw(io_base + REG_QUEUE_NOTIFY, 0);
+        attempts += 1;
+    }
+
+    Err(VirtioNetError::ArpTimeout)
 }
 
 #[cfg(test)]
@@ -129,8 +444,8 @@ mod tests {
     fn recognizes_legacy_and_modern_virtio_net_ids() {
         assert!(is_virtio_net_id(0x1AF4, 0x1000));
         assert!(is_virtio_net_id(0x1AF4, 0x1041));
-        assert!(!is_virtio_net_id(0x1AF4, 0x1001)); // block
-        assert!(!is_virtio_net_id(0x8086, 0x1000)); // e1000
+        assert!(!is_virtio_net_id(0x1AF4, 0x1001));
+        assert!(!is_virtio_net_id(0x8086, 0x1000));
     }
 
     #[test]
@@ -138,5 +453,35 @@ mod tests {
         assert!(MacAddress([0x52, 0x54, 0x00, 0x12, 0x34, 0x56]).is_valid());
         assert!(!MacAddress([0x00; 6]).is_valid());
         assert!(!MacAddress([0xFF; 6]).is_valid());
+    }
+
+    #[test]
+    fn arp_request_and_reply_roundtrip() {
+        let src_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+        let gw_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+        let req = build_arp_request(src_mac, [10, 0, 2, 15], [10, 0, 2, 2]);
+        assert_eq!(&req[0..6], &[0xFF; 6]);
+        assert_eq!(&req[6..12], &src_mac);
+        assert_eq!(&req[12..14], &[0x08, 0x06]);
+        assert_eq!(&req[20..22], &[0x00, 0x01]); // request
+        assert_eq!(&req[28..32], &[10, 0, 2, 15]);
+        assert_eq!(&req[38..42], &[10, 0, 2, 2]);
+        assert_eq!(parse_arp_reply(&req, [10, 0, 2, 2]), None);
+
+        let mut reply = req;
+        reply[0..6].copy_from_slice(&src_mac);
+        reply[6..12].copy_from_slice(&gw_mac);
+        reply[20..22].copy_from_slice(&[0x00, 0x02]); // reply
+        reply[22..28].copy_from_slice(&gw_mac);
+        reply[28..32].copy_from_slice(&[10, 0, 2, 2]);
+        reply[32..38].copy_from_slice(&src_mac);
+        reply[38..42].copy_from_slice(&[10, 0, 2, 15]);
+
+        assert_eq!(
+            parse_arp_reply(&reply, [10, 0, 2, 2]),
+            Some(MacAddress(gw_mac))
+        );
+        assert_eq!(parse_arp_reply(&reply, [10, 0, 2, 3]), None);
+        assert_eq!(parse_arp_reply(&reply[..20], [10, 0, 2, 2]), None);
     }
 }

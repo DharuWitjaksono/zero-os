@@ -596,15 +596,33 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     }
 
     if let Some(vnet) = pci_info.virtio_net {
+        static mut RX_QUEUE: virtio_net::LegacyVirtQueue = virtio_net::LegacyVirtQueue::new();
+        static mut TX_QUEUE: virtio_net::LegacyVirtQueue = virtio_net::LegacyVirtQueue::new();
+        static mut NET_BUFS: virtio_net::VirtioNetDmaBuffers =
+            virtio_net::VirtioNetDmaBuffers::new();
         let io_base = vnet
             .bar0_io_base()
             .expect("VirtIO-net legacy I/O BAR0 missing");
-        let (mac, _features) =
-            unsafe { virtio_net::probe_legacy_mac_io(io_base) }.expect("VirtIO-net probe failed");
+        unsafe {
+            pci::enable_bus_master(ecam, vnet.bus, vnet.device, vnet.function)
+                .expect("failed to enable VirtIO-net bus master");
+        }
+        let (mac, gw_mac) = unsafe {
+            virtio_net::probe_and_arp_legacy_io(
+                io_base,
+                [10, 0, 2, 15],
+                [10, 0, 2, 2],
+                core::ptr::addr_of_mut!(RX_QUEUE),
+                core::ptr::addr_of_mut!(TX_QUEUE),
+                core::ptr::addr_of_mut!(NET_BUFS),
+            )
+        }
+        .expect("VirtIO-net ARP probe failed");
         let b = mac.0;
+        let g = gw_mac.0;
         let _ = writeln!(
             serial::SerialPort,
-            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} ok",
+            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} ok",
             vnet.bus,
             vnet.device,
             vnet.function,
@@ -616,7 +634,13 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             b[2],
             b[3],
             b[4],
-            b[5]
+            b[5],
+            g[0],
+            g[1],
+            g[2],
+            g[3],
+            g[4],
+            g[5]
         );
     } else {
         panic!("VirtIO-net controller not found on PCIe Bus 0");
