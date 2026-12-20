@@ -33,12 +33,16 @@ pub struct SdtHeader {
     pub checksum: u8,
 }
 
+pub const MAX_LOCAL_APICS: usize = 8;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MadtSummary {
     pub local_apic_addr: u32,
     pub flags: u32,
     pub local_apic_count: usize,
+    pub local_apic_ids: [u8; MAX_LOCAL_APICS],
     pub io_apic_count: usize,
+    pub io_apic_addr: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,7 +183,9 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
 
     let mut off = SDT_HEADER_LEN + 8;
     let mut local_apic_count = 0usize;
+    let mut local_apic_ids = [0u8; MAX_LOCAL_APICS];
     let mut io_apic_count = 0usize;
+    let mut io_apic_addr = 0u32;
 
     while off < len {
         if off + 2 > len {
@@ -195,11 +201,17 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
             0 if entry_len >= 8 => {
                 let proc_flags = read_u32_le(bytes, off + 4)?;
                 if (proc_flags & 0x3) != 0 {
+                    if local_apic_count < MAX_LOCAL_APICS {
+                        local_apic_ids[local_apic_count] = bytes[off + 3];
+                    }
                     local_apic_count += 1;
                 }
             }
             // I/O APIC
             1 if entry_len >= 12 => {
+                if io_apic_count == 0 {
+                    io_apic_addr = read_u32_le(bytes, off + 4)?;
+                }
                 io_apic_count += 1;
             }
             _ => {}
@@ -211,7 +223,9 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
         local_apic_addr,
         flags,
         local_apic_count,
+        local_apic_ids,
         io_apic_count,
+        io_apic_addr,
     })
 }
 
@@ -390,26 +404,31 @@ mod tests {
         buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
         buf[SDT_HEADER_LEN..SDT_HEADER_LEN + 4].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
 
-        // Entry 0: enabled LAPIC (flags=1)
+        // Entry 0: enabled LAPIC (apic_id=3, flags=1)
         let e0 = SDT_HEADER_LEN + 8;
         buf[e0] = 0;
         buf[e0 + 1] = 8;
+        buf[e0 + 3] = 3;
         buf[e0 + 4..e0 + 8].copy_from_slice(&1u32.to_le_bytes());
-        // Entry 1: disabled LAPIC (flags=0)
+        // Entry 1: disabled LAPIC (apic_id=5, flags=0)
         let e1 = e0 + 8;
         buf[e1] = 0;
         buf[e1 + 1] = 8;
+        buf[e1 + 3] = 5;
         buf[e1 + 4..e1 + 8].copy_from_slice(&0u32.to_le_bytes());
-        // Entry 2: I/O APIC
+        // Entry 2: I/O APIC (addr=0xFEC0_0000)
         let e2 = e1 + 8;
         buf[e2] = 1;
         buf[e2 + 1] = 12;
+        buf[e2 + 4..e2 + 8].copy_from_slice(&0xFEC0_0000u32.to_le_bytes());
         fix_checksum(&mut buf, 9);
 
         let madt = parse_madt_bytes(&buf).unwrap();
         assert_eq!(madt.local_apic_addr, 0xFEE0_0000);
         assert_eq!(madt.local_apic_count, 1);
+        assert_eq!(madt.local_apic_ids[0], 3);
         assert_eq!(madt.io_apic_count, 1);
+        assert_eq!(madt.io_apic_addr, 0xFEC0_0000);
     }
 
     #[test]

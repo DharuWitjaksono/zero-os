@@ -23,3 +23,4 @@ shm = { path = "../../crates/shm" }
 pci = { path = "../../crates/pci" }
 ahci = { path = "../../crates/ahci" }
 sync = { path = "../../crates/sync" }
+lapic = { path = "../../crates/lapic" }

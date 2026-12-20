@@ -49,6 +49,10 @@ name = "hipc"
 version = "0.1.0"
 
 [[package]]
+name = "lapic"
+version = "0.1.0"
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -229,6 +233,7 @@ dependencies = [
  "boot-info",
  "cap",
  "hipc",
+ "lapic",
  "pci",
  "pmm",
  "sched",

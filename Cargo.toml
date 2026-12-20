@@ -15,6 +15,7 @@ members = [
     "crates/pci",
     "crates/ahci",
     "crates/sync",
+    "crates/lapic",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]

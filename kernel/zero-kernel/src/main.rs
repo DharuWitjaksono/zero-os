@@ -445,9 +445,17 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     );
 
     let acpi_info = acpi_test::run_acpi_self_test(boot_info.rsdp_addr);
-    let (lapics, ioapics) = acpi_info
-        .madt
-        .map_or((0, 0), |m| (m.local_apic_count, m.io_apic_count));
+    let (lapics, ioapics, lapic_addr, ioapic_addr) =
+        acpi_info
+            .madt
+            .map_or((0, 0, lapic::DEFAULT_LAPIC_BASE, 0), |m| {
+                (
+                    m.local_apic_count,
+                    m.io_apic_count,
+                    m.local_apic_addr as u64,
+                    m.io_apic_addr,
+                )
+            });
     let ecam = acpi_info.mcfg.map_or(0, |m| m.base_addr);
     let _ = writeln!(
         serial::SerialPort,
@@ -458,6 +466,21 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         ioapics,
         ecam,
         acpi_info.has_fadt
+    );
+
+    let bsp_apic_id = unsafe {
+        lapic::enable(lapic_addr, 0xFF).expect("LAPIC enable failed");
+        lapic::current_apic_id(lapic_addr).expect("LAPIC ID read failed")
+    };
+    let lapic_ver = unsafe { lapic::version(lapic_addr).expect("LAPIC version read failed") };
+    let _ = writeln!(
+        serial::SerialPort,
+        "LAPIC: base=0x{:x} id={} ver=0x{:x} enabled=true madt_cpus={} ioapic_addr=0x{:x} ok",
+        lapic_addr,
+        bsp_apic_id,
+        lapic_ver,
+        lapics,
+        ioapic_addr
     );
 
     let (shm_bytes, shm_ro_denied, shm_oob_denied) = shm_test::run_shm_self_test();
