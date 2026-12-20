@@ -595,6 +595,33 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         panic!("AHCI controller not found on PCIe Bus 0");
     }
 
+    if let Some(vnet) = pci_info.virtio_net {
+        let io_base = vnet
+            .bar0_io_base()
+            .expect("VirtIO-net legacy I/O BAR0 missing");
+        let (mac, _features) =
+            unsafe { virtio_net::probe_legacy_mac_io(io_base) }.expect("VirtIO-net probe failed");
+        let b = mac.0;
+        let _ = writeln!(
+            serial::SerialPort,
+            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} ok",
+            vnet.bus,
+            vnet.device,
+            vnet.function,
+            vnet.vendor_id,
+            vnet.device_id,
+            io_base,
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            b[4],
+            b[5]
+        );
+    } else {
+        panic!("VirtIO-net controller not found on PCIe Bus 0");
+    }
+
     // Ring 3 hardware isolation self-test (PML4[1], completely outside 4 GiB kernel identity map).
     let (user_code_va, user_stack_top) = unsafe {
         const USER_CODE_VA: u64 = 0x0000_0080_0000_0000;

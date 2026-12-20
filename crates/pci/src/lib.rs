@@ -5,6 +5,9 @@ pub const PCI_SUBCLASS_SATA: u8 = 0x06;
 pub const PCI_PROGIF_AHCI: u8 = 0x01;
 pub const PCI_SUBCLASS_NVM: u8 = 0x08;
 pub const PCI_PROGIF_NVME: u8 = 0x02;
+pub const PCI_VENDOR_VIRTIO: u16 = 0x1AF4;
+pub const PCI_DEVICE_VIRTIO_NET_LEGACY: u16 = 0x1000;
+pub const PCI_DEVICE_VIRTIO_NET_MODERN: u16 = 0x1041;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PciError {
@@ -50,6 +53,20 @@ impl PciFunction {
     pub const fn bar5_mmio_base(&self) -> u32 {
         self.bar5 & !0xF
     }
+
+    pub const fn bar0_io_base(&self) -> Option<u16> {
+        if (self.bar0 & 0x1) != 0 {
+            Some((self.bar0 & 0xFFFC) as u16)
+        } else {
+            None
+        }
+    }
+
+    pub const fn is_virtio_net(&self) -> bool {
+        self.vendor_id == PCI_VENDOR_VIRTIO
+            && (self.device_id == PCI_DEVICE_VIRTIO_NET_LEGACY
+                || self.device_id == PCI_DEVICE_VIRTIO_NET_MODERN)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +74,7 @@ pub struct PciScanSummary {
     pub function_count: usize,
     pub ahci: Option<PciFunction>,
     pub nvme: Option<PciFunction>,
+    pub virtio_net: Option<PciFunction>,
 }
 
 /// Compute the PCIe ECAM configuration space offset for `(bus, device, function, reg_offset)`.
@@ -114,6 +132,7 @@ pub unsafe fn scan_bus0(ecam_base: u64) -> Result<PciScanSummary, PciError> {
     let mut function_count = 0usize;
     let mut ahci = None;
     let mut nvme = None;
+    let mut virtio_net = None;
 
     for device in 0u8..32 {
         for function in 0u8..8 {
@@ -153,6 +172,9 @@ pub unsafe fn scan_bus0(ecam_base: u64) -> Result<PciScanSummary, PciError> {
                 Some(StorageKind::Nvme) if nvme.is_none() => nvme = Some(info),
                 _ => {}
             }
+            if info.is_virtio_net() && virtio_net.is_none() {
+                virtio_net = Some(info);
+            }
 
             if function == 0 {
                 let hdr_reg = read_cfg_u32(ecam_base, 0, device, 0, 0x0C)?;
@@ -168,6 +190,7 @@ pub unsafe fn scan_bus0(ecam_base: u64) -> Result<PciScanSummary, PciError> {
         function_count,
         ahci,
         nvme,
+        virtio_net,
     })
 }
 
@@ -217,6 +240,38 @@ mod tests {
             ..ahci
         };
         assert_eq!(other.storage_kind(), None);
+    }
+
+    #[test]
+    fn detects_virtio_net_legacy_and_modern() {
+        let legacy = PciFunction {
+            bus: 0,
+            device: 2,
+            function: 0,
+            vendor_id: PCI_VENDOR_VIRTIO,
+            device_id: PCI_DEVICE_VIRTIO_NET_LEGACY,
+            class_code: 0x02,
+            subclass: 0x00,
+            prog_if: 0x00,
+            bar0: 0xC001, // I/O space BAR at 0xC000
+            bar5: 0,
+        };
+        assert!(legacy.is_virtio_net());
+        assert_eq!(legacy.bar0_io_base(), Some(0xC000));
+
+        let modern = PciFunction {
+            device_id: PCI_DEVICE_VIRTIO_NET_MODERN,
+            bar0: 0xFE00_0000, // MMIO BAR
+            ..legacy
+        };
+        assert!(modern.is_virtio_net());
+        assert_eq!(modern.bar0_io_base(), None);
+
+        let block = PciFunction {
+            device_id: 0x1001,
+            ..legacy
+        };
+        assert!(!block.is_virtio_net());
     }
 
     #[test]

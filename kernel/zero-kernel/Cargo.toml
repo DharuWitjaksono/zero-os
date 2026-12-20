@@ -24,3 +24,4 @@ pci = { path = "../../crates/pci" }
 ahci = { path = "../../crates/ahci" }
 sync = { path = "../../crates/sync" }
 lapic = { path = "../../crates/lapic" }
+virtio-net = { path = "../../crates/virtio-net" }
