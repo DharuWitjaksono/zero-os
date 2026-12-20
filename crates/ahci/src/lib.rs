@@ -1,0 +1,412 @@
+#![no_std]
+
+use core::ptr::{read_volatile, write_volatile};
+use core::sync::atomic::{fence, Ordering};
+
+const HBA_GHC_PI: u64 = 0x0C;
+const HBA_PORT_BASE: u64 = 0x100;
+const HBA_PORT_STRIDE: u64 = 0x80;
+
+const PORT_CLB: u64 = 0x00;
+const PORT_CLBU: u64 = 0x04;
+const PORT_FB: u64 = 0x08;
+const PORT_FBU: u64 = 0x0C;
+const PORT_IS: u64 = 0x10;
+const PORT_CMD: u64 = 0x18;
+const PORT_TFD: u64 = 0x20;
+const PORT_SIG: u64 = 0x24;
+const PORT_SSTS: u64 = 0x28;
+const PORT_SERR: u64 = 0x30;
+const PORT_CI: u64 = 0x38;
+
+const PORT_CMD_ST: u32 = 1 << 0;
+const PORT_CMD_FRE: u32 = 1 << 4;
+const PORT_CMD_FR: u32 = 1 << 14;
+const PORT_CMD_CR: u32 = 1 << 15;
+
+const PORT_IS_TFES: u32 = 1 << 30;
+const PORT_TFD_ERR: u32 = 1 << 0;
+const PORT_TFD_DRQ: u32 = 1 << 3;
+const PORT_TFD_BSY: u32 = 1 << 7;
+
+const SATA_SIG_ATA: u32 = 0x0000_0101;
+const ATA_CMD_READ_DMA_EXT: u8 = 0x25;
+const FIS_TYPE_REG_H2D: u8 = 0x27;
+const POLL_LIMIT: u32 = 5_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AhciError {
+    NullAbar,
+    InvalidPort,
+    NoActivePort,
+    Timeout,
+    TaskFileError(u8),
+    InvalidSignature,
+    InvalidBpb,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FatBpbInfo {
+    pub bytes_per_sector: u16,
+    pub sectors_per_cluster: u8,
+    pub reserved_sectors: u16,
+    pub num_fats: u8,
+    pub total_sectors: u32,
+    pub fat_size: u32,
+}
+
+/// 4 KiB-aligned DMA workspace for single-sector read-only AHCI transfers.
+/// Placed in static kernel memory (identity-mapped phys == virt).
+#[repr(C, align(4096))]
+pub struct AhciDmaWorkspace {
+    /// 32 command headers * 32 bytes = 1024 bytes (1 KiB aligned).
+    pub cmd_list: [u8; 1024],
+    /// Received FIS structure (256 bytes, 256-byte aligned).
+    pub rx_fis: [u8; 256],
+    /// Single command table (256 bytes, 128-byte aligned).
+    pub cmd_table: [u8; 256],
+    /// Padding up to offset 2048 for clean separation.
+    pub _pad: [u8; 512],
+    /// 512-byte DMA sector receive buffer.
+    pub data_buf: [u8; 512],
+}
+
+impl Default for AhciDmaWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AhciDmaWorkspace {
+    pub const fn new() -> Self {
+        Self {
+            cmd_list: [0u8; 1024],
+            rx_fis: [0u8; 256],
+            cmd_table: [0u8; 256],
+            _pad: [0u8; 512],
+            data_buf: [0u8; 512],
+        }
+    }
+}
+
+#[inline]
+const fn port_addr(abar: u64, port: u8, reg: u64) -> u64 {
+    abar.wrapping_add(HBA_PORT_BASE)
+        .wrapping_add((port as u64) * HBA_PORT_STRIDE)
+        .wrapping_add(reg)
+}
+
+#[inline]
+unsafe fn mmio_read32(addr: u64) -> u32 {
+    // SAFETY: Caller guarantees `addr` is inside the mapped AHCI ABAR MMIO window.
+    read_volatile(addr as *const u32)
+}
+
+#[inline]
+unsafe fn mmio_write32(addr: u64, val: u32) {
+    // SAFETY: Caller guarantees `addr` is inside the mapped AHCI ABAR MMIO window.
+    write_volatile(addr as *mut u32, val);
+}
+
+#[inline]
+fn write_le32(buf: &mut [u8], off: usize, val: u32) {
+    buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+}
+
+#[inline]
+fn read_le16(buf: &[u8], off: usize) -> u16 {
+    u16::from_le_bytes([buf[off], buf[off + 1]])
+}
+
+#[inline]
+fn read_le32(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+/// Find the first active SATA ATA port (`DET == 3`, `IPM == 1`, `SIG == 0x0000_0101`).
+///
+/// # Safety
+/// `abar` must be a valid mapped AHCI BAR5 MMIO base address.
+pub unsafe fn find_sata_port(abar: u64) -> Result<u8, AhciError> {
+    if abar == 0 {
+        return Err(AhciError::NullAbar);
+    }
+    let pi = mmio_read32(abar.wrapping_add(HBA_GHC_PI));
+    for port in 0u8..32 {
+        if (pi & (1u32 << port)) == 0 {
+            continue;
+        }
+        let ssts = mmio_read32(port_addr(abar, port, PORT_SSTS));
+        let det = ssts & 0x0F;
+        let ipm = (ssts >> 8) & 0x0F;
+        if det != 3 || ipm != 1 {
+            continue;
+        }
+        let sig = mmio_read32(port_addr(abar, port, PORT_SIG));
+        if sig == SATA_SIG_ATA {
+            return Ok(port);
+        }
+    }
+    Err(AhciError::NoActivePort)
+}
+
+unsafe fn stop_port_cmd(abar: u64, port: u8) -> Result<(), AhciError> {
+    let mut cmd = mmio_read32(port_addr(abar, port, PORT_CMD));
+    cmd &= !PORT_CMD_ST;
+    mmio_write32(port_addr(abar, port, PORT_CMD), cmd);
+    for _ in 0..POLL_LIMIT {
+        if (mmio_read32(port_addr(abar, port, PORT_CMD)) & PORT_CMD_CR) == 0 {
+            break;
+        }
+    }
+    let mut cmd = mmio_read32(port_addr(abar, port, PORT_CMD));
+    cmd &= !PORT_CMD_FRE;
+    mmio_write32(port_addr(abar, port, PORT_CMD), cmd);
+    for _ in 0..POLL_LIMIT {
+        let cur = mmio_read32(port_addr(abar, port, PORT_CMD));
+        if (cur & (PORT_CMD_FR | PORT_CMD_CR)) == 0 {
+            return Ok(());
+        }
+    }
+    Err(AhciError::Timeout)
+}
+
+/// Read a single 512-byte sector using strictly read-only `ATA_CMD_READ_DMA_EXT` (`0x25`).
+///
+/// # Verification Contract
+/// - `requires`: `abar != 0`, `port < 32`, `ws` resides in identity-mapped DMA-accessible RAM.
+/// - `ensures`: on `Ok(())`, `out` contains the 512 bytes read from `lba` on `port`.
+/// - `error`: returns `NullAbar`, `InvalidPort`, `TaskFileError`, or `Timeout`.
+///
+/// # Safety
+/// `abar` must point to a mapped AHCI controller BAR5 MMIO region and `ws` must be physically
+/// contiguous at its virtual address (identity map).
+pub unsafe fn read_sector_ro(
+    abar: u64,
+    port: u8,
+    lba: u64,
+    out: &mut [u8; 512],
+    ws: &mut AhciDmaWorkspace,
+) -> Result<(), AhciError> {
+    if abar == 0 {
+        return Err(AhciError::NullAbar);
+    }
+    if port >= 32 {
+        return Err(AhciError::InvalidPort);
+    }
+
+    stop_port_cmd(abar, port)?;
+
+    ws.cmd_list.fill(0);
+    ws.rx_fis.fill(0);
+    ws.cmd_table.fill(0);
+    ws.data_buf.fill(0);
+
+    let clb = ws.cmd_list.as_ptr() as u64;
+    let fb = ws.rx_fis.as_ptr() as u64;
+    let ctb = ws.cmd_table.as_ptr() as u64;
+    let db = ws.data_buf.as_ptr() as u64;
+
+    mmio_write32(port_addr(abar, port, PORT_CLB), clb as u32);
+    mmio_write32(port_addr(abar, port, PORT_CLBU), (clb >> 32) as u32);
+    mmio_write32(port_addr(abar, port, PORT_FB), fb as u32);
+    mmio_write32(port_addr(abar, port, PORT_FBU), (fb >> 32) as u32);
+
+    // Clear stale interrupt/error status.
+    mmio_write32(port_addr(abar, port, PORT_SERR), 0xFFFF_FFFF);
+    mmio_write32(port_addr(abar, port, PORT_IS), 0xFFFF_FFFF);
+
+    // Command Header 0: CFL = 5 DWORDs (20-byte H2D FIS), W = 0 (read-only), PRDTL = 1.
+    let flags: u32 = 5 | (1 << 16);
+    write_le32(&mut ws.cmd_list, 0, flags);
+    write_le32(&mut ws.cmd_list, 4, 0);
+    write_le32(&mut ws.cmd_list, 8, ctb as u32);
+    write_le32(&mut ws.cmd_list, 12, (ctb >> 32) as u32);
+
+    // PRDT entry 0 at offset 0x80 in command table: 512 bytes (DBC = 511).
+    write_le32(&mut ws.cmd_table, 0x80, db as u32);
+    write_le32(&mut ws.cmd_table, 0x84, (db >> 32) as u32);
+    write_le32(&mut ws.cmd_table, 0x88, 0);
+    write_le32(&mut ws.cmd_table, 0x8C, 511 | (1 << 31));
+
+    // H2D Register FIS at offset 0x00 in command table.
+    ws.cmd_table[0] = FIS_TYPE_REG_H2D;
+    ws.cmd_table[1] = 0x80; // C bit = 1 (command)
+    ws.cmd_table[2] = ATA_CMD_READ_DMA_EXT;
+    ws.cmd_table[3] = 0; // features
+    ws.cmd_table[4] = (lba & 0xFF) as u8;
+    ws.cmd_table[5] = ((lba >> 8) & 0xFF) as u8;
+    ws.cmd_table[6] = ((lba >> 16) & 0xFF) as u8;
+    ws.cmd_table[7] = 0x40; // LBA mode
+    ws.cmd_table[8] = ((lba >> 24) & 0xFF) as u8;
+    ws.cmd_table[9] = ((lba >> 32) & 0xFF) as u8;
+    ws.cmd_table[10] = ((lba >> 40) & 0xFF) as u8;
+    ws.cmd_table[11] = 0; // features exp
+    ws.cmd_table[12] = 1; // sector count low = 1
+    ws.cmd_table[13] = 0; // sector count high = 0
+
+    // Wait for device ready.
+    let mut ready = false;
+    for _ in 0..POLL_LIMIT {
+        let tfd = mmio_read32(port_addr(abar, port, PORT_TFD));
+        if (tfd & (PORT_TFD_BSY | PORT_TFD_DRQ)) == 0 {
+            ready = true;
+            break;
+        }
+    }
+    if !ready {
+        return Err(AhciError::Timeout);
+    }
+
+    let cmd = mmio_read32(port_addr(abar, port, PORT_CMD)) | PORT_CMD_FRE;
+    mmio_write32(port_addr(abar, port, PORT_CMD), cmd);
+    let cmd = mmio_read32(port_addr(abar, port, PORT_CMD)) | PORT_CMD_ST;
+    mmio_write32(port_addr(abar, port, PORT_CMD), cmd);
+
+    fence(Ordering::SeqCst);
+    mmio_write32(port_addr(abar, port, PORT_CI), 1);
+
+    let mut completed = false;
+    for _ in 0..POLL_LIMIT {
+        let is = mmio_read32(port_addr(abar, port, PORT_IS));
+        if (is & PORT_IS_TFES) != 0 {
+            let err = ((mmio_read32(port_addr(abar, port, PORT_TFD)) >> 8) & 0xFF) as u8;
+            let _ = stop_port_cmd(abar, port);
+            return Err(AhciError::TaskFileError(err));
+        }
+        let ci = mmio_read32(port_addr(abar, port, PORT_CI));
+        if (ci & 1) == 0 {
+            completed = true;
+            break;
+        }
+    }
+
+    fence(Ordering::SeqCst);
+    let _ = stop_port_cmd(abar, port);
+
+    if !completed {
+        return Err(AhciError::Timeout);
+    }
+    let tfd = mmio_read32(port_addr(abar, port, PORT_TFD));
+    if (tfd & PORT_TFD_ERR) != 0 {
+        return Err(AhciError::TaskFileError(((tfd >> 8) & 0xFF) as u8));
+    }
+
+    out.copy_from_slice(&ws.data_buf);
+    Ok(())
+}
+
+/// Extract the first active MBR partition LBA start if `sector` carries a valid `0x55AA` boot sig.
+pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
+    if sector[510] != 0x55 || sector[511] != 0xAA {
+        return None;
+    }
+    let part_type = sector[446 + 4];
+    let lba_start = read_le32(sector, 446 + 8);
+    if part_type != 0 && lba_start != 0 {
+        Some(lba_start)
+    } else {
+        None
+    }
+}
+
+/// Parse a FAT16/FAT32 BIOS Parameter Block (BPB) from a 512-byte boot sector.
+///
+/// # Verification Contract
+/// - `requires`: `sector` is a 512-byte boot sector read from LBA 0 or a FAT partition VBR.
+/// - `ensures`: returns validated geometry (`bytes_per_sector`, `sectors_per_cluster`, `fat_size`).
+/// - `error`: returns `InvalidSignature` if trailing bytes are not `0x55AA`, or `InvalidBpb`.
+pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
+    if sector[510] != 0x55 || sector[511] != 0xAA {
+        return Err(AhciError::InvalidSignature);
+    }
+    let bytes_per_sector = read_le16(sector, 11);
+    if !matches!(bytes_per_sector, 512 | 1024 | 2048 | 4096) {
+        return Err(AhciError::InvalidBpb);
+    }
+    let sectors_per_cluster = sector[13];
+    if sectors_per_cluster == 0 || !sectors_per_cluster.is_power_of_two() {
+        return Err(AhciError::InvalidBpb);
+    }
+    let reserved_sectors = read_le16(sector, 14);
+    let num_fats = sector[16];
+    if reserved_sectors == 0 || num_fats == 0 {
+        return Err(AhciError::InvalidBpb);
+    }
+    let total_16 = read_le16(sector, 19) as u32;
+    let total_32 = read_le32(sector, 32);
+    let total_sectors = if total_16 != 0 { total_16 } else { total_32 };
+    let fat_16 = read_le16(sector, 22) as u32;
+    let fat_32 = read_le32(sector, 36);
+    let fat_size = if fat_16 != 0 { fat_16 } else { fat_32 };
+    if total_sectors == 0 || fat_size == 0 {
+        return Err(AhciError::InvalidBpb);
+    }
+
+    Ok(FatBpbInfo {
+        bytes_per_sector,
+        sectors_per_cluster,
+        reserved_sectors,
+        num_fats,
+        total_sectors,
+        fat_size,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_mbr_valid_and_rejects_bad_sig() {
+        let mut sector = [0u8; 512];
+        sector[446 + 4] = 0x0C; // FAT32 LBA
+        sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+        assert_eq!(parse_mbr_first_partition(&sector), None);
+        sector[510] = 0x55;
+        sector[511] = 0xAA;
+        assert_eq!(parse_mbr_first_partition(&sector), Some(2048));
+    }
+
+    #[test]
+    fn parse_fat_bpb_valid_and_rejects_invalid() {
+        let mut sector = [0u8; 512];
+        sector[11..13].copy_from_slice(&512u16.to_le_bytes());
+        sector[13] = 8;
+        sector[14..16].copy_from_slice(&32u16.to_le_bytes());
+        sector[16] = 2;
+        sector[32..36].copy_from_slice(&131_072u32.to_le_bytes());
+        sector[36..40].copy_from_slice(&1024u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidSignature));
+
+        sector[510] = 0x55;
+        sector[511] = 0xAA;
+        let info = parse_fat_bpb(&sector).expect("valid FAT32 BPB");
+        assert_eq!(info.bytes_per_sector, 512);
+        assert_eq!(info.sectors_per_cluster, 8);
+        assert_eq!(info.reserved_sectors, 32);
+        assert_eq!(info.num_fats, 2);
+        assert_eq!(info.total_sectors, 131_072);
+        assert_eq!(info.fat_size, 1024);
+
+        sector[13] = 3; // not power of two
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+    }
+
+    #[test]
+    fn null_abar_and_invalid_port_rejected() {
+        let mut out = [0u8; 512];
+        let mut ws = AhciDmaWorkspace::new();
+        // SAFETY: `abar == 0` is rejected before any MMIO access.
+        assert_eq!(unsafe { find_sata_port(0) }, Err(AhciError::NullAbar));
+        // SAFETY: `abar == 0` and `port >= 32` are rejected before any MMIO access.
+        assert_eq!(
+            unsafe { read_sector_ro(0, 0, 0, &mut out, &mut ws) },
+            Err(AhciError::NullAbar)
+        );
+        assert_eq!(
+            unsafe { read_sector_ro(0x810C_4000, 32, 0, &mut out, &mut ws) },
+            Err(AhciError::InvalidPort)
+        );
+    }
+}
