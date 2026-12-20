@@ -105,7 +105,7 @@ mkdir -p "${ESP_OK}/EFI/BOOT" "${ESP_OK}/EFI/ZERO"
 cp target/x86_64-unknown-uefi/debug/uefi-loader.efi "${ESP_OK}/EFI/BOOT/BOOTX64.EFI"
 cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_OK}/EFI/ZERO/zero-kernel.elf"
 
-run_qemu_case "boot_ok" "${ESP_OK}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "PMM:" "VMM: cr3=" "hh_alias_ok=true" "SEC: nxe=true wp=true text=RX rodata=RO+NX data=RW+NX ok" "INT: gdt=ok idt=ok timer_ticks=" "SCHED: tasks=2 switches=" "a=3 b=3 ok" "CAP: insert=ok attenuate=ok stale_reject=ok live=0 ok" "HIPC: tls=0x100 bytes=" "zero_copy=true bounds_reject=ok ok" "SM: reg=ok get=ok dup_reject=true auth_reject=true count=1 ok" "ACPI: rev=" "tables=" "SHM: page=4096 sector=512 ro_reject=true oob_reject=true ok" "PCI: funcs=" "ahci=00:" "AHCI: port=" "sig=0xaa55" "efi_dir=true" "RING3: cpl=3 syscall=0xa5a5 pf_vec=14 pf_err=0x5 user_read_kernel=denied ok" "ZERO_BOOT_OK"
+run_qemu_case "boot_ok" "${ESP_OK}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "PMM:" "VMM: cr3=" "hh_alias_ok=true" "SEC: nxe=true wp=true text=RX rodata=RO+NX data=RW+NX ok" "INT: gdt=ok idt=ok timer_ticks=" "SCHED: tasks=2 switches=" "a=3 b=3 ok" "CAP: insert=ok attenuate=ok stale_reject=ok live=0 ok" "HIPC: tls=0x100 bytes=" "zero_copy=true bounds_reject=ok ok" "SM: reg=ok get=ok dup_reject=true auth_reject=true count=1 ok" "ACPI: rev=" "tables=" "SHM: page=4096 sector=512 ro_reject=true oob_reject=true ok" "PCI: funcs=" "ahci=00:" "AHCI: port=" "sig=0xaa55" "efi_dir=true" "RING3: cpl=3 syscall=0xa5a5 bad_ptr_reject=3 pf_vec=14 pf_err=0x5 user_read_kernel=denied ok" "ZERO_BOOT_OK"
 
 echo "3. Build zero-kernel (test-panic + qemu-debug-exit)..."
 RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \

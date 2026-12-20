@@ -185,10 +185,16 @@ unsafe fn stop_port_cmd(abar: u64, port: u8) -> Result<(), AhciError> {
     let mut cmd = mmio_read32(port_addr(abar, port, PORT_CMD));
     cmd &= !PORT_CMD_ST;
     mmio_write32(port_addr(abar, port, PORT_CMD), cmd);
+    let mut cr_cleared = false;
     for _ in 0..POLL_LIMIT {
         if (mmio_read32(port_addr(abar, port, PORT_CMD)) & PORT_CMD_CR) == 0 {
+            cr_cleared = true;
             break;
         }
+        core::hint::spin_loop();
+    }
+    if !cr_cleared {
+        return Err(AhciError::Timeout);
     }
     let mut cmd = mmio_read32(port_addr(abar, port, PORT_CMD));
     cmd &= !PORT_CMD_FRE;
@@ -198,6 +204,7 @@ unsafe fn stop_port_cmd(abar: u64, port: u8) -> Result<(), AhciError> {
         if (cur & (PORT_CMD_FR | PORT_CMD_CR)) == 0 {
             return Ok(());
         }
+        core::hint::spin_loop();
     }
     Err(AhciError::Timeout)
 }
@@ -313,7 +320,7 @@ pub unsafe fn read_sector_ro(
     }
 
     fence(Ordering::SeqCst);
-    let _ = stop_port_cmd(abar, port);
+    stop_port_cmd(abar, port)?;
 
     if !completed {
         return Err(AhciError::Timeout);

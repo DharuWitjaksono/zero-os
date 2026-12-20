@@ -9,8 +9,8 @@ Fondasi **ZERO OS** (100% Rust *clean-room* microkernel, **Blueprint v0.5.2**). 
 ## Perintah Verifikasi Workspace
 ```bash
 cargo fmt --all -- --check
-cargo test --locked -p elf64 -p pmm -p vmm -p arch -p sched -p cap -p hipc -p sm -p acpi -p shm -p pci -p ahci
-cargo clippy --locked -p boot-info -p elf64 -p pmm -p vmm -p arch -p sched -p cap -p hipc -p sm -p acpi -p shm -p pci -p ahci -- -D warnings
+cargo test --locked --workspace --exclude uefi-loader --exclude zero-kernel
+cargo clippy --locked --workspace --exclude uefi-loader --exclude zero-kernel -- -D warnings
 cargo clippy --locked -p uefi-loader --target x86_64-unknown-uefi -- -D warnings
 cargo clippy --locked -p zero-kernel --target x86_64-unknown-none -- -D warnings
 cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,test-panic" -- -D warnings

@@ -51,12 +51,14 @@ pub fn fill_rect(x0: u32, y0: u32, w: u32, h: u32, color: u32) {
         let mut x = x0;
         while x < x_end {
             let byte_off = row_off.saturating_add(x as usize).saturating_mul(4);
-            if let Some(end) = byte_off.checked_add(4) {
+            if let (Some(end), Some(pixel_addr)) =
+                (byte_off.checked_add(4), base.checked_add(byte_off))
+            {
                 if end <= max_bytes {
                     // SAFETY: Bounds checked against `info.size`; volatile write avoids creating
                     // Rust `&mut` references to video MMIO memory.
                     unsafe {
-                        write_volatile((base + byte_off) as *mut u32, color);
+                        write_volatile(pixel_addr as *mut u32, color);
                     }
                 }
             }

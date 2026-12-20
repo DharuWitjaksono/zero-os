@@ -252,6 +252,15 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                     };
                     map_4k(pml4_phys, page, page, flags, &mut alloc_table, &mut p2v)
                         .expect("VMM kernel map_4k failed");
+                    map_4k(
+                        pml4_phys,
+                        HIGHER_HALF_OFFSET + page,
+                        page,
+                        flags,
+                        &mut alloc_table,
+                        &mut p2v,
+                    )
+                    .expect("VMM higher-half kernel map_4k failed");
                     page += PAGE_SIZE;
                 }
             } else {
@@ -264,16 +273,16 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                     &mut p2v,
                 )
                 .expect("VMM identity map_2m failed");
+                map_2m(
+                    pml4_phys,
+                    HIGHER_HALF_OFFSET + offset,
+                    offset,
+                    PageFlags::WRITABLE | nx_flag,
+                    &mut alloc_table,
+                    &mut p2v,
+                )
+                .expect("VMM higher-half map_2m failed");
             }
-            map_2m(
-                pml4_phys,
-                HIGHER_HALF_OFFSET + offset,
-                offset,
-                PageFlags::WRITABLE | nx_flag,
-                &mut alloc_table,
-                &mut p2v,
-            )
-            .expect("VMM higher-half map_2m failed");
         }
         offset += HUGE_PAGE_2M_SIZE;
     }
@@ -310,6 +319,15 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
         assert!((data_e.flags() & PageFlags::WRITABLE) != 0);
         assert!((data_e.flags() & PageFlags::NO_EXECUTE) == nx_flag);
         assert!(data_end > data_start);
+
+        let hh_text_e = translate_entry(pml4_phys, HIGHER_HALF_OFFSET + text_start, &mut p2v)
+            .expect("hh text entry missing");
+        let hh_ro_e = translate_entry(pml4_phys, HIGHER_HALF_OFFSET + rodata_start, &mut p2v)
+            .expect("hh rodata entry missing");
+        assert!((hh_text_e.flags() & PageFlags::WRITABLE) == 0);
+        assert!((hh_text_e.flags() & PageFlags::NO_EXECUTE) == 0);
+        assert!((hh_ro_e.flags() & PageFlags::WRITABLE) == 0);
+        assert!((hh_ro_e.flags() & PageFlags::NO_EXECUTE) == nx_flag);
 
         let _ = writeln!(
             serial::SerialPort,
@@ -506,10 +524,12 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     assert!(r3.pf_caught, "Ring 3 supervisor read did not fault");
     assert_eq!(r3.syscall_ret, 0xA5A5, "Ring 3 syscall/sysret mismatch");
     assert_eq!(r3.pf_err & 0x5, 0x5, "Ring 3 #PF missing U/S violation");
+    assert_eq!(r3.bad_ptr_rejected, 3, "Ring 3 bad ptr checks mismatch");
     let _ = writeln!(
         serial::SerialPort,
-        "RING3: cpl=3 syscall=0x{:x} pf_vec=14 pf_err=0x{:x} user_read_kernel=denied ok",
+        "RING3: cpl=3 syscall=0x{:x} bad_ptr_reject={} pf_vec=14 pf_err=0x{:x} user_read_kernel=denied ok",
         r3.syscall_ret,
+        r3.bad_ptr_rejected,
         r3.pf_err
     );
 

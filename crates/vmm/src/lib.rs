@@ -29,10 +29,23 @@ pub enum VmmError {
     UnalignedVirtAddr,
     UnalignedPhysAddr,
     InvalidPhysAddr,
+    NonCanonicalVirtAddr,
+    PrivilegeEscalation,
     AlreadyMapped,
     NotMapped,
     HugePageEncountered,
     OutOfFrames,
+}
+
+#[inline]
+pub const fn is_canonical_va(virt: u64) -> bool {
+    let sign = (virt >> 47) & 1;
+    let upper = virt >> 48;
+    if sign == 0 {
+        upper == 0
+    } else {
+        upper == 0xFFFF
+    }
 }
 
 #[repr(transparent)]
@@ -153,6 +166,9 @@ where
     A: FnMut() -> Option<u64>,
     T: FnMut(u64) -> *mut PageTable,
 {
+    if !is_canonical_va(virt) {
+        return Err(VmmError::NonCanonicalVirtAddr);
+    }
     if (virt & PAGE_MASK) != 0 {
         return Err(VmmError::UnalignedVirtAddr);
     }
@@ -180,10 +196,7 @@ where
                 return Err(VmmError::HugePageEncountered);
             }
             if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
-                entry.set(
-                    entry.phys_addr(),
-                    entry.flags() | PageFlags::USER_ACCESSIBLE,
-                );
+                return Err(VmmError::PrivilegeEscalation);
             }
             table_phys = entry.phys_addr();
         }
@@ -219,6 +232,9 @@ where
     A: FnMut() -> Option<u64>,
     T: FnMut(u64) -> *mut PageTable,
 {
+    if !is_canonical_va(virt) {
+        return Err(VmmError::NonCanonicalVirtAddr);
+    }
     if (virt & HUGE_PAGE_2M_MASK) != 0 {
         return Err(VmmError::UnalignedVirtAddr);
     }
@@ -249,10 +265,7 @@ where
                 return Err(VmmError::HugePageEncountered);
             }
             if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
-                entry.set(
-                    entry.phys_addr(),
-                    entry.flags() | PageFlags::USER_ACCESSIBLE,
-                );
+                return Err(VmmError::PrivilegeEscalation);
             }
             table_phys = entry.phys_addr();
         }
@@ -546,6 +559,69 @@ mod tests {
                     &mut p2v
                 ),
                 Err(VmmError::AlreadyMapped)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_non_canonical_and_user_promotion_in_supervisor_subtree() {
+        let mut arena = MockArena::new(16);
+        let mut next = 1u64;
+        let pml4_phys = 0u64;
+        let mut alloc = || {
+            if next >= 16 {
+                return None;
+            }
+            let addr = next * PAGE_SIZE;
+            next += 1;
+            Some(addr)
+        };
+        let mut p2v = |p: u64| arena.ptr_of(p);
+
+        unsafe {
+            assert_eq!(
+                map_4k(
+                    pml4_phys,
+                    0x0000_8000_0000_0000,
+                    0x1000,
+                    PageFlags::WRITABLE,
+                    &mut alloc,
+                    &mut p2v
+                ),
+                Err(VmmError::NonCanonicalVirtAddr)
+            );
+            assert_eq!(
+                map_2m(
+                    pml4_phys,
+                    0x0000_8000_0020_0000,
+                    0x20_0000,
+                    PageFlags::WRITABLE,
+                    &mut alloc,
+                    &mut p2v
+                ),
+                Err(VmmError::NonCanonicalVirtAddr)
+            );
+
+            // Map a supervisor page in PML4[0]/PDPT[0], then reject a user mapping in the same subtree.
+            map_4k(
+                pml4_phys,
+                0x0020_0000,
+                0x0020_0000,
+                PageFlags::WRITABLE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            assert_eq!(
+                map_4k(
+                    pml4_phys,
+                    0x0040_0000,
+                    0x0040_0000,
+                    PageFlags::USER_ACCESSIBLE,
+                    &mut alloc,
+                    &mut p2v
+                ),
+                Err(VmmError::PrivilegeEscalation)
             );
         }
     }

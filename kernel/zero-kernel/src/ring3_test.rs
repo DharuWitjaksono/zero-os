@@ -10,6 +10,8 @@ const MSR_LSTAR: u32 = 0xC000_0082;
 const MSR_FMASK: u32 = 0xC000_0084;
 const EFER_SCE: u64 = 1 << 0;
 const SYSCALL_KSTACK_SIZE: usize = 16 * 1024;
+const USER_MAX_VA: u64 = 0x0000_8000_0000_0000;
+const SYSCALL_ERR_BAD_PTR: u64 = 0xFFFF_FFFF_FFFF_FFFE;
 
 #[repr(C, align(16))]
 struct SyscallStack([u8; SYSCALL_KSTACK_SIZE]);
@@ -30,6 +32,7 @@ static RING3_PF_EXPECT_VA: AtomicU64 = AtomicU64::new(0);
 static RING3_PF_ERR: AtomicU64 = AtomicU64::new(0);
 static RING3_PF_CAUGHT: AtomicU64 = AtomicU64::new(0);
 static RING3_SYSCALL_RET: AtomicU64 = AtomicU64::new(0);
+static RING3_BAD_PTR_REJECTED: AtomicU64 = AtomicU64::new(0);
 static RING3_KERNEL_SECRET: u64 = 0xDEAD_BEEF_CAFE_BABEu64;
 
 #[derive(Debug, Clone, Copy)]
@@ -37,11 +40,12 @@ pub struct Ring3Result {
     pub syscall_ret: u64,
     pub pf_err: u64,
     pub pf_caught: bool,
+    pub bad_ptr_rejected: u64,
 }
 
 extern "C" {
     fn zero_syscall_entry();
-    fn zero_ring3_launch(user_rip: u64, user_rsp: u64);
+    fn zero_ring3_launch(user_rip: u64, user_rsp: u64, user_ss: u64, user_cs: u64);
     fn zero_ring3_resume();
 }
 
@@ -54,11 +58,17 @@ zero_syscall_entry:
     mov rsp, [rip + RING3_SYSCALL_KSTACK_TOP]
     push rcx
     push r11
+    mov r8, rdx
     mov rsi, rdi
+    mov rdx, r8
     mov rdi, rax
     call zero_syscall_dispatch
     pop r11
     pop rcx
+    // Defend against non-canonical or kernel-range RCX before executing sysretq.
+    mov r8, 0xFFFF800000000000
+    test rcx, r8
+    jnz zero_ring3_resume
     mov rsp, [rip + RING3_SAVED_USER_RSP]
     sysretq
 
@@ -73,10 +83,10 @@ zero_ring3_launch:
     mov [rip + RING3_RESUME_RSP], rsp
     lea rax, [rip + 1f]
     mov [rip + RING3_RESUME_RIP], rax
-    push 0x2B
+    push rdx
     push rsi
     push 0x002
-    push 0x33
+    push rcx
     push rdi
     iretq
 1:
@@ -95,8 +105,21 @@ zero_ring3_resume:
 "#
 );
 
+/// Return `true` only when `[addr, addr + len)` is non-empty, canonical user-space (`< 2^47`),
+/// and does not wrap around 64-bit integer bounds.
+#[inline]
+pub const fn validate_user_range(addr: u64, len: u64) -> bool {
+    if len == 0 || addr == 0 || addr >= USER_MAX_VA {
+        return false;
+    }
+    match addr.checked_add(len) {
+        Some(end) => end <= USER_MAX_VA,
+        None => false,
+    }
+}
+
 #[no_mangle]
-extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64) -> u64 {
+extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64, arg1: u64) -> u64 {
     match nr {
         1 => {
             if arg0 == 0x5A5A {
@@ -108,6 +131,14 @@ extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64) -> u64 {
         2 => {
             RING3_SYSCALL_RET.store(arg0, Ordering::Release);
             0
+        }
+        3 => {
+            if validate_user_range(arg0, arg1) {
+                0
+            } else {
+                RING3_BAD_PTR_REJECTED.fetch_add(1, Ordering::AcqRel);
+                SYSCALL_ERR_BAD_PTR
+            }
         }
         _ => 0xFFFF_FFFF_FFFF_FFFFu64,
     }
@@ -147,11 +178,12 @@ pub fn secret_va() -> u64 {
     addr_of!(RING3_KERNEL_SECRET) as u64
 }
 
-/// Build the minimal 30-byte Ring 3 test program in `dst`:
+/// Build the minimal 37-byte Ring 3 test program in `dst`:
 /// 1. `syscall` (`SYS_PING`, `rdi = 0x5A5A`) -> expects `rax = 0xA5A5` via `sysretq`.
 /// 2. `syscall` (`SYS_REPORT`, `rdi = rax`) -> records `rax` back in kernel.
 /// 3. `mov rax, [kernel_secret_va]` -> triggers hardware `#PF` (`err = 0x5`).
 pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
+    assert!(dst.len() >= 37, "user stub buffer too small");
     let mut code = [0u8; 32];
     // mov eax, 1
     code[0..5].copy_from_slice(&[0xB8, 0x01, 0x00, 0x00, 0x00]);
@@ -176,10 +208,10 @@ pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
     dst[35..37].copy_from_slice(&[0x0F, 0x0B]);
 }
 
-/// Enable `SYSCALL`/`SYSRET`, configure `TSS.rsp[0]`, enter real Ring 3 (`CS=0x33, SS=0x2B`),
-/// verify `syscall`/`sysretq` roundtrip and supervisor-read `#PF` isolation.
+/// Enable `SYSCALL`/`SYSRET`, configure `TSS.rsp[0]`, verify negative pointer rejections,
+/// enter real Ring 3 (`USER_CODE_SELECTOR`/`USER_DATA_SELECTOR`), verify `syscall`/`sysretq`
+/// roundtrip and supervisor-read `#PF` isolation.
 pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -> Ring3Result {
-    let _ = (USER_CODE_SELECTOR, USER_DATA_SELECTOR);
     let syscall_kstack_top = (addr_of!(SYSCALL_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
     let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
     RING3_SYSCALL_KSTACK_TOP = syscall_kstack_top;
@@ -192,15 +224,37 @@ pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -
     wrmsr(MSR_FMASK, 0x200);
 
     RING3_SYSCALL_RET.store(0, Ordering::Release);
+    RING3_BAD_PTR_REJECTED.store(0, Ordering::Release);
     RING3_PF_ERR.store(0, Ordering::Release);
     RING3_PF_CAUGHT.store(0, Ordering::Release);
     RING3_PF_EXPECT_VA.store(secret_va(), Ordering::Release);
 
-    zero_ring3_launch(user_code_va, user_stack_top);
+    // Negative syscall pointer checks (kernel ptr, non-canonical, integer overflow).
+    assert_eq!(
+        zero_syscall_dispatch(3, secret_va(), 8),
+        SYSCALL_ERR_BAD_PTR
+    );
+    assert_eq!(
+        zero_syscall_dispatch(3, 0x0000_8000_0000_0000, 16),
+        SYSCALL_ERR_BAD_PTR
+    );
+    assert_eq!(
+        zero_syscall_dispatch(3, USER_MAX_VA - 4, 8),
+        SYSCALL_ERR_BAD_PTR
+    );
+    assert_eq!(zero_syscall_dispatch(3, user_code_va, 16), 0);
+
+    zero_ring3_launch(
+        user_code_va,
+        user_stack_top,
+        USER_DATA_SELECTOR as u64,
+        USER_CODE_SELECTOR as u64,
+    );
 
     Ring3Result {
         syscall_ret: RING3_SYSCALL_RET.load(Ordering::Acquire),
         pf_err: RING3_PF_ERR.load(Ordering::Acquire),
         pf_caught: RING3_PF_CAUGHT.load(Ordering::Acquire) == 1,
+        bad_ptr_rejected: RING3_BAD_PTR_REJECTED.load(Ordering::Acquire),
     }
 }
