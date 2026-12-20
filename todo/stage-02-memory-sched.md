@@ -6,4 +6,4 @@
 - [x] Pemetaan penuh 4 GiB *identity map* + 4 GiB *higher-half direct map* (termasuk framebuffer & MMIO) + aktivasi `CR3` baru dan verifikasi baca alias *higher-half* (CI run `50605435034`).
 - [x] Aktifkan `EFER.NXE` & `CR0.WP`, lalu perketat hak akses halaman kernel (`RX` text, `RO+NX` rodata, `RW+NX` data/bss) (CI run `50606163447`).
 - [x] Fondasi `crates/arch` + GDT/TSS (IST1 double fault) + IDT (32 exceptions) + remap 8259A PIC & PIT timer IRQ0 + boot self-test `timer_ticks>=3` (CI run `50607009759`).
-- [ ] Fondasi `crates/sched` *round-robin* + *context switch* (`zero_context_switch`) + self-test boot 2 task & matrix `-smp 1/2/4` (menunggu CI hijau).
+- [x] Fondasi `crates/sched` *round-robin* + *context switch* (`zero_context_switch`) + self-test boot 2 task & matrix `-smp 1/2/4` (CI run `50608128534`).
