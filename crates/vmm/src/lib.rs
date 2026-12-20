@@ -4,6 +4,8 @@ use core::ptr;
 
 pub const PAGE_SIZE: u64 = 4096;
 pub const PAGE_MASK: u64 = PAGE_SIZE - 1;
+pub const HUGE_PAGE_2M_SIZE: u64 = 2 * 1024 * 1024;
+pub const HUGE_PAGE_2M_MASK: u64 = HUGE_PAGE_2M_SIZE - 1;
 pub const ADDR_MASK: u64 = 0x000F_FFFF_FFFF_F000;
 pub const ENTRIES_PER_TABLE: usize = 512;
 
@@ -196,6 +198,75 @@ where
     Ok(())
 }
 
+/// Pemetaan halaman besar 2 MiB pada page table 4-level x86-64.
+///
+/// # Contract
+/// - `requires`: `virt` dan `phys` ter-align 2 MiB (`& 0x1F_FFFF == 0`), `pml4_phys` ter-align 4 KiB.
+/// - `ensures`: entri PD untuk `virt` memetakan ke `phys` dengan flag `PRESENT | HUGE_PAGE | flags`.
+///
+/// # Safety
+/// `pml4_phys` harus menunjuk ke frame `PageTable` yang valid dan `phys_to_virt`
+/// harus mengembalikan pointer mutabel yang valid untuk seluruh tabel yang diakses.
+pub unsafe fn map_2m<A, T>(
+    pml4_phys: u64,
+    virt: u64,
+    phys: u64,
+    flags: u64,
+    alloc_frame: &mut A,
+    phys_to_virt: &mut T,
+) -> Result<(), VmmError>
+where
+    A: FnMut() -> Option<u64>,
+    T: FnMut(u64) -> *mut PageTable,
+{
+    if (virt & HUGE_PAGE_2M_MASK) != 0 {
+        return Err(VmmError::UnalignedVirtAddr);
+    }
+    if (phys & HUGE_PAGE_2M_MASK) != 0 {
+        return Err(VmmError::UnalignedPhysAddr);
+    }
+    validate_phys_aligned(pml4_phys)?;
+    validate_phys_aligned(phys)?;
+
+    let user_flag = flags & PageFlags::USER_ACCESSIBLE;
+    let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
+
+    let indices = [pml4_index(virt), pdpt_index(virt)];
+    let mut table_phys = pml4_phys;
+
+    for idx in indices {
+        let table = &mut *phys_to_virt(table_phys);
+        let entry = &mut table.entries[idx];
+        if !entry.is_present() {
+            let next_phys = alloc_frame().ok_or(VmmError::OutOfFrames)?;
+            validate_phys_aligned(next_phys)?;
+            let next_ptr = phys_to_virt(next_phys);
+            ptr::write_bytes(next_ptr as *mut u8, 0, PAGE_SIZE as usize);
+            entry.set(next_phys, intermediate_flags);
+            table_phys = next_phys;
+        } else {
+            if entry.is_huge() {
+                return Err(VmmError::HugePageEncountered);
+            }
+            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
+                entry.set(
+                    entry.phys_addr(),
+                    entry.flags() | PageFlags::USER_ACCESSIBLE,
+                );
+            }
+            table_phys = entry.phys_addr();
+        }
+    }
+
+    let pd = &mut *phys_to_virt(table_phys);
+    let leaf = &mut pd.entries[pd_index(virt)];
+    if leaf.is_present() {
+        return Err(VmmError::AlreadyMapped);
+    }
+    leaf.set(phys, flags | PageFlags::PRESENT | PageFlags::HUGE_PAGE);
+    Ok(())
+}
+
 /// Terjemahkan alamat virtual ke alamat fisik (mendukung halaman 4 KiB, 2 MiB, dan 1 GiB).
 ///
 /// # Safety
@@ -374,6 +445,63 @@ mod tests {
             assert_eq!(
                 map_4k(0, 0x1000, 0x2001, PageFlags::WRITABLE, &mut alloc, &mut p2v),
                 Err(VmmError::UnalignedPhysAddr)
+            );
+        }
+    }
+
+    #[test]
+    fn map_2m_and_translate_huge_page() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let pml4_phys = 0u64;
+        let virt = 0xFFFF_8000_0020_0000u64;
+        let phys = 0x0020_0000u64;
+
+        let mut alloc = || {
+            if next >= 8 {
+                return None;
+            }
+            let addr = next * PAGE_SIZE;
+            next += 1;
+            Some(addr)
+        };
+        let mut p2v = |p: u64| arena.ptr_of(p);
+
+        unsafe {
+            map_2m(
+                pml4_phys,
+                virt,
+                phys,
+                PageFlags::WRITABLE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            assert_eq!(
+                translate(pml4_phys, virt + 0x1234, &mut p2v),
+                Some(phys + 0x1234)
+            );
+            assert_eq!(
+                map_2m(
+                    pml4_phys,
+                    virt + 0x1000,
+                    phys,
+                    PageFlags::WRITABLE,
+                    &mut alloc,
+                    &mut p2v
+                ),
+                Err(VmmError::UnalignedVirtAddr)
+            );
+            assert_eq!(
+                map_2m(
+                    pml4_phys,
+                    virt,
+                    phys,
+                    PageFlags::WRITABLE,
+                    &mut alloc,
+                    &mut p2v
+                ),
+                Err(VmmError::AlreadyMapped)
             );
         }
     }

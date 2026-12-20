@@ -12,10 +12,13 @@ use core::ptr::addr_of;
 use core::ptr::addr_of_mut;
 use core::slice;
 use pmm::{BitmapPmm, PAGE_SIZE};
-use vmm::{map_4k, translate, unmap_4k, PageFlags, PageTable};
+use vmm::{map_2m, translate, PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE};
 
 // 16_384 * 64 frame * 4 KiB = 4 GiB cakupan RAM fisik (256 KiB total di .bss).
 static mut PMM: BitmapPmm<16_384> = BitmapPmm::new();
+
+const HIGHER_HALF_OFFSET: u64 = 0xFFFF_8000_0000_0000;
+const DIRECT_MAP_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
 
 extern "C" {
     static __kernel_start: u8;
@@ -38,7 +41,19 @@ fn halt_loop() -> ! {
     }
 }
 
-fn init_pmm_and_selftest(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
+#[inline]
+unsafe fn write_cr3(pml4_phys: u64) {
+    asm!("mov cr3, {0}", in(reg) pml4_phys, options(nostack, preserves_flags));
+}
+
+#[inline]
+unsafe fn read_cr3() -> u64 {
+    let val: u64;
+    asm!("mov {0}, cr3", out(reg) val, options(nomem, nostack, preserves_flags));
+    val
+}
+
+fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
     let regions = unsafe {
         slice::from_raw_parts(
             boot_info.memory_map_addr as *const MemoryRegion,
@@ -87,55 +102,75 @@ fn init_pmm_and_selftest(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
         test_frame
     );
 
-    // Non-destructive VMM self-test: alokasikan 1 PML4 + hingga 3 tabel perantara,
-    // petakan virtual higher-half ke alamat kernel fisik, verifikasi translasi, lalu bersihkan.
-    const TEST_HIGHER_HALF: u64 = 0xFFFF_8000_0020_0000;
+    // Bangun page table baru: 4 GiB identity map + 4 GiB higher-half direct map
+    // memakai halaman besar 2 MiB (tanpa bit NO_EXECUTE agar aman jika EFER.NXE == 0).
     let pml4_phys = pmm
         .alloc_frame()
         .expect("VMM failed to allocate PML4 frame");
     unsafe {
         core::ptr::write_bytes(pml4_phys as *mut u8, 0, PAGE_SIZE as usize);
     }
-    let mut table_frames = [0u64; 3];
     let mut table_count = 0usize;
     let mut alloc_table = || -> Option<u64> {
         let frame = pmm.alloc_frame()?;
-        if table_count < table_frames.len() {
-            table_frames[table_count] = frame;
-            table_count += 1;
-        }
+        table_count += 1;
         Some(frame)
     };
     let mut p2v = |phys: u64| phys as *mut PageTable;
+
+    let mut offset = 0u64;
+    while offset < DIRECT_MAP_BYTES {
+        unsafe {
+            map_2m(
+                pml4_phys,
+                offset,
+                offset,
+                PageFlags::WRITABLE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("VMM identity map_2m failed");
+            map_2m(
+                pml4_phys,
+                HIGHER_HALF_OFFSET + offset,
+                offset,
+                PageFlags::WRITABLE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("VMM higher-half map_2m failed");
+        }
+        offset += HUGE_PAGE_2M_SIZE;
+    }
+
     unsafe {
-        map_4k(
-            pml4_phys,
-            TEST_HIGHER_HALF,
-            k_start,
-            PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
-            &mut alloc_table,
-            &mut p2v,
-        )
-        .expect("VMM map_4k failed");
-        let translated =
-            translate(pml4_phys, TEST_HIGHER_HALF + 0x123, &mut p2v).expect("VMM translate failed");
-        assert_eq!(translated, k_start + 0x123);
-        let unmapped = unmap_4k(pml4_phys, TEST_HIGHER_HALF, &mut p2v).expect("VMM unmap failed");
-        assert_eq!(unmapped, k_start);
+        let hh_kernel = translate(pml4_phys, HIGHER_HALF_OFFSET + k_start, &mut p2v)
+            .expect("VMM higher-half kernel translate failed");
+        assert_eq!(hh_kernel, k_start);
+
+        if boot_info.framebuffer.addr != 0 && boot_info.framebuffer.addr < DIRECT_MAP_BYTES {
+            let fb_phys = translate(pml4_phys, boot_info.framebuffer.addr, &mut p2v)
+                .expect("VMM framebuffer translate failed");
+            assert_eq!(fb_phys, boot_info.framebuffer.addr);
+        }
+
+        // Aktifkan CR3 baru lalu verifikasi lewat alias higher-half.
+        write_cr3(pml4_phys);
+        let active_cr3 = read_cr3() & ADDR_MASK;
+        assert_eq!(active_cr3, pml4_phys);
+
+        let id_byte = core::ptr::read_volatile(k_start as *const u8);
+        let hh_byte = core::ptr::read_volatile((HIGHER_HALF_OFFSET + k_start) as *const u8);
+        assert_eq!(id_byte, hh_byte);
+
+        let _ = writeln!(
+            serial::SerialPort,
+            "VMM: cr3=0x{:x} id_map=4GiB hh_alias_ok={} tables={} ok",
+            active_cr3,
+            id_byte == hh_byte,
+            table_count
+        );
     }
-    for &frame in &table_frames[..table_count] {
-        pmm.free_frame(frame)
-            .expect("VMM failed to free intermediate table frame");
-    }
-    pmm.free_frame(pml4_phys)
-        .expect("VMM failed to free PML4 frame");
-    let _ = writeln!(
-        serial::SerialPort,
-        "VMM: higher_half_map=0x{:x}->0x{:x} tables={} ok",
-        TEST_HIGHER_HALF,
-        k_start,
-        table_count
-    );
 }
 
 /// Kernel entry point called by the UEFI bootloader.
@@ -167,7 +202,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         boot_info.framebuffer.addr
     );
 
-    init_pmm_and_selftest(boot_info, boot_info_ptr);
+    init_memory_and_switch_cr3(boot_info, boot_info_ptr);
 
     #[cfg(feature = "test-panic")]
     {
