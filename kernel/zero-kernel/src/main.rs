@@ -5,6 +5,7 @@ mod acpi_test;
 mod ahci_test;
 mod arch_x86;
 mod cap_test;
+mod fb;
 mod hipc_test;
 mod pci_test;
 mod ring3_test;
@@ -356,6 +357,17 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     );
 
     init_memory_and_switch_cr3(boot_info, boot_info_ptr);
+    let fb_ok = fb::init(&boot_info.framebuffer);
+    if fb_ok {
+        let _ = writeln!(
+            serial::SerialPort,
+            "FB: addr=0x{:x} {}x{} bpp={} ready=true ok",
+            boot_info.framebuffer.addr,
+            boot_info.framebuffer.width,
+            boot_info.framebuffer.height,
+            boot_info.framebuffer.bytes_per_pixel
+        );
+    }
 
     let timer_ticks = arch_x86::init_gdt_tss_idt_and_timer();
     let _ = writeln!(
@@ -508,6 +520,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
 
     #[cfg(not(feature = "test-panic"))]
     {
+        let _ = fb::paint_boot_banner();
         serial::print_line("ZERO_BOOT_OK");
         #[cfg(feature = "qemu-debug-exit")]
         qemu_exit(0x10); // exit code 33
@@ -517,6 +530,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    fb::paint_panic_banner();
     serial::print_line("ZERO_KERNEL_PANIC");
     let _ = writeln!(serial::SerialPort, "PANIC: {info}");
     #[cfg(feature = "qemu-debug-exit")]
