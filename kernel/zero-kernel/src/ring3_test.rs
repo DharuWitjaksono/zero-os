@@ -1,4 +1,4 @@
-use crate::arch_x86;
+use crate::{arch_x86, percpu};
 use arch::{ia32_star_value, USER_CODE_SELECTOR, USER_DATA_SELECTOR};
 use core::arch::{asm, global_asm};
 use core::ptr::addr_of;
@@ -20,10 +20,6 @@ struct SyscallStack([u8; SYSCALL_KSTACK_SIZE]);
 static mut SYSCALL_KSTACK: SyscallStack = SyscallStack([0; SYSCALL_KSTACK_SIZE]);
 static mut RING3_TRAP_KSTACK: SyscallStack = SyscallStack([0; SYSCALL_KSTACK_SIZE]);
 
-#[no_mangle]
-static mut RING3_SAVED_USER_RSP: u64 = 0;
-#[no_mangle]
-static mut RING3_SYSCALL_KSTACK_TOP: u64 = 0;
 #[no_mangle]
 static mut RING3_RESUME_RSP: u64 = 0;
 #[no_mangle]
@@ -55,8 +51,10 @@ global_asm!(
 .section .text
 .global zero_syscall_entry
 zero_syscall_entry:
-    mov [rip + RING3_SAVED_USER_RSP], rsp
-    mov rsp, [rip + RING3_SYSCALL_KSTACK_TOP]
+    // Switch GS to kernel PerCpu block; offsets match PerCpu layout (16 = syscall_kstack_top, 24 = saved_user_rsp).
+    swapgs
+    mov gs:[24], rsp
+    mov rsp, gs:[16]
     push rcx
     push r11
     mov r8, rdx
@@ -69,9 +67,13 @@ zero_syscall_entry:
     // Defend against non-canonical or kernel-range RCX before executing sysretq.
     mov r8, 0xFFFF800000000000
     test rcx, r8
-    jnz zero_ring3_resume
-    mov rsp, [rip + RING3_SAVED_USER_RSP]
+    jnz 2f
+    mov rsp, gs:[24]
+    swapgs
     sysretq
+2:
+    swapgs
+    jmp zero_ring3_resume
 
 .global zero_ring3_launch
 zero_ring3_launch:
@@ -215,7 +217,7 @@ pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
 pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -> Ring3Result {
     let syscall_kstack_top = (addr_of!(SYSCALL_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
     let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
-    RING3_SYSCALL_KSTACK_TOP = syscall_kstack_top;
+    percpu::set_syscall_kstack_top(0, syscall_kstack_top);
     arch_x86::set_tss_rsp0(trap_kstack_top);
 
     let efer = rdmsr(MSR_EFER);

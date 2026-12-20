@@ -6,7 +6,7 @@ const MSR_KERNEL_GS_BASE: u32 = 0xC000_0102;
 pub const MAX_CPUS: usize = 8;
 
 /// Per-CPU state block stored at `IA32_GS_BASE` / `IA32_KERNEL_GS_BASE`.
-/// Field order at offset 0/8/16 is fixed for assembly access via `gs:[offset]`.
+/// Field order at offsets 0/8/12/16/24 is fixed for assembly access via `gs:[offset]`.
 #[repr(C, align(64))]
 pub struct PerCpu {
     pub self_ptr: u64,
@@ -16,6 +16,12 @@ pub struct PerCpu {
     pub saved_user_rsp: u64,
     pub online: u64,
 }
+
+const _: () = {
+    assert!(core::mem::offset_of!(PerCpu, self_ptr) == 0);
+    assert!(core::mem::offset_of!(PerCpu, syscall_kstack_top) == 16);
+    assert!(core::mem::offset_of!(PerCpu, saved_user_rsp) == 24);
+};
 
 impl PerCpu {
     pub const fn empty() -> Self {
@@ -78,4 +84,14 @@ pub unsafe fn init_cpu(cpu_id: usize, apic_id: u32) -> (u32, bool) {
     let msr_ok =
         rdmsr(MSR_GS_BASE) == addr && rdmsr(MSR_KERNEL_GS_BASE) == addr && read_back == addr;
     (slot.cpu_id, msr_ok)
+}
+
+/// Set the syscall kernel stack top in `PER_CPU[cpu_id]`, read via `gs:[16]` after `swapgs`.
+///
+/// # Safety
+/// Must be called with `cpu_id < MAX_CPUS` for the owning CPU before enabling `SYSCALL` on it.
+pub unsafe fn set_syscall_kstack_top(cpu_id: usize, top: u64) {
+    assert!(cpu_id < MAX_CPUS, "cpu_id exceeds MAX_CPUS");
+    let slot = &mut (*addr_of_mut!(PER_CPU))[cpu_id];
+    slot.syscall_kstack_top = top;
 }
