@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod acpi_test;
 mod arch_x86;
 mod cap_test;
 mod hipc_test;
@@ -390,6 +391,22 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         sm_dup_reject,
         sm_auth_reject,
         sm_count
+    );
+
+    let acpi_info = acpi_test::run_acpi_self_test(boot_info.rsdp_addr);
+    let (lapics, ioapics) = acpi_info
+        .madt
+        .map_or((0, 0), |m| (m.local_apic_count, m.io_apic_count));
+    let ecam = acpi_info.mcfg.map_or(0, |m| m.base_addr);
+    let _ = writeln!(
+        serial::SerialPort,
+        "ACPI: rev={} tables={} lapic={} ioapic={} ecam=0x{:x} fadt={} ok",
+        acpi_info.revision,
+        acpi_info.table_count,
+        lapics,
+        ioapics,
+        ecam,
+        acpi_info.has_fadt
     );
 
     #[cfg(feature = "test-panic")]
