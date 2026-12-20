@@ -179,7 +179,10 @@ mod tests {
     fn ecam_offset_valid_and_rejects_invalid_args() {
         assert_eq!(ecam_offset(0, 0, 0, 0), Ok(0));
         // Q35 ICH9 AHCI is at 00:1f.2, BAR5 at 0x24.
-        assert_eq!(ecam_offset(0, 0x1F, 2, 0x24), Ok((0x1F << 15) | (2 << 12) | 0x24));
+        assert_eq!(
+            ecam_offset(0, 0x1F, 2, 0x24),
+            Ok((0x1F << 15) | (2 << 12) | 0x24)
+        );
         assert_eq!(ecam_offset(0, 32, 0, 0), Err(PciError::InvalidFunction));
         assert_eq!(ecam_offset(0, 0, 8, 0), Err(PciError::InvalidFunction));
         assert_eq!(ecam_offset(0, 0, 0, 0x02), Err(PciError::UnalignedOffset));
