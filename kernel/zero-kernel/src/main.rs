@@ -12,17 +12,28 @@ use core::ptr::addr_of;
 use core::ptr::addr_of_mut;
 use core::slice;
 use pmm::{BitmapPmm, PAGE_SIZE};
-use vmm::{map_2m, translate, PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE};
+use vmm::{
+    map_2m, map_4k, translate, translate_entry, PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE,
+};
 
 // 16_384 * 64 frame * 4 KiB = 4 GiB cakupan RAM fisik (256 KiB total di .bss).
 static mut PMM: BitmapPmm<16_384> = BitmapPmm::new();
 
 const HIGHER_HALF_OFFSET: u64 = 0xFFFF_8000_0000_0000;
 const DIRECT_MAP_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
+const MSR_IA32_EFER: u32 = 0xC000_0080;
+const EFER_NXE: u64 = 1 << 11;
+const CR0_WP: u64 = 1 << 16;
 
 extern "C" {
     static __kernel_start: u8;
     static __kernel_end: u8;
+    static __text_start: u8;
+    static __text_end: u8;
+    static __rodata_start: u8;
+    static __rodata_end: u8;
+    static __data_start: u8;
+    static __data_end: u8;
 }
 
 #[cfg(feature = "qemu-debug-exit")]
@@ -53,6 +64,84 @@ unsafe fn read_cr3() -> u64 {
     val
 }
 
+#[inline]
+unsafe fn rdmsr(msr: u32) -> u64 {
+    let lo: u32;
+    let hi: u32;
+    asm!(
+        "rdmsr",
+        in("ecx") msr,
+        out("eax") lo,
+        out("edx") hi,
+        options(nomem, nostack, preserves_flags)
+    );
+    ((hi as u64) << 32) | (lo as u64)
+}
+
+#[inline]
+unsafe fn wrmsr(msr: u32, val: u64) {
+    let lo = val as u32;
+    let hi = (val >> 32) as u32;
+    asm!(
+        "wrmsr",
+        in("ecx") msr,
+        in("eax") lo,
+        in("edx") hi,
+        options(nomem, nostack, preserves_flags)
+    );
+}
+
+#[inline]
+unsafe fn cpu_supports_nx() -> bool {
+    let max_ext: u32;
+    asm!(
+        "push rbx",
+        "cpuid",
+        "pop rbx",
+        inout("eax") 0x8000_0000u32 => max_ext,
+        lateout("ecx") _,
+        lateout("edx") _,
+        options(nomem, preserves_flags)
+    );
+    if max_ext < 0x8000_0001 {
+        return false;
+    }
+    let edx: u32;
+    asm!(
+        "push rbx",
+        "cpuid",
+        "pop rbx",
+        inout("eax") 0x8000_0001u32 => _,
+        lateout("ecx") _,
+        lateout("edx") edx,
+        options(nomem, preserves_flags)
+    );
+    (edx & (1 << 20)) != 0
+}
+
+#[inline]
+unsafe fn enable_nxe_and_wp() -> (bool, bool) {
+    let mut nxe_enabled = false;
+    if cpu_supports_nx() {
+        let efer = rdmsr(MSR_IA32_EFER);
+        if (efer & EFER_NXE) == 0 {
+            wrmsr(MSR_IA32_EFER, efer | EFER_NXE);
+        }
+        nxe_enabled = (rdmsr(MSR_IA32_EFER) & EFER_NXE) != 0;
+    }
+
+    let cr0: u64;
+    asm!("mov {0}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
+    if (cr0 & CR0_WP) == 0 {
+        asm!("mov cr0, {0}", in(reg) cr0 | CR0_WP, options(nostack, preserves_flags));
+    }
+    let cr0_after: u64;
+    asm!("mov {0}, cr0", out(reg) cr0_after, options(nomem, nostack, preserves_flags));
+    let wp_enabled = (cr0_after & CR0_WP) != 0;
+
+    (nxe_enabled, wp_enabled)
+}
+
 fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
     let regions = unsafe {
         slice::from_raw_parts(
@@ -66,6 +155,13 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
 
     let k_start = addr_of!(__kernel_start) as u64;
     let k_end = addr_of!(__kernel_end) as u64;
+    let text_start = addr_of!(__text_start) as u64;
+    let text_end = addr_of!(__text_end) as u64;
+    let rodata_start = addr_of!(__rodata_start) as u64;
+    let rodata_end = addr_of!(__rodata_end) as u64;
+    let data_start = addr_of!(__data_start) as u64;
+    let data_end = addr_of!(__data_end) as u64;
+
     pmm.reserve_range(k_start, k_end);
 
     let stack_start = boot_info
@@ -102,8 +198,16 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
         test_frame
     );
 
-    // Bangun page table baru: 4 GiB identity map + 4 GiB higher-half direct map
-    // memakai halaman besar 2 MiB (tanpa bit NO_EXECUTE agar aman jika EFER.NXE == 0).
+    let (nxe_enabled, wp_enabled) = unsafe { enable_nxe_and_wp() };
+    let nx_flag = if nxe_enabled {
+        PageFlags::NO_EXECUTE
+    } else {
+        0
+    };
+
+    // Bangun page table baru: 4 GiB identity map + 4 GiB higher-half direct map.
+    // Jendela 2 MiB yang memuat kernel (0x200000..0x400000) dipecah ke 4 KiB
+    // agar hak akses dapat diperketat menjadi RX / RO+NX / RW+NX.
     let pml4_phys = pmm
         .alloc_frame()
         .expect("VMM failed to allocate PML4 frame");
@@ -118,23 +222,43 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
     };
     let mut p2v = |phys: u64| phys as *mut PageTable;
 
+    let kernel_window_start = k_start & !(HUGE_PAGE_2M_SIZE - 1);
+    let kernel_window_end = kernel_window_start + HUGE_PAGE_2M_SIZE;
+    assert!(k_end <= kernel_window_end);
+
     let mut offset = 0u64;
     while offset < DIRECT_MAP_BYTES {
         unsafe {
-            map_2m(
-                pml4_phys,
-                offset,
-                offset,
-                PageFlags::WRITABLE,
-                &mut alloc_table,
-                &mut p2v,
-            )
-            .expect("VMM identity map_2m failed");
+            if offset == kernel_window_start {
+                let mut page = kernel_window_start;
+                while page < kernel_window_end {
+                    let flags = if page >= text_start && page < text_end {
+                        0 // R+X (read-only executable)
+                    } else if page >= rodata_start && page < rodata_end {
+                        nx_flag // R+NX (read-only non-executable)
+                    } else {
+                        PageFlags::WRITABLE | nx_flag // R+W+NX
+                    };
+                    map_4k(pml4_phys, page, page, flags, &mut alloc_table, &mut p2v)
+                        .expect("VMM kernel map_4k failed");
+                    page += PAGE_SIZE;
+                }
+            } else {
+                map_2m(
+                    pml4_phys,
+                    offset,
+                    offset,
+                    PageFlags::WRITABLE | nx_flag,
+                    &mut alloc_table,
+                    &mut p2v,
+                )
+                .expect("VMM identity map_2m failed");
+            }
             map_2m(
                 pml4_phys,
                 HIGHER_HALF_OFFSET + offset,
                 offset,
-                PageFlags::WRITABLE,
+                PageFlags::WRITABLE | nx_flag,
                 &mut alloc_table,
                 &mut p2v,
             )
@@ -154,7 +278,7 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
             assert_eq!(fb_phys, boot_info.framebuffer.addr);
         }
 
-        // Aktifkan CR3 baru lalu verifikasi lewat alias higher-half.
+        // Aktifkan CR3 baru lalu verifikasi lewat alias higher-half dan entri izin.
         write_cr3(pml4_phys);
         let active_cr3 = read_cr3() & ADDR_MASK;
         assert_eq!(active_cr3, pml4_phys);
@@ -163,12 +287,31 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
         let hh_byte = core::ptr::read_volatile((HIGHER_HALF_OFFSET + k_start) as *const u8);
         assert_eq!(id_byte, hh_byte);
 
+        let text_e = translate_entry(pml4_phys, text_start, &mut p2v).expect("text entry missing");
+        let ro_e =
+            translate_entry(pml4_phys, rodata_start, &mut p2v).expect("rodata entry missing");
+        let data_e = translate_entry(pml4_phys, data_start, &mut p2v).expect("data entry missing");
+
+        assert!((text_e.flags() & PageFlags::WRITABLE) == 0);
+        assert!((text_e.flags() & PageFlags::NO_EXECUTE) == 0);
+        assert!((ro_e.flags() & PageFlags::WRITABLE) == 0);
+        assert!((ro_e.flags() & PageFlags::NO_EXECUTE) == nx_flag);
+        assert!((data_e.flags() & PageFlags::WRITABLE) != 0);
+        assert!((data_e.flags() & PageFlags::NO_EXECUTE) == nx_flag);
+        assert!(data_end > data_start);
+
         let _ = writeln!(
             serial::SerialPort,
             "VMM: cr3=0x{:x} id_map=4GiB hh_alias_ok={} tables={} ok",
             active_cr3,
             id_byte == hh_byte,
             table_count
+        );
+        let _ = writeln!(
+            serial::SerialPort,
+            "SEC: nxe={} wp={} text=RX rodata=RO+NX data=RW+NX ok",
+            nxe_enabled,
+            wp_enabled
         );
     }
 }

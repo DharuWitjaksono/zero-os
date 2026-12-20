@@ -17,14 +17,21 @@ SECTIONS
     __kernel_start = .;
 
     .text : ALIGN(4096) {
+        __text_start = .;
         *(.text .text.*)
+        . = ALIGN(4096);
+        __text_end = .;
     } :text
 
     .rodata : ALIGN(4096) {
+        __rodata_start = .;
         *(.rodata .rodata.*)
+        . = ALIGN(4096);
+        __rodata_end = .;
     } :rodata
 
     .data : ALIGN(4096) {
+        __data_start = .;
         *(.data.rel.ro .data.rel.ro.*)
         *(.got .got.*)
         *(.data .data.*)
@@ -33,6 +40,8 @@ SECTIONS
     .bss : ALIGN(4096) {
         *(.bss .bss.*)
         *(COMMON)
+        . = ALIGN(4096);
+        __data_end = .;
     } :data
 
     . = ALIGN(4096);

@@ -267,6 +267,50 @@ where
     Ok(())
 }
 
+/// Ambil entri leaf page table (`PageTableEntry`) untuk `virt` guna memverifikasi hak akses.
+///
+/// # Safety
+/// `pml4_phys` dan `phys_to_virt` harus valid selama pembacaan page table.
+pub unsafe fn translate_entry<T>(
+    pml4_phys: u64,
+    virt: u64,
+    phys_to_virt: &mut T,
+) -> Option<PageTableEntry>
+where
+    T: FnMut(u64) -> *mut PageTable,
+{
+    let pml4 = &*phys_to_virt(pml4_phys);
+    let pml4e = pml4.entries[pml4_index(virt)];
+    if !pml4e.is_present() {
+        return None;
+    }
+
+    let pdpt = &*phys_to_virt(pml4e.phys_addr());
+    let pdpte = pdpt.entries[pdpt_index(virt)];
+    if !pdpte.is_present() {
+        return None;
+    }
+    if pdpte.is_huge() {
+        return Some(pdpte);
+    }
+
+    let pd = &*phys_to_virt(pdpte.phys_addr());
+    let pde = pd.entries[pd_index(virt)];
+    if !pde.is_present() {
+        return None;
+    }
+    if pde.is_huge() {
+        return Some(pde);
+    }
+
+    let pt = &*phys_to_virt(pde.phys_addr());
+    let pte = pt.entries[pt_index(virt)];
+    if !pte.is_present() {
+        return None;
+    }
+    Some(pte)
+}
+
 /// Terjemahkan alamat virtual ke alamat fisik (mendukung halaman 4 KiB, 2 MiB, dan 1 GiB).
 ///
 /// # Safety
