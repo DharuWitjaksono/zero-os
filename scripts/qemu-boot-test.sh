@@ -17,7 +17,7 @@ if [[ ! -f "$OVMF_CODE" ]]; then
     fi
 fi
 if [[ ! -f "$OVMF_CODE" ]]; then
-    echo "ERROR: OVMF_CODE.fd tidak ditemukan. Set env OVMF_CODE."
+    echo "ERROR: OVMF_CODE.fd not found. Set OVMF_CODE env var."
     exit 1
 fi
 
@@ -25,7 +25,7 @@ LOCK_FLAG=""
 if [[ -f "Cargo.lock" ]]; then
     LOCK_FLAG="--locked"
 else
-    echo "[WARN] Cargo.lock belum ada; menjalankan cargo generate-lockfile untuk bootstrap..."
+    echo "[WARN] Cargo.lock missing; running cargo generate-lockfile to bootstrap..."
     cargo generate-lockfile
     LOCK_FLAG="--locked"
 fi
@@ -40,7 +40,7 @@ run_qemu_case() {
     shift 4
     local log_file="target/rg01-logs/${case_name}.log"
 
-    echo "=== Menjalankan skenario: ${case_name} ==="
+    echo "=== Running scenario: ${case_name} ==="
     set +e
     local ovmf_vars_args=()
     local ovmf_vars_tmp=""
@@ -68,25 +68,25 @@ run_qemu_case() {
     set -e
 
     if [[ "${expected_rc}" != "any_non_crash" && "${qemu_rc}" -ne "${expected_rc}" ]]; then
-        echo "[FAIL] ${case_name}: exit code=${qemu_rc}, diharapkan=${expected_rc}"
+        echo "[FAIL] ${case_name}: exit code=${qemu_rc}, expected=${expected_rc}"
         cat "${log_file}"
         exit 1
     fi
 
     if [[ "${forbid_kernel_entry}" == "1" ]] && grep -Fq "ZERO_KERNEL_ENTRY" "${log_file}"; then
-        echo "[FAIL] ${case_name}: ZERO_KERNEL_ENTRY muncul pada tes negatif!"
+        echo "[FAIL] ${case_name}: ZERO_KERNEL_ENTRY appeared during negative test!"
         cat "${log_file}"
         exit 1
     fi
 
     for marker in "$@"; do
         if ! grep -Fq "${marker}" "${log_file}"; then
-            echo "[FAIL] ${case_name}: marker '${marker}' TIDAK ditemukan!"
+            echo "[FAIL] ${case_name}: missing expected marker '${marker}'!"
             cat "${log_file}"
             exit 1
         fi
     done
-    echo "[PASS] ${case_name}: exit=${qemu_rc}, seluruh kriteria terpenuhi."
+    echo "[PASS] ${case_name}: exit=${qemu_rc}, all assertions passed."
 }
 
 echo "0. Host unit tests (elf64)..."
@@ -165,4 +165,4 @@ mkdir -p "${ESP_MISSING}/EFI/BOOT" "${ESP_MISSING}/EFI/ZERO"
 cp target/x86_64-unknown-uefi/debug/uefi-loader.efi "${ESP_MISSING}/EFI/BOOT/BOOTX64.EFI"
 run_qemu_case "negative_missing_elf" "${ESP_MISSING}" 124 1 "ZERO_UEFI_START" "ERR: zero-kernel.elf not found"
 
-echo "=== SEMUA TES RG-01 LULUS ==="
+echo "=== ALL RG-01 TESTS PASSED ==="

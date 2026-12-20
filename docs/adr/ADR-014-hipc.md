@@ -1,4 +1,4 @@
 # ADR-014: HIPC-Style IPC & Service Manager
 - **Decision:** PROPOSED
 - **Evidence:** ENGINEERING HYPOTHESIS
-- Protokol IPC ringan berbasis TLS command buffer dan `ReplyAndReceive`, dikelola oleh Service Manager (`sm`) di user space.
+- Lightweight IPC protocol built on a TLS command buffer and `ReplyAndReceive`, brokered by the user-space Service Manager (`sm`).

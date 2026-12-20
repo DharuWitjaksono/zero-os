@@ -1,3 +1,3 @@
-# Tahap 5 — Network & Drivers
-- [ ] Network stack *user space* (referensi `smoltcp`).
-- [ ] Driver VirtIO (referensi `virtio-drivers`).
+# Stage 5 — Network & Drivers
+- [ ] User-space network stack (reference: `smoltcp`).
+- [ ] VirtIO drivers (reference: `virtio-drivers`).

@@ -1,4 +1,4 @@
 # ADR-001: 100% Rust Core OS & UEFI Bootloader
 - **Decision:** ADOPTED
 - **Evidence:** ENGINEERING DESIGN
-- Seluruh komponen inti ZERO OS (bootloader `uefi-rs`, microkernel `zero-kernel`, dan `sysmodules`) ditulis dalam 100% Rust tanpa kode C/C++ atau GPL di dalam tree inti.
+- Every core component of ZERO OS (`uefi-rs` bootloader, `zero-kernel` microkernel, and user-space `sysmodules`) is written in 100% Rust with zero C/C++ or GPL code in the core tree.

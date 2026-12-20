@@ -3,7 +3,7 @@
 use boot_info::{MemoryRegion, MemoryRegionKind};
 
 pub const PAGE_SIZE: u64 = 4096;
-pub const LOW_MEM_RESERVE_END: u64 = 0x10_0000; // Lindungi 1 MiB pertama (BIOS/real-mode)
+pub const LOW_MEM_RESERVE_END: u64 = 0x10_0000; // Reserve the first 1 MiB (BIOS/real-mode)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PmmError {
@@ -13,13 +13,13 @@ pub enum PmmError {
     NotTracked,
 }
 
-/// Bitmap Physical Memory Manager (PMM) berbasis frame 4 KiB.
+/// 4 KiB frame-based bitmap Physical Memory Manager (PMM).
 ///
-/// Konvensi bit:
-/// - `1` = frame bebas (usable & belum dialokasikan)
-/// - `0` = frame terpakai / reserved / di luar jangkauan bitmap
+/// Bit convention:
+/// - `1` = free frame (usable and unallocated)
+/// - `0` = allocated / reserved / outside bitmap range
 ///
-/// Untuk mencakup 4 GiB RAM fisik, gunakan `WORDS = 16_384` (128 KiB di `.bss`).
+/// Use `WORDS = 16_384` (128 KiB in `.bss`) to cover 4 GiB of physical RAM.
 pub struct BitmapPmm<const WORDS: usize> {
     free_bitmap: [u64; WORDS],
     usable_bitmap: [u64; WORDS],
@@ -60,7 +60,7 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
         self.total_usable.saturating_sub(self.free_count)
     }
 
-    /// Inisialisasi bitmap dari slice `MemoryRegion` hasil handoff UEFI.
+    /// Initialize the bitmap from the UEFI `MemoryRegion` handoff slice.
     pub fn init_from_regions(&mut self, regions: &[MemoryRegion]) {
         self.free_bitmap = [0; WORDS];
         self.usable_bitmap = [0; WORDS];
@@ -85,8 +85,8 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
         }
     }
 
-    /// Tandai rentang alamat fisik `[start_addr, end_addr)` sebagai terpakai/reserved
-    /// (mis. image kernel, stack boot, `BootInfo`, atau `MemoryRegion` array).
+    /// Mark the physical address range `[start_addr, end_addr)` as reserved/in-use
+    /// (e.g., kernel image, boot stack, `BootInfo`, or `MemoryRegion` array).
     pub fn reserve_range(&mut self, start_addr: u64, end_addr: u64) {
         if end_addr <= start_addr {
             return;
@@ -113,7 +113,7 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
         None
     }
 
-    /// Bebaskan kembali satu frame fisik 4 KiB yang sebelumnya dialokasikan.
+    /// Release a previously allocated 4 KiB physical frame back to the free pool.
     pub fn free_frame(&mut self, phys_addr: u64) -> Result<(), PmmError> {
         if (phys_addr & (PAGE_SIZE - 1)) != 0 {
             return Err(PmmError::UnalignedAddress);

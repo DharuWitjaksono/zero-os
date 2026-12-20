@@ -1,12 +1,12 @@
 # ZERO OS
 
-Fondasi **ZERO OS** (100% Rust *clean-room* microkernel, **Blueprint v0.5.2**). Arsitektur inti dan strategi *Compatibility Layer* (Tahap 8) berstatus **TERKUNCI**.
+**ZERO OS** is a 100% Rust, clean-room microkernel OS (**Blueprint v0.5.2**). Core architecture and the **Stage 8 Compatibility Layer** strategy are **LOCKED**.
 
-## Prasyarat Lokal
-- Rust toolchain (`rustup` membaca `rust-toolchain.toml`, pinned `1.83.0`)
-- `qemu-system-x86_64`, `ovmf` (4MB), `zstd`, dan `python3`
+## Local Prerequisites
+- Rust toolchain (`rustup` picks up `rust-toolchain.toml`, pinned to `1.83.0`)
+- `qemu-system-x86_64`, `ovmf` (4MB), `zstd`, and `python3`
 
-## Perintah Verifikasi Workspace
+## Verification Suite
 ```bash
 cargo fmt --all -- --check
 cargo test --locked --workspace --exclude uefi-loader --exclude zero-kernel
@@ -17,18 +17,20 @@ cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qe
 QEMU_CPUS=1 QEMU_MEM=1024M bash ./scripts/qemu-boot-test.sh
 ```
 
-Kebijakan lisensi & sumber dependensi dikunci di `deny.toml` (`cargo deny check licenses sources`).
+Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny check licenses sources`).
 
-## Status Tahap (Jujur & Terverifikasi CI)
+## Stage Status (CI-Verified)
 
-| Tahap | Cakupan | Status Real Saat Ini |
+| Stage | Scope | Status |
 | --- | --- | --- |
-| Tahap 1 (`RG-01`) | UEFI bootloader + loader ELF64 + handoff `BootInfo` + `isa-debug-exit` + tes negatif | **VALIDATED di QEMU+OVMF 4MB** (run `50600584609`, 7/7) |
-| Tahap 2 | `pmm`, `vmm` (4 GiB identity + higher-half + `CR3`), `EFER.NXE`/`CR0.WP` (`RX`/`RO+NX`/`RW+NX`), `arch` (GDT/TSS/IDT/PIC/PIT), `sched` round-robin | **VALIDATED Ring 0 di QEMU** (run `50608128534`, 7/7) — *belum multi-core AP bring-up / TLB shootdown* |
-| Tahap 3 | `cap` (*Object–Handle–Rights*), `hipc` TLS `0x100`, `sm` minimal | **VALIDATED Ring 0 *self-test* di QEMU** (run `50611060540`, 7/7) |
-| Tahap 4 | `acpi` statis (`RSDP`/`XSDT`/`MADT`/`MCFG`/`FADT`), `shm` 4 KiB VMO, `pci` ECAM Bus 0 (`00:1f.2` `0x8086:0x2922`), `ahci` DMA *read-only* `0x25` + MBR/BPB + lookup *root dir* `EFI` | **VALIDATED di QEMU** (runs `50611828602`, `50636377016`, `50639764977`, `50641918570`, `50642746526`, 7/7) — *read-only FAT16/FAT32, belum tulis ke disk* |
-| Isolasi Ring 3 (Awal) | GDT DPL=3 (`0x2B`/`0x33`), `IA32_STAR`/`LSTAR`/`FMASK`, `syscall`/`sysretq` (`0xa5a5`), `PML4[1]` terpisah + `#PF` vec=14 `err=0x5` baca kernel ditolak MMU | **VALIDATED di QEMU** (run `50643619734`, 7/7) — *belum per-process `CR3` penuh* |
-| Framebuffer Fallback | GOP linear framebuffer writer (`fb.rs`, *volatile* MMIO) untuk status boot & banner panic *bare-metal* | **IN PROGRESS** — menunggu CI hijau |
+| Stage 1 (`RG-01`) | UEFI bootloader, ELF64 loader, `BootInfo` handoff, `isa-debug-exit`, negative tests | **VALIDATED on QEMU + OVMF 4MB** (run `50600584609`, 7/7) |
+| Stage 2 | `pmm`, `vmm` (4 GiB identity + higher-half + `CR3`), `EFER.NXE`/`CR0.WP` (`RX`/`RO+NX`/`RW+NX`), `arch` (GDT/TSS/IDT/PIC/PIT), round-robin `sched` | **VALIDATED (Ring 0) on QEMU** (run `50608128534`, 7/7) — *AP bring-up / TLB shootdown pending* |
+| Stage 3 | `cap` (Object–Handle–Rights), `hipc` TLS `0x100`, minimal `sm` | **VALIDATED (Ring 0 self-test) on QEMU** (run `50611060540`, 7/7) |
+| Stage 4 | Static `acpi` (`RSDP`/`XSDT`/`MADT`/`MCFG`/`FADT`), 4 KiB `shm` VMO, `pci` ECAM Bus 0 (`00:1f.2` `0x8086:0x2922`), read-only `ahci` DMA `0x25` + MBR/BPB + `EFI` root dir lookup | **VALIDATED on QEMU** (runs `50611828602`, `50636377016`, `50639764977`, `50641918570`, `50642746526`, 7/7) — *read-only FAT16/FAT32; disk writes not implemented* |
+| Ring 3 Isolation (Initial) | GDT DPL=3 (`0x2B`/`0x33`), `IA32_STAR`/`LSTAR`/`FMASK`, `syscall`/`sysretq` (`0xa5a5`), isolated `PML4[1]`, `#PF` vec=14 `err=0x5` kernel-read denied by MMU | **VALIDATED on QEMU** (run `50643619734`, 7/7) — *per-process `CR3` pending* |
+| GOP Framebuffer Fallback | Volatile MMIO linear framebuffer writer (`fb.rs`) for bare-metal boot & panic banners | **VALIDATED on QEMU** (run `50644879491`, 7/7) |
+| Security Hardening | Canonical/user-range `sysretq` & pointer checks (`USER_MIN_VA`, `bad_ptr_reject=3`), VMM non-canonical & supervisor-subtree escalation checks, higher-half W^X, AHCI timeout propagation | **VALIDATED on QEMU** (run `50646718152`, 7/7) |
+| SMP Prep | `crates/sync` (`Spinlock<T>` wrapping `PMM`), `PerCpu` via `IA32_GS_BASE`/`IA32_KERNEL_GS_BASE` (`gs:[0]`) | **VALIDATED (BSP) on QEMU** (run `50647598004`, 7/7) — *AP bring-up via INIT-SIPI-SIPI pending* |
 
-## Lisensi
-MIT — lihat file [`LICENSE`](LICENSE).
+## License
+MIT — see [`LICENSE`](LICENSE).

@@ -11,7 +11,7 @@ pub const ET_EXEC: u16 = 2;
 pub const EM_X86_64: u16 = 0x3E;
 
 pub const MIN_KERNEL_VADDR: u64 = 0x10_0000; // 1 MiB floor
-pub const MAX_KERNEL_VADDR: u64 = 0x4000_0000; // 1 GiB ceiling untuk identity-mapped RG-01
+pub const MAX_KERNEL_VADDR: u64 = 0x4000_0000; // 1 GiB ceiling for identity-mapped RG-01
 pub const MAX_KERNEL_ALLOC_BYTES: u64 = 64 * 1024 * 1024; // 64 MiB cap
 pub const MAX_PHDRS: u16 = 64;
 pub const MAX_LOAD_SEGMENTS: usize = 16;

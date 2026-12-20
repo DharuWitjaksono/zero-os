@@ -1,21 +1,21 @@
-# Kontrak Disiplin Verifikasi ZERO OS
+# ZERO OS Verification Contract
 
-Dokumen ini mengunci 3 aturan verifikasi wajib bagi seluruh pengembangan modul inti **ZERO OS** (mulai Tahap 2 ke atas) tanpa merombak kode lama yang sudah lolos CI.
+This contract locks down three mandatory engineering gates for all core **ZERO OS** modules (Stage 2 onward) without breaking previously validated code.
 
-## Aturan 1 — Kontrak `requires` / `ensures` / `error` di Modul Inti
-Setiap fungsi baru atau perubahan pada modul inti berisiko tinggi (`crates/elf64`, `crates/pmm`, `crates/vmm`, dan nantinya `HIPC` / *capability*) wajib:
-- Menyatakan syarat masuk (*precondition* / `# Safety`) dan jaminan hasil (*postcondition*) secara eksplisit.
-- Mengembalikan `Result<_, ErrorEnum>` atau memvalidasi invariant (mis. *alignment*, batas rentang, *already mapped*, *double free*) alih-alih berasumsi diam-diam.
-- Menyertakan *unit test* positif dan negatif untuk setiap batas kontrak.
+## Gate 1 — Explicit `requires` / `ensures` / `error` Contracts
+Every new function or change in high-risk core crates (`crates/elf64`, `crates/pmm`, `crates/vmm`, `crates/hipc`, `crates/cap`, and subsequent kernel subsystems) must:
+- Explicitly document preconditions (`# Safety` where `unsafe`) and postconditions.
+- Return `Result<_, ErrorEnum>` or actively enforce invariants (alignment, bounds, already-mapped, double-free) instead of assuming happy paths.
+- Ship both positive and negative host unit tests covering contract boundaries.
 
-## Aturan 2 — *Runtime Self-Test* Wajib di QEMU + OVMF 4MB
-Tidak ada subsistem inti baru yang dianggap selesai hanya karena lolos `cargo test` host atau `clippy`. Setiap subsistem baru wajib:
-- Menyertakan *smoke-test* / *self-test* yang benar-benar dijalankan oleh CPU saat boot (mis. `PMM:`, `VMM: cr3=`).
-- Menambahkan assertion marker serial ke `scripts/qemu-boot-test.sh` agar CI gagal jika jalur runtime rusak.
+## Gate 2 — Mandatory QEMU + OVMF 4MB Runtime Self-Tests
+Host unit tests and `clippy` alone do not ship a subsystem. Every new core subsystem must:
+- Run an on-CPU smoke/self-test during boot (e.g., `PMM:`, `VMM: cr3=`).
+- Add serial marker assertions to `scripts/qemu-boot-test.sh` so CI fails fast on runtime regressions.
 
-## Aturan 3 — Satu Gerbang Sebelum Centang `todo/`
-Item pada `todo/` hanya boleh diubah menjadi `[x]` setelah seluruh gerbang berikut **hijau** pada commit yang sama:
+## Gate 3 — Single Merge Gate for `todo/` Check-Offs
+Items in `todo/` move to `[x]` only after all checks are **green** on the same commit:
 1. `cargo fmt --all -- --check`
-2. `cargo test --locked -p elf64 -p pmm -p vmm` (dan crate inti baru berikutnya)
-3. `cargo clippy --locked ... -- -D warnings` (host, `x86_64-unknown-uefi`, dan `x86_64-unknown-none`)
-4. Matrix penuh `rg01-qemu-matrix` (`-smp 1/2/4` × `1024M/2048M` pada `ubuntu-24.04` + OVMF 4MB)
+2. `cargo test --locked --workspace --exclude uefi-loader --exclude zero-kernel`
+3. `cargo clippy --locked ... -- -D warnings` (host, `x86_64-unknown-uefi`, and `x86_64-unknown-none`)
+4. Full `rg01-qemu-matrix` (`-smp 1/2/4` × `1024M/2048M` on `ubuntu-24.04` + OVMF 4MB)

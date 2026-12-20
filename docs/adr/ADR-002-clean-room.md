@@ -1,4 +1,4 @@
-# ADR-002: Kebijakan Clean-Room Reference
+# ADR-002: Clean-Room Reference Policy
 - **Decision:** ADOPTED
 - **Evidence:** ENGINEERING DESIGN
-- Referensi eksternal (Atmosphère, Zircon, Redox, Linux `drivers/`, FreeBSD, LiberNT, Wine) hanya dipelajari desain dan kontrak perilakunya tanpa menyalin kode GPL atau membongkar binary proprietary Windows.
+- External references (Atmosphère, Zircon, Redox, Linux `drivers/`, FreeBSD, LiberNT, Wine) are studied strictly for architectural patterns and behavioral contracts—no GPL code copying and no reverse engineering of proprietary Windows binaries.

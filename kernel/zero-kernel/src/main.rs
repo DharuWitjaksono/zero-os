@@ -28,7 +28,7 @@ use vmm::{
     map_2m, map_4k, translate, translate_entry, PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE,
 };
 
-// 16_384 * 64 frame * 4 KiB = 4 GiB cakupan RAM fisik (256 KiB total di .bss).
+// 16_384 * 64 frames * 4 KiB = 4 GiB physical RAM coverage (256 KiB total in .bss).
 static PMM: Spinlock<BitmapPmm<16_384>> = Spinlock::new(BitmapPmm::new());
 
 const HIGHER_HALF_OFFSET: u64 = 0xFFFF_8000_0000_0000;
@@ -50,7 +50,7 @@ extern "C" {
 
 #[cfg(feature = "qemu-debug-exit")]
 fn qemu_exit(code: u8) {
-    // isa-debug-exit pada port 0xF4 menghasilkan exit code (code << 1) | 1
+    // isa-debug-exit on port 0xF4 yields process exit code (code << 1) | 1.
     unsafe {
         asm!("out dx, al", in("dx") 0xF4u16, in("al") code, options(nomem, nostack, preserves_flags));
     }
@@ -217,9 +217,9 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
         0
     };
 
-    // Bangun page table baru: 4 GiB identity map + 4 GiB higher-half direct map.
-    // Jendela 2 MiB yang memuat kernel (0x200000..0x400000) dipecah ke 4 KiB
-    // agar hak akses dapat diperketat menjadi RX / RO+NX / RW+NX.
+    // Build new page tables: 4 GiB identity map + 4 GiB higher-half direct map.
+    // Split the 2 MiB window containing the kernel (0x200000..0x400000) into 4 KiB pages
+    // to enforce strict W^X permissions (RX / RO+NX / RW+NX).
     let pml4_phys = pmm
         .alloc_frame()
         .expect("VMM failed to allocate PML4 frame");
@@ -299,7 +299,7 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
             assert_eq!(fb_phys, boot_info.framebuffer.addr);
         }
 
-        // Aktifkan CR3 baru lalu verifikasi lewat alias higher-half dan entri izin.
+        // Activate the new CR3, then verify higher-half aliasing and leaf permissions.
         write_cr3(pml4_phys);
         let active_cr3 = read_cr3() & ADDR_MASK;
         assert_eq!(active_cr3, pml4_phys);

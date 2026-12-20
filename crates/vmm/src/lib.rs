@@ -148,12 +148,12 @@ fn validate_phys_aligned(phys: u64) -> Result<(), VmmError> {
     Ok(())
 }
 
-/// Pemetaan halaman 4 KiB pada page table 4-level x86-64.
+/// Map a 4 KiB page into a 4-level x86-64 page table.
 ///
 /// # Safety
-/// `pml4_phys` harus menunjuk ke frame `PageTable` yang valid dan `phys_to_virt`
-/// harus mengembalikan pointer mutabel yang valid ke frame fisik mana pun yang
-/// dialokasikan oleh `alloc_frame` atau ditunjuk oleh entri page table.
+/// `pml4_phys` must point to a valid `PageTable` frame, and `phys_to_virt` must
+/// return a valid mutable pointer for any physical frame allocated by
+/// `alloc_frame` or referenced by a page table entry.
 pub unsafe fn map_4k<A, T>(
     pml4_phys: u64,
     virt: u64,
@@ -211,15 +211,15 @@ where
     Ok(())
 }
 
-/// Pemetaan halaman besar 2 MiB pada page table 4-level x86-64.
+/// Map a 2 MiB huge page into a 4-level x86-64 page table.
 ///
 /// # Contract
-/// - `requires`: `virt` dan `phys` ter-align 2 MiB (`& 0x1F_FFFF == 0`), `pml4_phys` ter-align 4 KiB.
-/// - `ensures`: entri PD untuk `virt` memetakan ke `phys` dengan flag `PRESENT | HUGE_PAGE | flags`.
+/// - `requires`: `virt` and `phys` are 2 MiB-aligned (`& 0x1F_FFFF == 0`), `pml4_phys` is 4 KiB-aligned.
+/// - `ensures`: the PD entry for `virt` maps to `phys` with `PRESENT | HUGE_PAGE | flags`.
 ///
 /// # Safety
-/// `pml4_phys` harus menunjuk ke frame `PageTable` yang valid dan `phys_to_virt`
-/// harus mengembalikan pointer mutabel yang valid untuk seluruh tabel yang diakses.
+/// `pml4_phys` must point to a valid `PageTable` frame, and `phys_to_virt` must
+/// return a valid mutable pointer for every table accessed.
 pub unsafe fn map_2m<A, T>(
     pml4_phys: u64,
     virt: u64,
@@ -280,10 +280,10 @@ where
     Ok(())
 }
 
-/// Ambil entri leaf page table (`PageTableEntry`) untuk `virt` guna memverifikasi hak akses.
+/// Return the leaf `PageTableEntry` for `virt` so callers can inspect permission bits.
 ///
 /// # Safety
-/// `pml4_phys` dan `phys_to_virt` harus valid selama pembacaan page table.
+/// `pml4_phys` and `phys_to_virt` must remain valid while walking the page table.
 pub unsafe fn translate_entry<T>(
     pml4_phys: u64,
     virt: u64,
@@ -324,10 +324,10 @@ where
     Some(pte)
 }
 
-/// Terjemahkan alamat virtual ke alamat fisik (mendukung halaman 4 KiB, 2 MiB, dan 1 GiB).
+/// Translate a virtual address to its physical address (supports 4 KiB, 2 MiB, and 1 GiB pages).
 ///
 /// # Safety
-/// `pml4_phys` dan `phys_to_virt` harus valid selama pembacaan page table.
+/// `pml4_phys` and `phys_to_virt` must remain valid while walking the page table.
 pub unsafe fn translate<T>(pml4_phys: u64, virt: u64, phys_to_virt: &mut T) -> Option<u64>
 where
     T: FnMut(u64) -> *mut PageTable,
@@ -366,10 +366,10 @@ where
     Some(pte.phys_addr() | (virt & PAGE_MASK))
 }
 
-/// Hapus pemetaan halaman 4 KiB dan kembalikan alamat fisik yang sebelumnya dipetakan.
+/// Unmap a 4 KiB page and return the previously mapped physical address.
 ///
 /// # Safety
-/// `pml4_phys` dan `phys_to_virt` harus valid selama modifikasi page table.
+/// `pml4_phys` and `phys_to_virt` must remain valid while modifying the page table.
 pub unsafe fn unmap_4k<T>(pml4_phys: u64, virt: u64, phys_to_virt: &mut T) -> Result<u64, VmmError>
 where
     T: FnMut(u64) -> *mut PageTable,
