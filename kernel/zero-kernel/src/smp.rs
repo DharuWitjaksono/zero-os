@@ -1,0 +1,274 @@
+use core::arch::global_asm;
+use core::ptr::{copy_nonoverlapping, write_volatile};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use acpi::MadtSummary;
+use pmm::PAGE_SIZE;
+use sync::Spinlock;
+
+use crate::percpu;
+
+pub const TRAMPOLINE_PHYS: u64 = 0x8000;
+const GDT_BASE_PHYS: u64 = 0x80A0;
+const GDTR_PHYS: u64 = 0x80D0;
+const PM32_FAR_PTR_PHYS: u64 = 0x80E0;
+const LM64_FAR_PTR_PHYS: u64 = 0x80E8;
+
+const MB_PML4_PHYS: u64 = 0x8100;
+const MB_ENTRY_ADDR: u64 = 0x8108;
+const MB_STACK_TOP: u64 = 0x8110;
+const MB_CPU_ID: u64 = 0x8118;
+const MB_APIC_ID: u64 = 0x8120;
+
+const AP_STACK_BYTES: usize = 16 * 1024;
+const ITERS_PER_CPU: u64 = 1000;
+
+static LAPIC_BASE: AtomicU64 = AtomicU64::new(lapic::DEFAULT_LAPIC_BASE);
+static AP_READY: AtomicBool = AtomicBool::new(false);
+static SMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+static SMP_LOCK: Spinlock<u64> = Spinlock::new(0);
+static SMP_DONE_MASK: AtomicU64 = AtomicU64::new(0);
+
+#[repr(C, align(16))]
+struct ApStack([u8; AP_STACK_BYTES]);
+
+static mut AP_STACKS: [ApStack; percpu::MAX_CPUS] = [
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+    ApStack([0; AP_STACK_BYTES]),
+];
+
+global_asm!(
+    ".global ap_trampoline_start",
+    ".global ap_trampoline_pm32",
+    ".global ap_trampoline_lm64",
+    ".global ap_trampoline_end",
+    ".code16",
+    "ap_trampoline_start:",
+    "cli",
+    "cld",
+    "xor ax, ax",
+    "mov ds, ax",
+    "mov es, ax",
+    "mov ss, ax",
+    "lgdt [0x80D0]",
+    "mov eax, cr0",
+    "or eax, 1",
+    "mov cr0, eax",
+    "jmp fword ptr [0x80E0]",
+    ".code32",
+    "ap_trampoline_pm32:",
+    "mov ax, 0x10",
+    "mov ds, ax",
+    "mov es, ax",
+    "mov ss, ax",
+    "mov eax, cr4",
+    "or eax, 0x20",
+    "mov cr4, eax",
+    "mov eax, [0x8100]",
+    "mov cr3, eax",
+    "mov ecx, 0xC0000080",
+    "rdmsr",
+    "or eax, 0x900",
+    "wrmsr",
+    "mov eax, cr0",
+    "or eax, 0x80010000",
+    "mov cr0, eax",
+    "jmp fword ptr [0x80E8]",
+    ".code64",
+    "ap_trampoline_lm64:",
+    "mov ax, 0x20",
+    "mov ds, ax",
+    "mov es, ax",
+    "mov ss, ax",
+    "mov rsp, [0x8110]",
+    "mov rdi, [0x8118]",
+    "mov rsi, [0x8120]",
+    "mov rax, [0x8108]",
+    "call rax",
+    "2:",
+    "cli",
+    "hlt",
+    "jmp 2b",
+    "ap_trampoline_end:",
+);
+
+extern "C" {
+    static ap_trampoline_start: u8;
+    static ap_trampoline_pm32: u8;
+    static ap_trampoline_lm64: u8;
+    static ap_trampoline_end: u8;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SmpResult {
+    pub online_cpus: usize,
+    pub expected_cpus: usize,
+    pub atomic_count: u64,
+    pub lock_count: u64,
+}
+
+#[inline]
+fn spin_delay(iters: u32) {
+    for _ in 0..iters {
+        core::hint::spin_loop();
+    }
+}
+
+fn bump_counters(cpu_id: usize) {
+    for _ in 0..ITERS_PER_CPU {
+        SMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut g = SMP_LOCK.lock();
+        *g = g.wrapping_add(1);
+    }
+    SMP_DONE_MASK.fetch_or(1u64 << cpu_id, Ordering::Release);
+}
+
+extern "sysv64" fn ap_entry(cpu_id: u64, apic_id: u64) -> ! {
+    let base = LAPIC_BASE.load(Ordering::Acquire);
+    // SAFETY: Each AP runs with a unique `cpu_id < MAX_CPUS` assigned by BSP.
+    let (_id, gs_ok) = unsafe { percpu::init_cpu(cpu_id as usize, apic_id as u32) };
+    assert!(gs_ok, "AP PerCpu GS_BASE init failed");
+    // SAFETY: `base` is the validated identity-mapped xAPIC MMIO page.
+    unsafe {
+        let _ = lapic::enable(base, 0xFF);
+    }
+    AP_READY.store(true, Ordering::Release);
+    bump_counters(cpu_id as usize);
+    loop {
+        // SAFETY: AP completed its SMP self-test and parks cleanly.
+        unsafe {
+            core::arch::asm!("cli; hlt", options(nomem, nostack));
+        }
+    }
+}
+
+unsafe fn write_far_ptr32(addr: u64, offset: u32, selector: u16) {
+    write_volatile(addr as *mut u32, offset);
+    write_volatile((addr + 4) as *mut u16, selector);
+}
+
+unsafe fn install_trampoline(pml4_phys: u64) {
+    let start = &ap_trampoline_start as *const u8 as usize;
+    let pm32 = &ap_trampoline_pm32 as *const u8 as usize;
+    let lm64 = &ap_trampoline_lm64 as *const u8 as usize;
+    let end = &ap_trampoline_end as *const u8 as usize;
+    let len = end - start;
+    assert!(len <= (GDT_BASE_PHYS - TRAMPOLINE_PHYS) as usize);
+    assert!(len < PAGE_SIZE as usize);
+
+    // Zero the trampoline page before writing code, GDT, and mailbox fields.
+    core::ptr::write_bytes(TRAMPOLINE_PHYS as *mut u8, 0, PAGE_SIZE as usize);
+    copy_nonoverlapping(start as *const u8, TRAMPOLINE_PHYS as *mut u8, len);
+
+    let gdt: [u64; 5] = [
+        0x0000_0000_0000_0000, // 0x00 null
+        0x00CF_9A00_0000_FFFF, // 0x08 32-bit flat code
+        0x00CF_9200_0000_FFFF, // 0x10 32-bit flat data
+        0x00AF_9A00_0000_FFFF, // 0x18 64-bit long-mode code
+        0x00CF_9200_0000_FFFF, // 0x20 64-bit data
+    ];
+    for (i, desc) in gdt.iter().enumerate() {
+        write_volatile((GDT_BASE_PHYS + (i as u64) * 8) as *mut u64, *desc);
+    }
+
+    // 6-byte GDTR (limit: u16, base: u32) at 0x80D0.
+    write_volatile(
+        GDTR_PHYS as *mut u16,
+        (core::mem::size_of_val(&gdt) - 1) as u16,
+    );
+    write_volatile((GDTR_PHYS + 2) as *mut u32, GDT_BASE_PHYS as u32);
+
+    let pm32_phys = (TRAMPOLINE_PHYS as usize + (pm32 - start)) as u32;
+    let lm64_phys = (TRAMPOLINE_PHYS as usize + (lm64 - start)) as u32;
+    write_far_ptr32(PM32_FAR_PTR_PHYS, pm32_phys, 0x08);
+    write_far_ptr32(LM64_FAR_PTR_PHYS, lm64_phys, 0x18);
+
+    write_volatile(MB_PML4_PHYS as *mut u64, pml4_phys);
+    write_volatile(MB_ENTRY_ADDR as *mut u64, ap_entry as usize as u64);
+}
+
+/// Bring up all enabled Application Processors listed in `madt` via INIT-SIPI-SIPI
+/// and verify cross-core atomic + `Spinlock` contention.
+///
+/// # Safety
+/// Must be called once from the BSP after `CR3` identity-maps `0..4 GiB` and
+/// the BSP `PerCpu` / `LAPIC` are initialized.
+pub unsafe fn bring_up_aps(
+    lapic_base: u64,
+    bsp_apic_id: u8,
+    madt: MadtSummary,
+    pml4_phys: u64,
+) -> SmpResult {
+    LAPIC_BASE.store(lapic_base, Ordering::Release);
+    SMP_COUNTER.store(0, Ordering::Release);
+    SMP_DONE_MASK.store(0, Ordering::Release);
+    *SMP_LOCK.lock() = 0;
+
+    install_trampoline(pml4_phys);
+
+    let total_madt = madt.local_apic_count.min(percpu::MAX_CPUS);
+    let mut online_cpus = 1usize;
+    let mut expected_mask = 1u64; // bit 0 for BSP
+
+    let mut next_cpu_id = 1usize;
+    for idx in 0..total_madt {
+        let apic_id = madt.local_apic_ids[idx];
+        if apic_id == bsp_apic_id {
+            continue;
+        }
+        let cpu_id = next_cpu_id;
+        next_cpu_id += 1;
+
+        let stack_base = core::ptr::addr_of!(AP_STACKS[cpu_id].0) as u64;
+        let stack_top = (stack_base + AP_STACK_BYTES as u64) & !0xF;
+        write_volatile(MB_STACK_TOP as *mut u64, stack_top);
+        write_volatile(MB_CPU_ID as *mut u64, cpu_id as u64);
+        write_volatile(MB_APIC_ID as *mut u64, apic_id as u64);
+        AP_READY.store(false, Ordering::Release);
+
+        lapic::send_init_ipi(lapic_base, apic_id, true).expect("INIT assert failed");
+        spin_delay(20_000);
+        lapic::send_init_ipi(lapic_base, apic_id, false).expect("INIT deassert failed");
+        spin_delay(10_000);
+
+        lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
+        spin_delay(10_000);
+        if !AP_READY.load(Ordering::Acquire) {
+            lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
+        }
+
+        let mut spins = 0u32;
+        while !AP_READY.load(Ordering::Acquire) && spins < 5_000_000 {
+            core::hint::spin_loop();
+            spins += 1;
+        }
+        if AP_READY.load(Ordering::Acquire) {
+            online_cpus += 1;
+            expected_mask |= 1u64 << cpu_id;
+        }
+    }
+
+    // BSP participates in the same contended atomic + Spinlock workload.
+    bump_counters(0);
+
+    let mut spins = 0u32;
+    while (SMP_DONE_MASK.load(Ordering::Acquire) & expected_mask) != expected_mask
+        && spins < 5_000_000
+    {
+        core::hint::spin_loop();
+        spins += 1;
+    }
+
+    SmpResult {
+        online_cpus,
+        expected_cpus: total_madt.max(1),
+        atomic_count: SMP_COUNTER.load(Ordering::Acquire),
+        lock_count: *SMP_LOCK.lock(),
+    }
+}

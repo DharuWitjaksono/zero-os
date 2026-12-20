@@ -14,6 +14,7 @@ mod sched_test;
 mod serial;
 mod shm_test;
 mod sm_test;
+mod smp;
 
 use boot_info::{BootInfo, MemoryRegion};
 use core::arch::asm;
@@ -482,6 +483,25 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         lapics,
         ioapic_addr
     );
+
+    if let Some(madt) = acpi_info.madt {
+        let pml4_phys = unsafe { read_cr3() & ADDR_MASK };
+        let smp_res = unsafe { smp::bring_up_aps(lapic_addr, bsp_apic_id, madt, pml4_phys) };
+        let expected_cnt = (smp_res.expected_cpus as u64) * 1000;
+        let ap_ok = smp_res.online_cpus == smp_res.expected_cpus
+            && smp_res.atomic_count == expected_cnt
+            && smp_res.lock_count == expected_cnt;
+        assert!(ap_ok, "SMP AP bring-up or contention check failed");
+        let _ = writeln!(
+            serial::SerialPort,
+            "SMP: online={} madt={} atomic_cnt={} lock_cnt={} ap_ok={} ok",
+            smp_res.online_cpus,
+            smp_res.expected_cpus,
+            smp_res.atomic_count,
+            smp_res.lock_count,
+            ap_ok
+        );
+    }
 
     let (shm_bytes, shm_ro_denied, shm_oob_denied) = shm_test::run_shm_self_test();
     let _ = writeln!(
