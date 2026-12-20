@@ -5,6 +5,7 @@ mod acpi_test;
 mod arch_x86;
 mod cap_test;
 mod hipc_test;
+mod pci_test;
 mod sched_test;
 mod serial;
 mod shm_test;
@@ -418,6 +419,23 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         shm_ro_denied,
         shm_oob_denied
     );
+
+    let pci_info = pci_test::run_pci_self_test(ecam);
+    if let Some(ahci) = pci_info.ahci {
+        let _ = writeln!(
+            serial::SerialPort,
+            "PCI: funcs={} ahci={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} abar=0x{:x} ok",
+            pci_info.function_count,
+            ahci.bus,
+            ahci.device,
+            ahci.function,
+            ahci.vendor_id,
+            ahci.device_id,
+            ahci.bar5_mmio_base()
+        );
+    } else {
+        panic!("AHCI controller not found on PCIe Bus 0");
+    }
 
     #[cfg(feature = "test-panic")]
     {

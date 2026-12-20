@@ -20,3 +20,4 @@ hipc = { path = "../../crates/hipc" }
 sm = { path = "../../crates/sm" }
 acpi = { path = "../../crates/acpi" }
 shm = { path = "../../crates/shm" }
+pci = { path = "../../crates/pci" }
