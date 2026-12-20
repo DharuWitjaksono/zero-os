@@ -90,7 +90,9 @@ fn init_pmm_and_selftest(boot_info: &BootInfo, boot_info_ptr: *const BootInfo) {
     // Non-destructive VMM self-test: alokasikan 1 PML4 + hingga 3 tabel perantara,
     // petakan virtual higher-half ke alamat kernel fisik, verifikasi translasi, lalu bersihkan.
     const TEST_HIGHER_HALF: u64 = 0xFFFF_8000_0020_0000;
-    let pml4_phys = pmm.alloc_frame().expect("VMM failed to allocate PML4 frame");
+    let pml4_phys = pmm
+        .alloc_frame()
+        .expect("VMM failed to allocate PML4 frame");
     unsafe {
         core::ptr::write_bytes(pml4_phys as *mut u8, 0, PAGE_SIZE as usize);
     }

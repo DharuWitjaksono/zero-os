@@ -178,7 +178,10 @@ where
                 return Err(VmmError::HugePageEncountered);
             }
             if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
-                entry.set(entry.phys_addr(), entry.flags() | PageFlags::USER_ACCESSIBLE);
+                entry.set(
+                    entry.phys_addr(),
+                    entry.flags() | PageFlags::USER_ACCESSIBLE,
+                );
             }
             table_phys = entry.phys_addr();
         }
@@ -239,11 +242,7 @@ where
 ///
 /// # Safety
 /// `pml4_phys` dan `phys_to_virt` harus valid selama modifikasi page table.
-pub unsafe fn unmap_4k<T>(
-    pml4_phys: u64,
-    virt: u64,
-    phys_to_virt: &mut T,
-) -> Result<u64, VmmError>
+pub unsafe fn unmap_4k<T>(pml4_phys: u64, virt: u64, phys_to_virt: &mut T) -> Result<u64, VmmError>
 where
     T: FnMut(u64) -> *mut PageTable,
 {
