@@ -30,7 +30,9 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Ring 3 Isolation (Initial) | GDT DPL=3 (`0x2B`/`0x33`), `IA32_STAR`/`LSTAR`/`FMASK`, `syscall`/`sysretq` (`0xa5a5`), isolated `PML4[1]`, `#PF` vec=14 `err=0x5` kernel-read denied by MMU | **VALIDATED on QEMU** (run `50643619734`, 7/7) — *per-process `CR3` pending* |
 | GOP Framebuffer Fallback | Volatile MMIO linear framebuffer writer (`fb.rs`) for bare-metal boot & panic banners | **VALIDATED on QEMU** (run `50644879491`, 7/7) |
 | Security Hardening | Canonical/user-range `sysretq` & pointer checks (`USER_MIN_VA`, `bad_ptr_reject=3`), VMM non-canonical & supervisor-subtree escalation checks, higher-half W^X, AHCI timeout propagation | **VALIDATED on QEMU** (run `50646718152`, 7/7) |
-| SMP Prep | `crates/sync` (`Spinlock<T>` wrapping `PMM`), `PerCpu` via `IA32_GS_BASE`/`IA32_KERNEL_GS_BASE` (`gs:[0]`) | **VALIDATED (BSP) on QEMU** (run `50647598004`, 7/7) — *AP bring-up via INIT-SIPI-SIPI pending* |
+| SMP Prep | `crates/sync` (`Spinlock<T>` wrapping `PMM`), `PerCpu` via `IA32_GS_BASE`/`IA32_KERNEL_GS_BASE` (`gs:[0]`) | **VALIDATED (BSP) on QEMU** (run `50647598004`, 7/7) |
+| xAPIC & MADT APIC IDs | `crates/lapic` (volatile MMIO xAPIC), MADT `local_apic_ids` + `io_apic_addr`, BSP `LAPIC` enable | **VALIDATED on QEMU** (run `50648691384`, 7/7) |
+| SMP Multi-Core | 16→32→64-bit AP trampoline (`0x8000`, executable leaf), `INIT-SIPI-SIPI`, per-AP `PerCpu`/`LAPIC`, cross-core `AtomicU64` + `Spinlock` contention (`online=4 atomic_cnt=4000 lock_cnt=4000`) | **VALIDATED on QEMU (`-smp 1/2/4`)** (run `50655252765`, 7/7) — *APs park after self-test; multi-core scheduler & `swapgs` syscall path pending* |
 
 ## License
 MIT — see [`LICENSE`](LICENSE).
