@@ -3,6 +3,7 @@
 
 mod arch_x86;
 mod cap_test;
+mod hipc_test;
 mod sched_test;
 mod serial;
 
@@ -371,6 +372,14 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         serial::SerialPort,
         "CAP: insert=ok attenuate=ok stale_reject=ok live={} ok",
         live
+    );
+
+    let (written, zero_copy) = hipc_test::run_hipc_self_test();
+    let _ = writeln!(
+        serial::SerialPort,
+        "HIPC: tls=0x100 bytes={} zero_copy={} bounds_reject=ok ok",
+        written,
+        zero_copy
     );
 
     #[cfg(feature = "test-panic")]

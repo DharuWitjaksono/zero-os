@@ -15,3 +15,4 @@ vmm = { path = "../../crates/vmm" }
 arch = { path = "../../crates/arch" }
 sched = { path = "../../crates/sched" }
 cap = { path = "../../crates/cap" }
+hipc = { path = "../../crates/hipc" }

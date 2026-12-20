@@ -37,6 +37,10 @@ name = "elf64"
 version = "0.4.0"
 
 [[package]]
+name = "hipc"
+version = "0.1.0"
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -192,6 +196,7 @@ dependencies = [
  "arch",
  "boot-info",
  "cap",
+ "hipc",
  "pmm",
  "sched",
  "vmm",
