@@ -61,6 +61,7 @@ pub enum VirtioNetError {
     ArpTimeout,
     IcmpTimeout,
     DhcpTimeout,
+    TcpTimeout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1205,6 +1206,170 @@ pub unsafe fn probe_smoltcp_dhcp_legacy_io(
     }
 
     Err(VirtioNetError::DhcpTimeout)
+}
+
+/// Perform a full Layer 4 TCP 3-way handshake and echo round-trip (`b"ZERO-TCP-OK"`)
+/// via `smoltcp::socket::tcp::Socket` over live legacy VirtIO-net RX/TX virtqueues.
+///
+/// # Safety
+/// - `io_base` must be the PCI I/O BAR0 base address with Bus Mastering enabled.
+/// - `rx_q`, `tx_q`, and `bufs` must reside in identity-mapped RAM below 4 GiB.
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn probe_smoltcp_tcp_echo_legacy_io(
+    io_base: u16,
+    src_ip: [u8; 4],
+    gw_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    dst_port: u16,
+    rx_q: *mut LegacyVirtQueue,
+    tx_q: *mut LegacyVirtQueue,
+    bufs: *mut VirtioNetDmaBuffers,
+) -> Result<MacAddress, VirtioNetError> {
+    if io_base == 0 || (io_base & 0x3) != 0 {
+        return Err(VirtioNetError::InvalidIoBase);
+    }
+
+    outb(io_base + REG_DEVICE_STATUS, VIRTIO_STATUS_RESET);
+    outb(
+        io_base + REG_DEVICE_STATUS,
+        VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER,
+    );
+
+    let features = inl(io_base + REG_DEVICE_FEATURES);
+    if (features & VIRTIO_NET_F_MAC) == 0 {
+        return Err(VirtioNetError::MacNotAdvertised);
+    }
+    outl(io_base + REG_GUEST_FEATURES, VIRTIO_NET_F_MAC);
+
+    let mut mac = [0u8; 6];
+    let mut i = 0usize;
+    while i < 6 {
+        mac[i] = inb(io_base + REG_NET_MAC + i as u16);
+        i += 1;
+    }
+    let local_mac = MacAddress(mac);
+    if !local_mac.is_valid() {
+        return Err(VirtioNetError::InvalidMac);
+    }
+
+    core::ptr::write_bytes(rx_q as *mut u8, 0, core::mem::size_of::<LegacyVirtQueue>());
+    core::ptr::write_bytes(tx_q as *mut u8, 0, core::mem::size_of::<LegacyVirtQueue>());
+    core::ptr::write_bytes(
+        bufs as *mut u8,
+        0,
+        core::mem::size_of::<VirtioNetDmaBuffers>(),
+    );
+
+    outw(io_base + REG_QUEUE_SELECT, 0);
+    let rx_sz = inw(io_base + REG_QUEUE_SIZE);
+    if rx_sz as usize != LEGACY_QUEUE_SIZE {
+        return Err(VirtioNetError::UnsupportedQueueSize(rx_sz));
+    }
+    outl(io_base + REG_QUEUE_ADDR, ((rx_q as u64) >> 12) as u32);
+
+    outw(io_base + REG_QUEUE_SELECT, 1);
+    let tx_sz = inw(io_base + REG_QUEUE_SIZE);
+    if tx_sz as usize != LEGACY_QUEUE_SIZE {
+        return Err(VirtioNetError::UnsupportedQueueSize(tx_sz));
+    }
+    outl(io_base + REG_QUEUE_ADDR, ((tx_q as u64) >> 12) as u32);
+
+    let rx_buf_ptr = addr_of_mut!((*bufs).rx_buf[0]);
+    post_desc(rx_q, 0, rx_buf_ptr as u64, 1600, VRING_DESC_F_WRITE);
+
+    outb(
+        io_base + REG_DEVICE_STATUS,
+        VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_DRIVER_OK,
+    );
+    outw(io_base + REG_QUEUE_NOTIFY, 0);
+
+    let mut dev = VirtioNetDevice {
+        io_base,
+        rx_q,
+        tx_q,
+        bufs,
+        rx_seen_used: 0,
+        tx_seen_used: 0,
+        rx_scratch: [0u8; 1600],
+        tx_scratch: [0u8; 1600],
+    };
+
+    let cfg = smoltcp::iface::Config::new(smoltcp::wire::HardwareAddress::Ethernet(
+        smoltcp::wire::EthernetAddress(local_mac.0),
+    ));
+    let mut now_ms = 0i64;
+    let mut iface =
+        smoltcp::iface::Interface::new(cfg, &mut dev, smoltcp::time::Instant::from_millis(now_ms));
+    let src_v4 = smoltcp::wire::Ipv4Address::new(src_ip[0], src_ip[1], src_ip[2], src_ip[3]);
+    let gw_v4 = smoltcp::wire::Ipv4Address::new(gw_ip[0], gw_ip[1], gw_ip[2], gw_ip[3]);
+    let dst_v4 = smoltcp::wire::Ipv4Address::new(dst_ip[0], dst_ip[1], dst_ip[2], dst_ip[3]);
+    iface.update_ip_addrs(|addrs| {
+        let _ = addrs.push(smoltcp::wire::IpCidr::new(
+            smoltcp::wire::IpAddress::Ipv4(src_v4),
+            24,
+        ));
+    });
+    let _ = iface.routes_mut().add_default_ipv4_route(gw_v4);
+
+    let mut rx_data = [0u8; 512];
+    let mut tx_data = [0u8; 512];
+    let mut tcp_socket = smoltcp::socket::tcp::Socket::new(
+        smoltcp::socket::tcp::SocketBuffer::new(&mut rx_data[..]),
+        smoltcp::socket::tcp::SocketBuffer::new(&mut tx_data[..]),
+    );
+    let _ = tcp_socket.connect(
+        iface.context(),
+        (smoltcp::wire::IpAddress::Ipv4(dst_v4), dst_port),
+        49152,
+    );
+
+    let mut storage = [smoltcp::iface::SocketStorage::EMPTY; 2];
+    let mut sockets = smoltcp::iface::SocketSet::new(&mut storage[..]);
+    let handle = sockets.add(tcp_socket);
+
+    const PAYLOAD: &[u8] = b"ZERO-TCP-OK";
+    let mut sent = false;
+    let mut recv_buf = [0u8; 11];
+    let mut recv_len = 0usize;
+
+    let mut tick = 0u32;
+    while tick < 5_000 {
+        let now = smoltcp::time::Instant::from_millis(now_ms);
+        let _ = iface.poll(now, &mut dev, &mut sockets);
+
+        let sock = sockets.get_mut::<smoltcp::socket::tcp::Socket>(handle);
+        if !sent && sock.may_send() {
+            if let Ok(n) = sock.send_slice(PAYLOAD) {
+                if n == PAYLOAD.len() {
+                    sent = true;
+                }
+            }
+        }
+        if sent && sock.may_recv() {
+            if let Ok(n) = sock.recv_slice(&mut recv_buf[recv_len..]) {
+                recv_len += n;
+                if recv_len == PAYLOAD.len() {
+                    sock.close();
+                    let _ = iface.poll(now, &mut dev, &mut sockets);
+                    if recv_buf == PAYLOAD {
+                        return Ok(local_mac);
+                    }
+                    return Err(VirtioNetError::TcpTimeout);
+                }
+            }
+        }
+
+        let mut pause = 0u32;
+        while pause < 20_000 {
+            core::hint::spin_loop();
+            pause += 1;
+        }
+        now_ms = now_ms.wrapping_add(10);
+        tick += 1;
+    }
+
+    Err(VirtioNetError::TcpTimeout)
 }
 
 #[cfg(test)]

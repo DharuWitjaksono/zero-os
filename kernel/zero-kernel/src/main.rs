@@ -640,11 +640,24 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             )
         }
         .expect("smoltcp DHCPv4 lease failed");
+        unsafe {
+            virtio_net::probe_smoltcp_tcp_echo_legacy_io(
+                io_base,
+                dhcp_ip,
+                dhcp_gw,
+                [10, 0, 2, 100],
+                7777,
+                core::ptr::addr_of_mut!(RX_QUEUE),
+                core::ptr::addr_of_mut!(TX_QUEUE),
+                core::ptr::addr_of_mut!(NET_BUFS),
+            )
+        }
+        .expect("smoltcp TCP echo failed");
         let b = mac.0;
         let g = gw_mac.0;
         let _ = writeln!(
             serial::SerialPort,
-            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 smoltcp=ok smoltcp_icmp=ok dhcp={}.{}.{}.{} dhcp_gw={}.{}.{}.{} ok",
+            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 smoltcp=ok smoltcp_icmp=ok dhcp={}.{}.{}.{} dhcp_gw={}.{}.{}.{} smoltcp_tcp=ok ok",
             vnet.bus,
             vnet.device,
             vnet.function,
