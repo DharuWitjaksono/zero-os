@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod arch_x86;
 mod serial;
 
 use boot_info::{BootInfo, MemoryRegion};
@@ -346,6 +347,13 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     );
 
     init_memory_and_switch_cr3(boot_info, boot_info_ptr);
+
+    let timer_ticks = arch_x86::init_gdt_tss_idt_and_timer();
+    let _ = writeln!(
+        serial::SerialPort,
+        "INT: gdt=ok idt=ok timer_ticks={} ok",
+        timer_ticks
+    );
 
     #[cfg(feature = "test-panic")]
     {

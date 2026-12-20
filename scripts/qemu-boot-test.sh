@@ -105,7 +105,7 @@ mkdir -p "${ESP_OK}/EFI/BOOT" "${ESP_OK}/EFI/ZERO"
 cp target/x86_64-unknown-uefi/debug/uefi-loader.efi "${ESP_OK}/EFI/BOOT/BOOTX64.EFI"
 cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_OK}/EFI/ZERO/zero-kernel.elf"
 
-run_qemu_case "boot_ok" "${ESP_OK}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "PMM:" "VMM: cr3=" "hh_alias_ok=true" "SEC: nxe=true wp=true text=RX rodata=RO+NX data=RW+NX ok" "ZERO_BOOT_OK"
+run_qemu_case "boot_ok" "${ESP_OK}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "PMM:" "VMM: cr3=" "hh_alias_ok=true" "SEC: nxe=true wp=true text=RX rodata=RO+NX data=RW+NX ok" "INT: gdt=ok idt=ok timer_ticks=" "ZERO_BOOT_OK"
 
 echo "3. Build zero-kernel (test-panic + qemu-debug-exit)..."
 RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \
