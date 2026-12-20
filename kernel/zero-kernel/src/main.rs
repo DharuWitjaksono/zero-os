@@ -608,7 +608,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 .expect("failed to enable VirtIO-net bus master");
         }
         let (mac, gw_mac) = unsafe {
-            virtio_net::probe_and_arp_legacy_io(
+            virtio_net::probe_arp_and_icmp_legacy_io(
                 io_base,
                 [10, 0, 2, 15],
                 [10, 0, 2, 2],
@@ -617,12 +617,12 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 core::ptr::addr_of_mut!(NET_BUFS),
             )
         }
-        .expect("VirtIO-net ARP probe failed");
+        .expect("VirtIO-net ARP/ICMP probe failed");
         let b = mac.0;
         let g = gw_mac.0;
         let _ = writeln!(
             serial::SerialPort,
-            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} ok",
+            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 ok",
             vnet.bus,
             vnet.device,
             vnet.function,

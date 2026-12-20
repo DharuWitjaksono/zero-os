@@ -39,9 +39,15 @@ pub const VIRTIO_NET_HDR_SIZE: usize = 10;
 pub const LEGACY_QUEUE_SIZE: usize = 256;
 pub const VRING_DESC_F_WRITE: u16 = 2;
 pub const ARP_FRAME_LEN: usize = 42;
+pub const ICMP_ECHO_FRAME_LEN: usize = 60;
+const ICMP_ECHO_PAYLOAD: [u8; 18] = *b"ZERO-OS-PING-12345";
+const ETHERTYPE_IPV4: u16 = 0x0800;
 const ETHERTYPE_ARP: u16 = 0x0806;
+const IP_PROTO_ICMP: u8 = 1;
 const ARP_OPER_REQUEST: u16 = 1;
 const ARP_OPER_REPLY: u16 = 2;
+const ICMP_TYPE_ECHO_REPLY: u8 = 0;
+const ICMP_TYPE_ECHO_REQUEST: u8 = 8;
 #[cfg(all(target_arch = "x86_64", target_os = "none"))]
 const POLL_LIMIT: u32 = 20_000_000;
 
@@ -53,6 +59,7 @@ pub enum VirtioNetError {
     InvalidMac,
     TxTimeout,
     ArpTimeout,
+    IcmpTimeout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +220,94 @@ pub fn parse_arp_reply(frame: &[u8], expected_ip: [u8; 4]) -> Option<MacAddress>
     }
 }
 
+/// Compute the RFC 1071 ones'-complement Internet checksum.
+pub fn internet_checksum(data: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    let mut i = 0usize;
+    while i + 1 < data.len() {
+        let word = u16::from_be_bytes([data[i], data[i + 1]]) as u32;
+        sum = sum.wrapping_add(word);
+        i += 2;
+    }
+    if i < data.len() {
+        sum = sum.wrapping_add((data[i] as u32) << 8);
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// Build a 60-byte Ethernet + IPv4 + ICMP Echo Request frame.
+pub fn build_icmp_echo_request(
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    id: u16,
+    seq: u16,
+) -> [u8; ICMP_ECHO_FRAME_LEN] {
+    let mut f = [0u8; ICMP_ECHO_FRAME_LEN];
+    // Ethernet header (0..14)
+    f[0..6].copy_from_slice(&dst_mac);
+    f[6..12].copy_from_slice(&src_mac);
+    f[12..14].copy_from_slice(&ETHERTYPE_IPV4.to_be_bytes());
+    // IPv4 header (14..34)
+    let ip_total_len: u16 = (ICMP_ECHO_FRAME_LEN - 14) as u16;
+    f[14] = 0x45; // version 4, IHL 5 (20 bytes)
+    f[15] = 0x00;
+    f[16..18].copy_from_slice(&ip_total_len.to_be_bytes());
+    f[18..20].copy_from_slice(&id.to_be_bytes());
+    f[20..22].copy_from_slice(&0u16.to_be_bytes()); // flags/fragment offset
+    f[22] = 64; // TTL
+    f[23] = IP_PROTO_ICMP;
+    f[24..26].copy_from_slice(&0u16.to_be_bytes()); // checksum placeholder
+    f[26..30].copy_from_slice(&src_ip);
+    f[30..34].copy_from_slice(&dst_ip);
+    let ip_csum = internet_checksum(&f[14..34]);
+    f[24..26].copy_from_slice(&ip_csum.to_be_bytes());
+    // ICMP Echo Request (34..60)
+    f[34] = ICMP_TYPE_ECHO_REQUEST;
+    f[35] = 0; // code
+    f[36..38].copy_from_slice(&0u16.to_be_bytes()); // checksum placeholder
+    f[38..40].copy_from_slice(&id.to_be_bytes());
+    f[40..42].copy_from_slice(&seq.to_be_bytes());
+    f[42..60].copy_from_slice(&ICMP_ECHO_PAYLOAD);
+    let icmp_csum = internet_checksum(&f[34..60]);
+    f[36..38].copy_from_slice(&icmp_csum.to_be_bytes());
+    f
+}
+
+/// Return true if `frame` is an Ethernet + IPv4 ICMP Echo Reply matching
+/// `expected_src_ip`, `expected_id`, and `expected_seq`.
+pub fn parse_icmp_echo_reply(
+    frame: &[u8],
+    expected_src_ip: [u8; 4],
+    expected_id: u16,
+    expected_seq: u16,
+) -> bool {
+    if frame.len() < 14 + 20 + 8 {
+        return false;
+    }
+    if u16::from_be_bytes([frame[12], frame[13]]) != ETHERTYPE_IPV4 {
+        return false;
+    }
+    let ver = frame[14] >> 4;
+    let ihl_bytes = ((frame[14] & 0x0F) as usize) * 4;
+    if ver != 4 || ihl_bytes < 20 || frame.len() < 14 + ihl_bytes + 8 {
+        return false;
+    }
+    if frame[23] != IP_PROTO_ICMP || frame[26..30] != expected_src_ip {
+        return false;
+    }
+    let icmp_off = 14 + ihl_bytes;
+    let icmp_type = frame[icmp_off];
+    let icmp_code = frame[icmp_off + 1];
+    let id = u16::from_be_bytes([frame[icmp_off + 4], frame[icmp_off + 5]]);
+    let seq = u16::from_be_bytes([frame[icmp_off + 6], frame[icmp_off + 7]]);
+    icmp_type == ICMP_TYPE_ECHO_REPLY && icmp_code == 0 && id == expected_id && seq == expected_seq
+}
+
 #[cfg(all(target_arch = "x86_64", target_os = "none"))]
 #[inline]
 unsafe fn inb(port: u16) -> u8 {
@@ -278,13 +373,14 @@ unsafe fn post_desc(q: *mut LegacyVirtQueue, slot: u16, addr: u64, len: u32, fla
 
 /// Initialize a legacy VirtIO-net PCI device (`0x1AF4:0x1000`), verify `VIRTIO_NET_F_MAC`,
 /// set up RX (queue 0) and TX (queue 1) virtqueues, send an ARP request for `gw_ip`,
-/// and wait for the ARP reply. Returns `(local_mac, gateway_mac)`.
+/// wait for the ARP reply, then send an ICMP Echo Request to `gw_ip` and wait for the
+/// Echo Reply. Returns `(local_mac, gateway_mac)`.
 ///
 /// # Safety
 /// - `io_base` must be the PCI I/O BAR0 base address with Bus Mastering enabled.
 /// - `rx_q`, `tx_q`, and `bufs` must reside in identity-mapped RAM below 4 GiB.
 #[cfg(all(target_arch = "x86_64", target_os = "none"))]
-pub unsafe fn probe_and_arp_legacy_io(
+pub unsafe fn probe_arp_and_icmp_legacy_io(
     io_base: u16,
     src_ip: [u8; 4],
     gw_ip: [u8; 4],
@@ -369,16 +465,18 @@ pub unsafe fn probe_and_arp_legacy_io(
         k += 1;
     }
 
+    let mut tx_seen_used = 0u16;
     let tx_len = (VIRTIO_NET_HDR_SIZE + ARP_FRAME_LEN) as u32;
     post_desc(tx_q, 0, tx_buf_ptr as u64, tx_len, 0);
     outw(io_base + REG_QUEUE_NOTIFY, 1);
 
-    // Wait for TX completion.
+    // Wait for TX completion of ARP request.
     let mut tx_done = false;
     let mut spins = 0u32;
     while spins < POLL_LIMIT {
-        if read_volatile(addr_of!((*tx_q).used_idx)) != 0 {
+        if read_volatile(addr_of!((*tx_q).used_idx)) != tx_seen_used {
             fence(Ordering::Acquire);
+            tx_seen_used = tx_seen_used.wrapping_add(1);
             tx_done = true;
             break;
         }
@@ -390,14 +488,15 @@ pub unsafe fn probe_and_arp_legacy_io(
     }
 
     // Wait for ARP reply on RX queue (skip stray non-ARP frames if any).
-    let mut seen_used = 0u16;
+    let mut rx_seen_used = 0u16;
+    let mut gw_mac_opt: Option<MacAddress> = None;
     let mut attempts = 0u32;
     while attempts < 8 {
         let mut got_rx = false;
         spins = 0;
         while spins < POLL_LIMIT {
             let cur_used = read_volatile(addr_of!((*rx_q).used_idx));
-            if cur_used != seen_used {
+            if cur_used != rx_seen_used {
                 fence(Ordering::Acquire);
                 got_rx = true;
                 break;
@@ -409,9 +508,9 @@ pub unsafe fn probe_and_arp_legacy_io(
             return Err(VirtioNetError::ArpTimeout);
         }
 
-        let slot = (seen_used as usize) % LEGACY_QUEUE_SIZE;
+        let slot = (rx_seen_used as usize) % LEGACY_QUEUE_SIZE;
         let elem = read_volatile(addr_of!((*rx_q).used_ring[slot]));
-        seen_used = seen_used.wrapping_add(1);
+        rx_seen_used = rx_seen_used.wrapping_add(1);
 
         let total_len = elem.len as usize;
         if (VIRTIO_NET_HDR_SIZE + ARP_FRAME_LEN..=1600).contains(&total_len) {
@@ -422,8 +521,12 @@ pub unsafe fn probe_and_arp_legacy_io(
                 copy[j] = read_volatile(rx_buf_ptr.add(VIRTIO_NET_HDR_SIZE + j));
                 j += 1;
             }
-            if let Some(gw_mac) = parse_arp_reply(&copy, gw_ip) {
-                return Ok((local_mac, gw_mac));
+            if let Some(found_mac) = parse_arp_reply(&copy, gw_ip) {
+                gw_mac_opt = Some(found_mac);
+                // Re-post RX descriptor 0 before sending ICMP Echo Request.
+                post_desc(rx_q, 0, rx_buf_ptr as u64, 1600, VRING_DESC_F_WRITE);
+                outw(io_base + REG_QUEUE_NOTIFY, 0);
+                break;
             }
         }
 
@@ -433,7 +536,86 @@ pub unsafe fn probe_and_arp_legacy_io(
         attempts += 1;
     }
 
-    Err(VirtioNetError::ArpTimeout)
+    let gw_mac = gw_mac_opt.ok_or(VirtioNetError::ArpTimeout)?;
+
+    // Build 10-byte zero virtio_net_hdr + 60-byte ICMP Echo Request in TX buffer.
+    const PING_ID: u16 = 0x1234;
+    const PING_SEQ: u16 = 1;
+    let icmp_req = build_icmp_echo_request(local_mac.0, gw_mac.0, src_ip, gw_ip, PING_ID, PING_SEQ);
+    k = 0;
+    while k < VIRTIO_NET_HDR_SIZE {
+        write_volatile(tx_buf_ptr.add(k), 0);
+        k += 1;
+    }
+    k = 0;
+    while k < ICMP_ECHO_FRAME_LEN {
+        write_volatile(tx_buf_ptr.add(VIRTIO_NET_HDR_SIZE + k), icmp_req[k]);
+        k += 1;
+    }
+
+    let icmp_tx_len = (VIRTIO_NET_HDR_SIZE + ICMP_ECHO_FRAME_LEN) as u32;
+    post_desc(tx_q, 0, tx_buf_ptr as u64, icmp_tx_len, 0);
+    outw(io_base + REG_QUEUE_NOTIFY, 1);
+
+    // Wait for TX completion of ICMP Echo Request.
+    tx_done = false;
+    spins = 0;
+    while spins < POLL_LIMIT {
+        if read_volatile(addr_of!((*tx_q).used_idx)) != tx_seen_used {
+            fence(Ordering::Acquire);
+            tx_done = true;
+            break;
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    if !tx_done {
+        return Err(VirtioNetError::TxTimeout);
+    }
+
+    // Wait for matching ICMP Echo Reply on RX queue.
+    attempts = 0;
+    while attempts < 8 {
+        let mut got_rx = false;
+        spins = 0;
+        while spins < POLL_LIMIT {
+            let cur_used = read_volatile(addr_of!((*rx_q).used_idx));
+            if cur_used != rx_seen_used {
+                fence(Ordering::Acquire);
+                got_rx = true;
+                break;
+            }
+            core::hint::spin_loop();
+            spins += 1;
+        }
+        if !got_rx {
+            return Err(VirtioNetError::IcmpTimeout);
+        }
+
+        let slot = (rx_seen_used as usize) % LEGACY_QUEUE_SIZE;
+        let elem = read_volatile(addr_of!((*rx_q).used_ring[slot]));
+        rx_seen_used = rx_seen_used.wrapping_add(1);
+
+        let total_len = elem.len as usize;
+        if (VIRTIO_NET_HDR_SIZE + 42..=1600).contains(&total_len) {
+            let frame_len = (total_len - VIRTIO_NET_HDR_SIZE).min(128);
+            let mut copy = [0u8; 128];
+            let mut j = 0usize;
+            while j < frame_len {
+                copy[j] = read_volatile(rx_buf_ptr.add(VIRTIO_NET_HDR_SIZE + j));
+                j += 1;
+            }
+            if parse_icmp_echo_reply(&copy[..frame_len], gw_ip, PING_ID, PING_SEQ) {
+                return Ok((local_mac, gw_mac));
+            }
+        }
+
+        post_desc(rx_q, 0, rx_buf_ptr as u64, 1600, VRING_DESC_F_WRITE);
+        outw(io_base + REG_QUEUE_NOTIFY, 0);
+        attempts += 1;
+    }
+
+    Err(VirtioNetError::IcmpTimeout)
 }
 
 #[cfg(test)]
@@ -483,5 +665,41 @@ mod tests {
         );
         assert_eq!(parse_arp_reply(&reply, [10, 0, 2, 3]), None);
         assert_eq!(parse_arp_reply(&reply[..20], [10, 0, 2, 2]), None);
+    }
+
+    #[test]
+    fn icmp_echo_request_and_reply_roundtrip() {
+        let src_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+        let gw_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+        let req =
+            build_icmp_echo_request(src_mac, gw_mac, [10, 0, 2, 15], [10, 0, 2, 2], 0x1234, 1);
+        // Checksums over completed IPv4 and ICMP headers must verify to 0.
+        assert_eq!(internet_checksum(&req[14..34]), 0);
+        assert_eq!(internet_checksum(&req[34..60]), 0);
+        assert!(!parse_icmp_echo_reply(&req, [10, 0, 2, 2], 0x1234, 1));
+
+        let mut reply = req;
+        reply[0..6].copy_from_slice(&src_mac);
+        reply[6..12].copy_from_slice(&gw_mac);
+        reply[26..30].copy_from_slice(&[10, 0, 2, 2]);
+        reply[30..34].copy_from_slice(&[10, 0, 2, 15]);
+        reply[24..26].copy_from_slice(&0u16.to_be_bytes());
+        let ip_csum = internet_checksum(&reply[14..34]);
+        reply[24..26].copy_from_slice(&ip_csum.to_be_bytes());
+        reply[34] = ICMP_TYPE_ECHO_REPLY;
+        reply[36..38].copy_from_slice(&0u16.to_be_bytes());
+        let icmp_csum = internet_checksum(&reply[34..60]);
+        reply[36..38].copy_from_slice(&icmp_csum.to_be_bytes());
+
+        assert!(parse_icmp_echo_reply(&reply, [10, 0, 2, 2], 0x1234, 1));
+        assert!(!parse_icmp_echo_reply(&reply, [10, 0, 2, 3], 0x1234, 1));
+        assert!(!parse_icmp_echo_reply(&reply, [10, 0, 2, 2], 0x9999, 1));
+        assert!(!parse_icmp_echo_reply(&reply, [10, 0, 2, 2], 0x1234, 2));
+        assert!(!parse_icmp_echo_reply(
+            &reply[..30],
+            [10, 0, 2, 2],
+            0x1234,
+            1
+        ));
     }
 }
