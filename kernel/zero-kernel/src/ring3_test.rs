@@ -26,6 +26,8 @@ static mut RING3_RESUME_RSP: u64 = 0;
 static mut RING3_RESUME_RIP: u64 = 0;
 
 static RING3_PF_EXPECT_VA: AtomicU64 = AtomicU64::new(0);
+static RING3_PF_ERR_MASK: AtomicU64 = AtomicU64::new(0x5);
+static RING3_PF_ERR_EXPECT: AtomicU64 = AtomicU64::new(0x5);
 static RING3_PF_ERR: AtomicU64 = AtomicU64::new(0);
 static RING3_PF_CAUGHT: AtomicU64 = AtomicU64::new(0);
 static RING3_SYSCALL_RET: AtomicU64 = AtomicU64::new(0);
@@ -38,6 +40,13 @@ pub struct Ring3Result {
     pub pf_err: u64,
     pub pf_caught: bool,
     pub bad_ptr_rejected: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ProcReadResult {
+    pub reported: u64,
+    pub pf_err: u64,
+    pub pf_caught: bool,
 }
 
 extern "C" {
@@ -55,6 +64,9 @@ zero_syscall_entry:
     swapgs
     mov gs:[24], rsp
     mov rsp, gs:[16]
+    // SYS_EXIT (nr = 4): return cleanly to saved kernel frame.
+    cmp rax, 4
+    je 2f
     push rcx
     push r11
     mov r8, rdx
@@ -151,7 +163,9 @@ extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64, arg1: u64) -> u64 {
 /// deliberate Ring 3 supervisor-memory read test.
 pub fn handle_expected_page_fault(err_code: u64, cr2: u64) -> bool {
     let expect = RING3_PF_EXPECT_VA.load(Ordering::Acquire);
-    if expect != 0 && cr2 == expect && (err_code & 0x5) == 0x5 {
+    let mask = RING3_PF_ERR_MASK.load(Ordering::Acquire);
+    let want = RING3_PF_ERR_EXPECT.load(Ordering::Acquire);
+    if expect != 0 && cr2 == expect && (err_code & mask) == want {
         RING3_PF_EXPECT_VA.store(0, Ordering::Release);
         RING3_PF_ERR.store(err_code, Ordering::Release);
         RING3_PF_CAUGHT.store(1, Ordering::Release);
@@ -241,6 +255,8 @@ pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -
     RING3_BAD_PTR_REJECTED.store(0, Ordering::Release);
     RING3_PF_ERR.store(0, Ordering::Release);
     RING3_PF_CAUGHT.store(0, Ordering::Release);
+    RING3_PF_ERR_MASK.store(0x5, Ordering::Release);
+    RING3_PF_ERR_EXPECT.store(0x5, Ordering::Release);
     RING3_PF_EXPECT_VA.store(secret_va(), Ordering::Release);
 
     // Positive user-range sanity check.
@@ -258,5 +274,67 @@ pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -
         pf_err: RING3_PF_ERR.load(Ordering::Acquire),
         pf_caught: RING3_PF_CAUGHT.load(Ordering::Acquire) == 1,
         bad_ptr_rejected: RING3_BAD_PTR_REJECTED.load(Ordering::Acquire),
+    }
+}
+
+/// Build a minimal Ring 3 stub that reads a `u64` at `target_va`, reports it via
+/// `SYS_REPORT` (`nr = 2`), and exits cleanly via `SYS_EXIT` (`nr = 4`).
+pub fn write_user_read_and_exit_stub(dst: &mut [u8], target_va: u64) {
+    assert!(dst.len() >= 32, "user read stub buffer too small");
+    let mut off = 0usize;
+    let emit = |dst: &mut [u8], off: &mut usize, bytes: &[u8]| {
+        dst[*off..*off + bytes.len()].copy_from_slice(bytes);
+        *off += bytes.len();
+    };
+    // movabs rcx, target_va
+    emit(dst, &mut off, &[0x48, 0xB9]);
+    emit(dst, &mut off, &target_va.to_le_bytes());
+    // mov rax, [rcx]
+    emit(dst, &mut off, &[0x48, 0x8B, 0x01]);
+    // mov rdi, rax; mov eax, 2; syscall (SYS_REPORT)
+    emit(dst, &mut off, &[0x48, 0x89, 0xC7]);
+    emit(dst, &mut off, &[0xB8, 0x02, 0x00, 0x00, 0x00]);
+    emit(dst, &mut off, &[0x0F, 0x05]);
+    // mov eax, 4; syscall (SYS_EXIT)
+    emit(dst, &mut off, &[0xB8, 0x04, 0x00, 0x00, 0x00]);
+    emit(dst, &mut off, &[0x0F, 0x05]);
+    // ud2 (safety trap)
+    emit(dst, &mut off, &[0x0F, 0x0B]);
+}
+
+/// Enter Ring 3 under the currently loaded CR3 and run a user read-and-exit probe.
+/// When `expect_pf_va != 0`, an expected `#PF` matching `(err_code & err_mask) == err_want`
+/// at `expect_pf_va` resumes cleanly to the kernel instead of aborting.
+pub unsafe fn run_ring3_read_probe(
+    user_code_va: u64,
+    user_stack_top: u64,
+    expect_pf_va: u64,
+    err_mask: u64,
+    err_want: u64,
+) -> ProcReadResult {
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACK.0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    percpu::set_syscall_kstack_top(0, syscall_kstack_top);
+    arch_x86::set_tss_rsp0(trap_kstack_top);
+
+    RING3_SYSCALL_RET.store(0, Ordering::Release);
+    RING3_PF_ERR.store(0, Ordering::Release);
+    RING3_PF_CAUGHT.store(0, Ordering::Release);
+    RING3_PF_ERR_MASK.store(err_mask, Ordering::Release);
+    RING3_PF_ERR_EXPECT.store(err_want, Ordering::Release);
+    RING3_PF_EXPECT_VA.store(expect_pf_va, Ordering::Release);
+
+    zero_ring3_launch(
+        user_code_va,
+        user_stack_top,
+        USER_DATA_SELECTOR as u64,
+        USER_CODE_SELECTOR as u64,
+    );
+
+    RING3_PF_EXPECT_VA.store(0, Ordering::Release);
+    ProcReadResult {
+        reported: RING3_SYSCALL_RET.load(Ordering::Acquire),
+        pf_err: RING3_PF_ERR.load(Ordering::Acquire),
+        pf_caught: RING3_PF_CAUGHT.load(Ordering::Acquire) == 1,
     }
 }

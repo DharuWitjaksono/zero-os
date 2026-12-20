@@ -24,7 +24,7 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Stage | Scope | Status |
 | --- | --- | --- |
 | Stage 1 (`RG-01`) | UEFI bootloader, ELF64 loader, `BootInfo` handoff, `isa-debug-exit`, negative tests | **VALIDATED on QEMU + OVMF 4MB** (run `50600584609`, 7/7) |
-| Stage 2 | `pmm`, `vmm` (4 GiB identity + higher-half + `CR3`), `EFER.NXE`/`CR0.WP` (`RX`/`RO+NX`/`RW+NX`), `arch` (GDT/TSS/IDT/PIC/PIT), round-robin `sched` | **VALIDATED (Ring 0) on QEMU** (run `50608128534`, 7/7) — *AP bring-up / TLB shootdown pending* |
+| Stage 2 | `pmm`, `vmm` (4 GiB identity + higher-half + `CR3`), `EFER.NXE`/`CR0.WP` (`RX`/`RO+NX`/`RW+NX`), `arch` (GDT/TSS/IDT/PIC/PIT), round-robin `sched` | **VALIDATED (Ring 0) on QEMU** (run `50608128534`, 7/7) — AP bring-up validated (run `50655252765`); *TLB shootdown pending* |
 | Stage 3 | `cap` (Object–Handle–Rights), `hipc` TLS `0x100`, minimal `sm` | **VALIDATED (Ring 0 self-test) on QEMU** (run `50611060540`, 7/7) |
 | Stage 4 | Static `acpi` (`RSDP`/`XSDT`/`MADT`/`MCFG`/`FADT`), 4 KiB `shm` VMO, `pci` ECAM Bus 0 (`00:1f.2` `0x8086:0x2922`), read-only `ahci` DMA `0x25` + MBR/BPB + `EFI` root dir lookup | **VALIDATED on QEMU** (runs `50611828602`, `50636377016`, `50639764977`, `50641918570`, `50642746526`, 7/7) — *read-only FAT16/FAT32; disk writes not implemented* |
 | Ring 3 Isolation (Initial) | GDT DPL=3 (`0x2B`/`0x33`), `IA32_STAR`/`LSTAR`/`FMASK`, `syscall`/`sysretq` (`0xa5a5`), isolated `PML4[1]`, `#PF` vec=14 `err=0x5` kernel-read denied by MMU | **VALIDATED on QEMU** (run `50643619734`, 7/7) — *per-process `CR3` pending* |

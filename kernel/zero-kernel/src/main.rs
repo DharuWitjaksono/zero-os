@@ -26,7 +26,8 @@ use core::slice;
 use pmm::{BitmapPmm, PAGE_SIZE};
 use sync::Spinlock;
 use vmm::{
-    map_2m, map_4k, translate, translate_entry, PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE,
+    clone_kernel_pml4, map_2m, map_4k, translate, translate_entry, PageFlags, PageTable, ADDR_MASK,
+    HUGE_PAGE_2M_SIZE,
 };
 
 // 16_384 * 64 frames * 4 KiB = 4 GiB physical RAM coverage (256 KiB total in .bss).
@@ -739,6 +740,153 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         r3.bad_ptr_rejected,
         r3.pf_err
     );
+
+    // Stage 6 PR 1 (single-core / BSP): two isolated Ring 3 processes with distinct CR3 page
+    // tables cloned from the kernel PML4. Process B maps a private secret page that is unmapped
+    // in Process A; Process A reading that VA must trigger a user not-present #PF (err_code = 0x4)
+    // without crashing the kernel or corrupting Process B's data.
+    unsafe {
+        const PROC_CODE_VA: u64 = 0x0000_0080_0000_0000;
+        const PROC_STACK_VA: u64 = 0x0000_0080_0001_0000;
+        const PROC_B_SECRET_VA: u64 = 0x0000_0080_0002_0000;
+        const PROC_B_MAGIC: u64 = 0xB00B_5EED_1234_5678u64;
+
+        let kernel_pml4 = read_cr3() & ADDR_MASK;
+        let (proc_a_pml4, proc_b_pml4, b_secret_phys) = {
+            let mut pmm = PMM.lock();
+            let proc_a_pml4 = pmm.alloc_frame().expect("PMM alloc proc A PML4 failed");
+            let proc_b_pml4 = pmm.alloc_frame().expect("PMM alloc proc B PML4 failed");
+            let a_code_phys = pmm.alloc_frame().expect("PMM alloc proc A code failed");
+            let a_stack_phys = pmm.alloc_frame().expect("PMM alloc proc A stack failed");
+            let b_code_phys = pmm.alloc_frame().expect("PMM alloc proc B code failed");
+            let b_stack_phys = pmm.alloc_frame().expect("PMM alloc proc B stack failed");
+            let b_secret_phys = pmm.alloc_frame().expect("PMM alloc proc B secret failed");
+
+            for f in [
+                proc_a_pml4,
+                proc_b_pml4,
+                a_code_phys,
+                a_stack_phys,
+                b_code_phys,
+                b_stack_phys,
+                b_secret_phys,
+            ] {
+                core::ptr::write_bytes(f as *mut u8, 0, PAGE_SIZE as usize);
+            }
+
+            core::ptr::write_volatile(b_secret_phys as *mut u64, PROC_B_MAGIC);
+            let a_code = slice::from_raw_parts_mut(a_code_phys as *mut u8, PAGE_SIZE as usize);
+            let b_code = slice::from_raw_parts_mut(b_code_phys as *mut u8, PAGE_SIZE as usize);
+            ring3_test::write_user_read_and_exit_stub(a_code, PROC_B_SECRET_VA);
+            ring3_test::write_user_read_and_exit_stub(b_code, PROC_B_SECRET_VA);
+
+            let mut alloc_table = || pmm.alloc_frame();
+            let mut p2v = |phys: u64| phys as *mut PageTable;
+
+            clone_kernel_pml4(kernel_pml4, proc_a_pml4, &mut p2v)
+                .expect("clone_kernel_pml4 proc A failed");
+            clone_kernel_pml4(kernel_pml4, proc_b_pml4, &mut p2v)
+                .expect("clone_kernel_pml4 proc B failed");
+
+            map_4k(
+                proc_a_pml4,
+                PROC_CODE_VA,
+                a_code_phys,
+                PageFlags::USER_ACCESSIBLE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("map proc A code failed");
+            map_4k(
+                proc_a_pml4,
+                PROC_STACK_VA,
+                a_stack_phys,
+                PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("map proc A stack failed");
+
+            map_4k(
+                proc_b_pml4,
+                PROC_CODE_VA,
+                b_code_phys,
+                PageFlags::USER_ACCESSIBLE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("map proc B code failed");
+            map_4k(
+                proc_b_pml4,
+                PROC_STACK_VA,
+                b_stack_phys,
+                PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("map proc B stack failed");
+            map_4k(
+                proc_b_pml4,
+                PROC_B_SECRET_VA,
+                b_secret_phys,
+                PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("map proc B secret failed");
+
+            assert_eq!(translate(proc_a_pml4, PROC_B_SECRET_VA, &mut p2v), None);
+            assert_eq!(
+                translate(proc_b_pml4, PROC_B_SECRET_VA, &mut p2v),
+                Some(b_secret_phys)
+            );
+            (proc_a_pml4, proc_b_pml4, b_secret_phys)
+        };
+
+        assert_ne!(proc_a_pml4, kernel_pml4);
+        assert_ne!(proc_b_pml4, kernel_pml4);
+        assert_ne!(proc_a_pml4, proc_b_pml4);
+
+        // Process B reads its own private page under CR3_B and exits cleanly via SYS_EXIT (nr = 4).
+        write_cr3(proc_b_pml4);
+        let res_b =
+            ring3_test::run_ring3_read_probe(PROC_CODE_VA, PROC_STACK_VA + PAGE_SIZE, 0, 0, 0);
+        write_cr3(kernel_pml4);
+        assert!(!res_b.pf_caught, "Process B unexpectedly faulted");
+        assert_eq!(res_b.reported, PROC_B_MAGIC, "Process B read wrong secret");
+
+        // Process A attempts to read Process B's private VA under CR3_A -> must #PF (err = 0x4).
+        write_cr3(proc_a_pml4);
+        let res_a = ring3_test::run_ring3_read_probe(
+            PROC_CODE_VA,
+            PROC_STACK_VA + PAGE_SIZE,
+            PROC_B_SECRET_VA,
+            0x7,
+            0x4,
+        );
+        write_cr3(kernel_pml4);
+        assert!(
+            res_a.pf_caught,
+            "Process A cross-process read did not fault"
+        );
+        assert_eq!(
+            res_a.pf_err & 0x7,
+            0x4,
+            "Process A #PF expected user not-present read (0x4)"
+        );
+
+        let b_intact = core::ptr::read_volatile(b_secret_phys as *const u64) == PROC_B_MAGIC;
+        assert!(b_intact, "Process B secret corrupted after Process A fault");
+
+        let _ = writeln!(
+            serial::SerialPort,
+            "PROC_ISO: cr3_a=0x{:x} cr3_b=0x{:x} b_read=ok a_read_b=denied pf_vec=14 pf_err=0x{:x} b_intact={} ok",
+            proc_a_pml4,
+            proc_b_pml4,
+            res_a.pf_err,
+            b_intact
+        );
+    }
 
     #[cfg(feature = "test-panic")]
     {
