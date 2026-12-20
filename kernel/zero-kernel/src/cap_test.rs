@@ -16,7 +16,10 @@ pub fn run_cap_self_test() -> usize {
     let ro = table
         .duplicate(h, Rights::READ)
         .expect("CAP attenuate duplicate failed");
-    assert_eq!(table.resolve(ro, Rights::WRITE), Err(CapError::AccessDenied));
+    assert_eq!(
+        table.resolve(ro, Rights::WRITE),
+        Err(CapError::AccessDenied)
+    );
     assert_eq!(
         table.duplicate(h, rwd.union(Rights::TRANSFER)),
         Err(CapError::RightsAmplification)
