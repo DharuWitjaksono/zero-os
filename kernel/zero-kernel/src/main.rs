@@ -2,6 +2,7 @@
 #![no_main]
 
 mod arch_x86;
+mod cap_test;
 mod sched_test;
 mod serial;
 
@@ -363,6 +364,13 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         switches,
         a_steps,
         b_steps
+    );
+
+    let live = cap_test::run_cap_self_test();
+    let _ = writeln!(
+        serial::SerialPort,
+        "CAP: insert=ok attenuate=ok stale_reject=ok live={} ok",
+        live
     );
 
     #[cfg(feature = "test-panic")]
