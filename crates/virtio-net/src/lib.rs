@@ -60,6 +60,7 @@ pub enum VirtioNetError {
     TxTimeout,
     ArpTimeout,
     IcmpTimeout,
+    DhcpTimeout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1083,6 +1084,127 @@ pub unsafe fn probe_smoltcp_icmp_legacy_io(
     }
 
     Err(VirtioNetError::IcmpTimeout)
+}
+
+/// Acquire a dynamic IPv4 lease via `smoltcp`'s `dhcpv4::Socket` over live legacy
+/// VirtIO-net RX/TX virtqueues without heap allocation.
+/// Returns `(local_mac, leased_ip, default_gateway_ip)`.
+///
+/// # Safety
+/// - `io_base` must be the PCI I/O BAR0 base address with Bus Mastering enabled.
+/// - `rx_q`, `tx_q`, and `bufs` must reside in identity-mapped RAM below 4 GiB.
+#[cfg(all(target_arch = "x86_64", target_os = "none"))]
+pub unsafe fn probe_smoltcp_dhcp_legacy_io(
+    io_base: u16,
+    rx_q: *mut LegacyVirtQueue,
+    tx_q: *mut LegacyVirtQueue,
+    bufs: *mut VirtioNetDmaBuffers,
+) -> Result<(MacAddress, [u8; 4], [u8; 4]), VirtioNetError> {
+    if io_base == 0 || (io_base & 0x3) != 0 {
+        return Err(VirtioNetError::InvalidIoBase);
+    }
+
+    outb(io_base + REG_DEVICE_STATUS, VIRTIO_STATUS_RESET);
+    outb(
+        io_base + REG_DEVICE_STATUS,
+        VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER,
+    );
+
+    let features = inl(io_base + REG_DEVICE_FEATURES);
+    if (features & VIRTIO_NET_F_MAC) == 0 {
+        return Err(VirtioNetError::MacNotAdvertised);
+    }
+    outl(io_base + REG_GUEST_FEATURES, VIRTIO_NET_F_MAC);
+
+    let mut mac = [0u8; 6];
+    let mut i = 0usize;
+    while i < 6 {
+        mac[i] = inb(io_base + REG_NET_MAC + i as u16);
+        i += 1;
+    }
+    let local_mac = MacAddress(mac);
+    if !local_mac.is_valid() {
+        return Err(VirtioNetError::InvalidMac);
+    }
+
+    core::ptr::write_bytes(rx_q as *mut u8, 0, core::mem::size_of::<LegacyVirtQueue>());
+    core::ptr::write_bytes(tx_q as *mut u8, 0, core::mem::size_of::<LegacyVirtQueue>());
+    core::ptr::write_bytes(
+        bufs as *mut u8,
+        0,
+        core::mem::size_of::<VirtioNetDmaBuffers>(),
+    );
+
+    outw(io_base + REG_QUEUE_SELECT, 0);
+    let rx_sz = inw(io_base + REG_QUEUE_SIZE);
+    if rx_sz as usize != LEGACY_QUEUE_SIZE {
+        return Err(VirtioNetError::UnsupportedQueueSize(rx_sz));
+    }
+    outl(io_base + REG_QUEUE_ADDR, ((rx_q as u64) >> 12) as u32);
+
+    outw(io_base + REG_QUEUE_SELECT, 1);
+    let tx_sz = inw(io_base + REG_QUEUE_SIZE);
+    if tx_sz as usize != LEGACY_QUEUE_SIZE {
+        return Err(VirtioNetError::UnsupportedQueueSize(tx_sz));
+    }
+    outl(io_base + REG_QUEUE_ADDR, ((tx_q as u64) >> 12) as u32);
+
+    let rx_buf_ptr = addr_of_mut!((*bufs).rx_buf[0]);
+    post_desc(rx_q, 0, rx_buf_ptr as u64, 1600, VRING_DESC_F_WRITE);
+
+    outb(
+        io_base + REG_DEVICE_STATUS,
+        VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_DRIVER_OK,
+    );
+    outw(io_base + REG_QUEUE_NOTIFY, 0);
+
+    let mut dev = VirtioNetDevice {
+        io_base,
+        rx_q,
+        tx_q,
+        bufs,
+        rx_seen_used: 0,
+        tx_seen_used: 0,
+        rx_scratch: [0u8; 1600],
+        tx_scratch: [0u8; 1600],
+    };
+
+    let cfg = smoltcp::iface::Config::new(smoltcp::wire::HardwareAddress::Ethernet(
+        smoltcp::wire::EthernetAddress(local_mac.0),
+    ));
+    let mut now_ms = 0i64;
+    let mut iface =
+        smoltcp::iface::Interface::new(cfg, &mut dev, smoltcp::time::Instant::from_millis(now_ms));
+
+    let dhcp_socket = smoltcp::socket::dhcpv4::Socket::new();
+    let mut storage = [smoltcp::iface::SocketStorage::EMPTY; 2];
+    let mut sockets = smoltcp::iface::SocketSet::new(&mut storage[..]);
+    let handle = sockets.add(dhcp_socket);
+
+    let mut tick = 0u32;
+    while tick < 5_000 {
+        let now = smoltcp::time::Instant::from_millis(now_ms);
+        let _ = iface.poll(now, &mut dev, &mut sockets);
+
+        if let Some(smoltcp::socket::dhcpv4::Event::Configured(config)) = sockets
+            .get_mut::<smoltcp::socket::dhcpv4::Socket>(handle)
+            .poll()
+        {
+            let ip = config.address.address().octets();
+            let gw = config.router.map(|r| r.octets()).unwrap_or([0; 4]);
+            return Ok((local_mac, ip, gw));
+        }
+
+        let mut pause = 0u32;
+        while pause < 20_000 {
+            core::hint::spin_loop();
+            pause += 1;
+        }
+        now_ms = now_ms.wrapping_add(20);
+        tick += 1;
+    }
+
+    Err(VirtioNetError::DhcpTimeout)
 }
 
 #[cfg(test)]

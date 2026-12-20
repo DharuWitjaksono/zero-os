@@ -631,11 +631,20 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             )
         }
         .expect("smoltcp live VirtIO-net ICMP echo failed");
+        let (_dhcp_mac, dhcp_ip, dhcp_gw) = unsafe {
+            virtio_net::probe_smoltcp_dhcp_legacy_io(
+                io_base,
+                core::ptr::addr_of_mut!(RX_QUEUE),
+                core::ptr::addr_of_mut!(TX_QUEUE),
+                core::ptr::addr_of_mut!(NET_BUFS),
+            )
+        }
+        .expect("smoltcp DHCPv4 lease failed");
         let b = mac.0;
         let g = gw_mac.0;
         let _ = writeln!(
             serial::SerialPort,
-            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 smoltcp=ok smoltcp_icmp=ok ok",
+            "NET: virtio={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} io=0x{:x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} arp_gw=10.0.2.2 gw_mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} icmp_gw=10.0.2.2 smoltcp=ok smoltcp_icmp=ok dhcp={}.{}.{}.{} dhcp_gw={}.{}.{}.{} ok",
             vnet.bus,
             vnet.device,
             vnet.function,
@@ -653,7 +662,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             g[2],
             g[3],
             g[4],
-            g[5]
+            g[5],
+            dhcp_ip[0],
+            dhcp_ip[1],
+            dhcp_ip[2],
+            dhcp_ip[3],
+            dhcp_gw[0],
+            dhcp_gw[1],
+            dhcp_gw[2],
+            dhcp_gw[3]
         );
     } else {
         panic!("VirtIO-net controller not found on PCIe Bus 0");
