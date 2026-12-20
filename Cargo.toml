@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/boot-info",
+    "crates/elf64",
+    "boot/uefi-loader",
+    "kernel/zero-kernel",
+]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true

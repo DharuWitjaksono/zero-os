@@ -1,0 +1,66 @@
+name: RG-01 Boot & CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (1.83.0)
+        uses: dtolnay/rust-toolchain@1.83.0
+        with:
+          targets: x86_64-unknown-none,x86_64-unknown-uefi
+          components: rustfmt,clippy
+
+      - name: Format, Unit Tests & Clippy Checks
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked -p elf64
+          cargo clippy --locked -p boot-info -p elf64 -- -D warnings
+          cargo clippy --locked -p uefi-loader --target x86_64-unknown-uefi -- -D warnings
+          cargo clippy --locked -p zero-kernel --target x86_64-unknown-none -- -D warnings
+          cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,test-panic" -- -D warnings
+
+  rg01-qemu-matrix:
+    needs: rust-checks
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cpus: [1, 2, 4]
+        mem: [1024M, 2048M]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install QEMU, OVMF (4MB) & zstd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf zstd
+
+      - name: Setup Rust toolchain (1.83.0)
+        uses: dtolnay/rust-toolchain@1.83.0
+        with:
+          targets: x86_64-unknown-none,x86_64-unknown-uefi
+
+      - name: Run RG-01 QEMU Boot, Panic & Negative Tests
+        env:
+          QEMU_CPUS: ${{ matrix.cpus }}
+          QEMU_MEM: ${{ matrix.mem }}
+        run: bash ./scripts/qemu-boot-test.sh
+
+      - name: Upload RG-01 serial logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rg01-serial-logs-${{ matrix.cpus }}cpu-${{ matrix.mem }}
+          path: target/rg01-logs/

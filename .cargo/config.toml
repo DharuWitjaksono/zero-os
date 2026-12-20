@@ -1,0 +1,5 @@
+[build]
+# Build tiap crate dengan target eksplisit:
+#   cargo test -p elf64 -p boot-info
+#   cargo build --locked -p uefi-loader --target x86_64-unknown-uefi
+#   cargo build --locked -p zero-kernel --target x86_64-unknown-none
