@@ -434,15 +434,18 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             ahci.device_id,
             ahci.bar5_mmio_base()
         );
-        let (ahci_port, fat_lba, bpb) = ahci_test::run_ahci_ro_test(ahci.bar5_mmio_base() as u64);
+        let (ahci_port, fat_lba, bpb, efi_dir) =
+            ahci_test::run_ahci_ro_test(ahci.bar5_mmio_base() as u64);
         let _ = writeln!(
             serial::SerialPort,
-            "AHCI: port={} lba={} sig=0xaa55 bps={} spc={} fats={} ok",
+            "AHCI: port={} lba={} sig=0xaa55 bps={} spc={} fats={} fat32={} efi_dir={} ok",
             ahci_port,
             fat_lba,
             bpb.bytes_per_sector,
             bpb.sectors_per_cluster,
-            bpb.num_fats
+            bpb.num_fats,
+            bpb.is_fat32(),
+            efi_dir
         );
     } else {
         panic!("AHCI controller not found on PCIe Bus 0");

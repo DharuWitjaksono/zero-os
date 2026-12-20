@@ -1,11 +1,11 @@
 use ahci::{
-    find_sata_port, parse_fat_bpb, parse_mbr_first_partition, read_sector_ro, AhciDmaWorkspace,
-    FatBpbInfo,
+    find_dir_entry_83, find_sata_port, parse_fat_bpb, parse_mbr_first_partition, read_sector_ro,
+    AhciDmaWorkspace, FatBpbInfo,
 };
 
 static mut DMA_WS: AhciDmaWorkspace = AhciDmaWorkspace::new();
 
-pub fn run_ahci_ro_test(abar: u64) -> (u8, u64, FatBpbInfo) {
+pub fn run_ahci_ro_test(abar: u64) -> (u8, u64, FatBpbInfo, bool) {
     // SAFETY: `abar` comes from PCIe BAR5 (00:1f.2) inside the kernel's 4 GiB identity map,
     // and `DMA_WS` is accessed exclusively on BSP during early single-threaded boot self-test.
     let port = unsafe { find_sata_port(abar) }.expect("no active SATA ATA port found");
@@ -23,5 +23,12 @@ pub fn run_ahci_ro_test(abar: u64) -> (u8, u64, FatBpbInfo) {
         let info = parse_fat_bpb(&sector).expect("FAT partition VBR BPB parse failed");
         (part_lba, info)
     };
-    (port, lba, bpb)
+
+    let root_lba = bpb.root_dir_lba(lba);
+    unsafe { read_sector_ro(abar, port, root_lba, &mut sector, ws) }
+        .expect("AHCI FAT root directory read failed");
+    let efi_entry = find_dir_entry_83(&sector, b"EFI        ");
+    let efi_is_dir = efi_entry.is_some_and(|e| (e.attr & 0x10) != 0);
+    assert!(efi_is_dir, "EFI directory not found in FAT root directory");
+    (port, lba, bpb, efi_is_dir)
 }

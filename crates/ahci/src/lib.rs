@@ -51,8 +51,39 @@ pub struct FatBpbInfo {
     pub sectors_per_cluster: u8,
     pub reserved_sectors: u16,
     pub num_fats: u8,
+    pub root_entry_count: u16,
+    pub root_cluster: u32,
     pub total_sectors: u32,
     pub fat_size: u32,
+}
+
+impl FatBpbInfo {
+    /// Compute the LBA of the first root directory sector for either FAT16 or FAT32.
+    pub const fn root_dir_lba(&self, part_lba: u64) -> u64 {
+        let fat_area = (self.num_fats as u64) * (self.fat_size as u64);
+        let first_after_fats = part_lba + (self.reserved_sectors as u64) + fat_area;
+        if self.root_entry_count > 0 {
+            first_after_fats
+        } else {
+            let clus = if self.root_cluster >= 2 {
+                self.root_cluster - 2
+            } else {
+                0
+            };
+            first_after_fats + (clus as u64) * (self.sectors_per_cluster as u64)
+        }
+    }
+
+    pub const fn is_fat32(&self) -> bool {
+        self.root_entry_count == 0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FatDirEntry {
+    pub attr: u8,
+    pub first_cluster: u32,
+    pub file_size: u32,
 }
 
 /// 4 KiB-aligned DMA workspace for single-sector read-only AHCI transfers.
@@ -330,6 +361,7 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     }
     let reserved_sectors = read_le16(sector, 14);
     let num_fats = sector[16];
+    let root_entry_count = read_le16(sector, 17);
     if reserved_sectors == 0 || num_fats == 0 {
         return Err(AhciError::InvalidBpb);
     }
@@ -339,6 +371,11 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     let fat_16 = read_le16(sector, 22) as u32;
     let fat_32 = read_le32(sector, 36);
     let fat_size = if fat_16 != 0 { fat_16 } else { fat_32 };
+    let root_cluster = if root_entry_count == 0 {
+        read_le32(sector, 44)
+    } else {
+        0
+    };
     if total_sectors == 0 || fat_size == 0 {
         return Err(AhciError::InvalidBpb);
     }
@@ -348,9 +385,41 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         sectors_per_cluster,
         reserved_sectors,
         num_fats,
+        root_entry_count,
+        root_cluster,
         total_sectors,
         fat_size,
     })
+}
+
+/// Find a short 8.3 directory entry (11 uppercase ASCII bytes, space-padded) in a 512-byte
+/// FAT directory sector, skipping deleted (`0xE5`) and LFN (`attr == 0x0F`) entries.
+pub fn find_dir_entry_83(sector: &[u8; 512], name_11: &[u8; 11]) -> Option<FatDirEntry> {
+    for i in 0..16 {
+        let off = i * 32;
+        let first = sector[off];
+        if first == 0x00 {
+            return None;
+        }
+        if first == 0xE5 {
+            continue;
+        }
+        let attr = sector[off + 11];
+        if attr == 0x0F {
+            continue;
+        }
+        if &sector[off..off + 11] == name_11 {
+            let hi = read_le16(sector, off + 20) as u32;
+            let lo = read_le16(sector, off + 26) as u32;
+            let file_size = read_le32(sector, off + 28);
+            return Some(FatDirEntry {
+                attr,
+                first_cluster: (hi << 16) | lo,
+                file_size,
+            });
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -408,5 +477,42 @@ mod tests {
             unsafe { read_sector_ro(0x810C_4000, 32, 0, &mut out, &mut ws) },
             Err(AhciError::InvalidPort)
         );
+    }
+
+    #[test]
+    fn root_dir_lba_and_find_entry_83() {
+        let fat16 = FatBpbInfo {
+            bytes_per_sector: 512,
+            sectors_per_cluster: 16,
+            reserved_sectors: 1,
+            num_fats: 2,
+            root_entry_count: 512,
+            root_cluster: 0,
+            total_sectors: 65536,
+            fat_size: 16,
+        };
+        assert!(!fat16.is_fat32());
+        assert_eq!(fat16.root_dir_lba(63), 63 + 1 + 32);
+
+        let fat32 = FatBpbInfo {
+            root_entry_count: 0,
+            root_cluster: 2,
+            ..fat16
+        };
+        assert!(fat32.is_fat32());
+        assert_eq!(fat32.root_dir_lba(63), 63 + 1 + 32);
+
+        let mut dir = [0u8; 512];
+        dir[0] = 0xE5; // deleted entry
+        dir[32] = 0x41; // LFN ordinal (last entry)
+        dir[32 + 11] = 0x0F; // LFN entry
+        dir[64..75].copy_from_slice(b"EFI        ");
+        dir[64 + 11] = 0x10; // directory attr
+        dir[64 + 26..64 + 28].copy_from_slice(&3u16.to_le_bytes());
+
+        let found = find_dir_entry_83(&dir, b"EFI        ").expect("EFI entry");
+        assert_eq!(found.attr, 0x10);
+        assert_eq!(found.first_cluster, 3);
+        assert_eq!(find_dir_entry_83(&dir, b"MISSING    "), None);
     }
 }
