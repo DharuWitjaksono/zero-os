@@ -287,6 +287,10 @@ name = "vmm"
 version = "0.1.0"
 
 [[package]]
+name = "zero-compositor"
+version = "0.1.0"
+
+[[package]]
 name = "zero-kernel"
 version = "0.4.0"
 dependencies = [
@@ -305,4 +309,13 @@ dependencies = [
  "sync",
  "virtio-net",
  "vmm",
+ "zero-compositor",
+ "zero-shell",
+]
+
+[[package]]
+name = "zero-shell"
+version = "0.1.0"
+dependencies = [
+ "zero-compositor",
 ]

@@ -17,6 +17,8 @@ members = [
     "crates/sync",
     "crates/lapic",
     "crates/virtio-net",
+    "crates/zero-compositor",
+    "crates/zero-shell",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]

@@ -6,6 +6,8 @@ publish = false
 
 [features]
 default = []
+minimal = []
+desktop = ["dep:zero-compositor", "dep:zero-shell"]
 test-panic = []
 qemu-debug-exit = []
 
@@ -25,3 +27,5 @@ ahci = { path = "../../crates/ahci" }
 sync = { path = "../../crates/sync" }
 lapic = { path = "../../crates/lapic" }
 virtio-net = { path = "../../crates/virtio-net" }
+zero-compositor = { path = "../../crates/zero-compositor", optional = true }
+zero-shell = { path = "../../crates/zero-shell", optional = true }
