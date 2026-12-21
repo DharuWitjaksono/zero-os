@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod oobe;
+
 use zero_compositor::{Color, PixelSink, Rect};
 
 pub const MAX_WORKSPACES: usize = 8;

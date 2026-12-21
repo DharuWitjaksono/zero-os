@@ -47,6 +47,7 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Stage 6 Hardening — SMP `MAX_CPUS` Bounds Guard | Added `next_cpu_id >= percpu::MAX_CPUS` guard in `smp::bring_up_aps` preventing `AP_STACKS` OOB if `bsp_apic_id` is absent from the first 8 MADT entries | **VALIDATED on QEMU (`-smp 1/2/4`)** (`0426f5e`, run `50751539906`, 7/7) |
 | Stage 6 — GOP `pixel_format` Swizzle & `desktop` Shell Wiring | Bumped `BOOT_INFO_VERSION` `2 → 3` with `PixelFormat` (`Unknown`/`Bgrx`/`Rgbx`) populated in `uefi-loader`; `fb::init` fails closed on `Unknown` and swizzles R/B on `Rgbx`; added `FbPixelSink` (`zero_compositor::PixelSink`) and `paint_desktop_shell()` under `desktop` feature | **VALIDATED on QEMU (`-smp 1/2/4`)** (`900380d`, run `50752502057`, 7/7) |
 | Stage 6 — CI `desktop` Feature Clippy & QEMU Smoke Boot | Added `clippy --features "qemu-debug-exit,desktop"` (`95c3e6e`, run `50753249288`, 7/7) and `RUN_DESKTOP_SMOKE=1` `boot_desktop` QEMU scenario on `(1, 1024M)`; verified `DESKTOP: compositor=ok shell=ok palette=warm_neutral ok` on `1280x800` GOP framebuffer | **VALIDATED on QEMU** (`d74611b`, run `50754445509`, 7/7) — *OOBE, acceptance matrix & bare-metal USB gate pending* |
+| Stage 6 Hardening — `sm` Process Handle & `hipc` Tail Zeroing | Required `ObjectKind::Process` handle on `sm` register/unregister and zeroed unused `hipc` message tail bytes | **VALIDATED (CI)** (`79ff05d`, run `50756733893`, `completed / success`) |
 
 ## License
 MIT — see [`LICENSE`](LICENSE).
