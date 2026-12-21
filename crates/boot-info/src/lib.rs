@@ -1,7 +1,17 @@
 #![no_std]
 
 pub const BOOT_INFO_MAGIC: u32 = 0x5A45_524F; // "ZERO"
-pub const BOOT_INFO_VERSION: u32 = 2;
+pub const BOOT_INFO_VERSION: u32 = 3;
+
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    Unknown = 0,
+    /// Little-endian bytes `[B, G, R, X]`; matches raw `0x00RRGGBB` `u32` stores.
+    Bgrx = 1,
+    /// Little-endian bytes `[R, G, B, X]`; requires R/B swizzle from `0x00RRGGBB`.
+    Rgbx = 2,
+}
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +42,8 @@ pub struct FramebufferInfo {
     pub height: u32,
     pub stride: u32,
     pub bytes_per_pixel: u32,
+    pub pixel_format: PixelFormat,
+    pub _pad: u32,
 }
 
 impl FramebufferInfo {
@@ -43,6 +55,8 @@ impl FramebufferInfo {
             height: 0,
             stride: 0,
             bytes_per_pixel: 0,
+            pixel_format: PixelFormat::Unknown,
+            _pad: 0,
         }
     }
 }

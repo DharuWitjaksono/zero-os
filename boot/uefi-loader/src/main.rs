@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use boot_info::{BootInfo, FramebufferInfo, MemoryRegion, MemoryRegionKind};
+use boot_info::{BootInfo, FramebufferInfo, MemoryRegion, MemoryRegionKind, PixelFormat};
 use core::arch::asm;
 use core::mem::size_of;
 use core::panic::PanicInfo;
@@ -10,7 +10,7 @@ use elf64::{read_struct_unaligned, validate_elf, Elf64Phdr, PT_LOAD};
 use uefi::boot::{self, AllocateType, MemoryType};
 use uefi::mem::memory_map::MemoryMap;
 use uefi::prelude::*;
-use uefi::proto::console::gop::GraphicsOutput;
+use uefi::proto::console::gop::{GraphicsOutput, PixelFormat as GopPixelFormat};
 use uefi::proto::media::file::{File, FileAttribute, FileInfo, FileMode};
 use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::table::cfg::{ACPI2_GUID, ACPI_GUID};
@@ -74,6 +74,11 @@ fn query_framebuffer() -> FramebufferInfo {
     let info = gop.current_mode_info();
     let (width, height) = info.resolution();
     let stride = info.stride() as u32;
+    let pixel_format = match info.pixel_format() {
+        GopPixelFormat::Bgr => PixelFormat::Bgrx,
+        GopPixelFormat::Rgb => PixelFormat::Rgbx,
+        _ => PixelFormat::Unknown,
+    };
     let mut fb = gop.frame_buffer();
     FramebufferInfo {
         addr: fb.as_mut_ptr() as u64,
@@ -82,6 +87,8 @@ fn query_framebuffer() -> FramebufferInfo {
         height: height as u32,
         stride,
         bytes_per_pixel: 4,
+        pixel_format,
+        _pad: 0,
     }
 }
 

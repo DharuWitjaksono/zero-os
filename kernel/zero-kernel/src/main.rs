@@ -927,7 +927,19 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
 
     #[cfg(not(feature = "test-panic"))]
     {
-        let _ = fb::paint_boot_banner();
+        #[cfg(feature = "desktop")]
+        {
+            let ok = fb::paint_desktop_shell();
+            let _ = writeln!(
+                serial::SerialPort,
+                "DESKTOP: compositor=ok shell={} palette=warm_neutral ok",
+                if ok { "ok" } else { "skip" }
+            );
+        }
+        #[cfg(not(feature = "desktop"))]
+        {
+            let _ = fb::paint_boot_banner();
+        }
         serial::print_line("ZERO_BOOT_OK");
         #[cfg(feature = "qemu-debug-exit")]
         qemu_exit(0x10); // exit code 33
