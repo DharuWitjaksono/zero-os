@@ -391,6 +391,7 @@ extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) 
         unsafe {
             asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags));
         }
+        crate::fb::paint_exception(vector, err_code, Some(cr2), rip);
         let _ = writeln!(
             serial::SerialPort,
             "CPU_EXCEPTION: vector={} err=0x{:x} cr2=0x{:x} rip=0x{:x}",
@@ -400,6 +401,7 @@ extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) 
             rip
         );
     } else {
+        crate::fb::paint_exception(vector, err_code, None, rip);
         let _ = writeln!(
             serial::SerialPort,
             "CPU_EXCEPTION: vector={} err=0x{:x} rip=0x{:x}",
@@ -416,6 +418,7 @@ extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) 
 #[no_mangle]
 extern "sysv64" fn zero_pf_handler(err_code: u64, cr2: u64, rip: u64) -> ! {
     let _ = crate::ring3_test::handle_expected_page_fault(err_code, cr2);
+    crate::fb::paint_exception(14, err_code, Some(cr2), rip);
     let _ = writeln!(
         serial::SerialPort,
         "CPU_EXCEPTION: vector=14 err=0x{:x} cr2=0x{:x} rip=0x{:x}",

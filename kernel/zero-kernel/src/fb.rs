@@ -283,3 +283,52 @@ pub fn paint_panic_info(info: &core::panic::PanicInfo<'_>) {
     let _ = writeln!(body);
     let _ = writeln!(body, "{}", info.message());
 }
+
+/// Paint a high-contrast exception screen (`vector`, `err`, optional `cr2`, `rip`) on bare-metal GOP.
+pub fn paint_exception(vector: u64, err_code: u64, cr2: Option<u64>, rip: u64) {
+    use core::fmt::Write;
+    if !FB_READY.load(Ordering::Acquire) {
+        return;
+    }
+    let fb_info = unsafe { FB_INFO };
+    let bar_h = fb_info.height.min(64);
+    fill_rect(0, 0, fb_info.width, bar_h, COLOR_PANIC_BG);
+    fill_rect(
+        0,
+        bar_h.saturating_sub(4),
+        fb_info.width,
+        4,
+        COLOR_PANIC_BAR,
+    );
+
+    let mut header = PanicFbWriter {
+        x: 20,
+        y: 18,
+        margin_x: 20,
+        max_x: fb_info.width.saturating_sub(20),
+        max_y: bar_h.saturating_sub(4),
+        scale: 3,
+        color: COLOR_PANIC_TEXT,
+    };
+    let _ = writeln!(header, "CPU EXCEPTION");
+
+    let body_h = fb_info.height.saturating_sub(bar_h).min(200);
+    if body_h > 0 {
+        fill_rect(0, bar_h, fb_info.width, body_h, COLOR_PANIC_BODY_BG);
+    }
+
+    let mut body = PanicFbWriter {
+        x: 20,
+        y: bar_h.saturating_add(20),
+        margin_x: 20,
+        max_x: fb_info.width.saturating_sub(20),
+        max_y: bar_h.saturating_add(body_h).saturating_sub(12),
+        scale: 2,
+        color: COLOR_PANIC_TEXT,
+    };
+    let _ = writeln!(body, "vector={} err=0x{:x}", vector, err_code);
+    if let Some(addr) = cr2 {
+        let _ = writeln!(body, "cr2=0x{:x}", addr);
+    }
+    let _ = writeln!(body, "rip=0x{:x}", rip);
+}
