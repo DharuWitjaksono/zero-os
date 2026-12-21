@@ -120,6 +120,20 @@ impl zero_compositor::PixelSink for FbPixelSink {
     }
 }
 
+#[cfg(all(not(feature = "test-panic"), feature = "desktop"))]
+const fn default_shell_theme() -> zero_shell::ShellTheme {
+    zero_shell::ShellTheme {
+        desktop_bg: zero_compositor::Color(0x00F4_EFEA),
+        strip_bg: zero_compositor::Color(0x00E8_E0D6),
+        ws_inactive: zero_compositor::Color(0x00DD_D3C7),
+        ws_active: zero_compositor::Color(0x00B8_5A3A),
+        ws_selected: zero_compositor::Color(0x005E_7A65),
+        ws_focus_ring: zero_compositor::Color(0x002B_211A),
+        anchor_bg: zero_compositor::Color(0x00FA_F7F3),
+        anchor_border: zero_compositor::Color(0x009E_8F80),
+    }
+}
+
 /// Render the initial AURORA v1.3 desktop shell (B1 Flat Top Workspace Strip, Warm Neutral /
 /// Terracotta / Sage provisional tokens from `DESIGN.md`) via `zero-compositor` + `zero-shell`.
 #[cfg(all(not(feature = "test-panic"), feature = "desktop"))]
@@ -129,16 +143,7 @@ pub fn paint_desktop_shell() -> bool {
     }
     // SAFETY: `FB_INFO` is immutable after `init()` sets `FB_READY`.
     let info = unsafe { FB_INFO };
-    let theme = zero_shell::ShellTheme {
-        desktop_bg: zero_compositor::Color(0x00F4_EFEA),
-        strip_bg: zero_compositor::Color(0x00E8_E0D6),
-        ws_inactive: zero_compositor::Color(0x00DD_D3C7),
-        ws_active: zero_compositor::Color(0x00B8_5A3A),
-        ws_selected: zero_compositor::Color(0x005E_7A65),
-        ws_focus_ring: zero_compositor::Color(0x002B_211A),
-        anchor_bg: zero_compositor::Color(0x00FA_F7F3),
-        anchor_border: zero_compositor::Color(0x009E_8F80),
-    };
+    let theme = default_shell_theme();
     let mut state = zero_shell::ShellState::new(3);
     state.activate_focused();
     let mut sink = FbPixelSink {
@@ -148,6 +153,27 @@ pub fn paint_desktop_shell() -> bool {
     zero_shell::render_shell(&state, &theme, &mut sink);
     let oobe = zero_shell::oobe::OobeState::new();
     zero_shell::oobe::render_oobe_panel(&oobe, &theme, &mut sink);
+    true
+}
+
+/// Redraw only the centered OOBE progress panel when keyboard input updates `OobeState`.
+#[cfg(all(
+    not(feature = "test-panic"),
+    feature = "desktop",
+    not(feature = "qemu-debug-exit")
+))]
+pub fn paint_oobe_panel(oobe: &zero_shell::oobe::OobeState) -> bool {
+    if !FB_READY.load(Ordering::Acquire) {
+        return false;
+    }
+    // SAFETY: `FB_INFO` is immutable after `init()` sets `FB_READY`.
+    let info = unsafe { FB_INFO };
+    let theme = default_shell_theme();
+    let mut sink = FbPixelSink {
+        width: info.width,
+        height: info.height,
+    };
+    zero_shell::oobe::render_oobe_panel(oobe, &theme, &mut sink);
     true
 }
 

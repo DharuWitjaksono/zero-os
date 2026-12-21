@@ -982,6 +982,42 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         serial::print_line("ZERO_BOOT_OK");
         #[cfg(feature = "qemu-debug-exit")]
         qemu_exit(0x10); // exit code 33
+        #[cfg(all(feature = "desktop", not(feature = "qemu-debug-exit")))]
+        {
+            let mut oobe = zero_shell::oobe::OobeState::new();
+            let mut decoder = zero_shell::input::Set1Decoder::new();
+            unsafe {
+                core::arch::asm!("sti", options(nomem, nostack));
+            }
+            loop {
+                if let Some(sc) = arch_x86::pop_scancode() {
+                    if let Some(key) = decoder.push_byte(sc) {
+                        let changed = match key {
+                            zero_shell::input::ShellKey::Enter
+                            | zero_shell::input::ShellKey::Space
+                            | zero_shell::input::ShellKey::ArrowRight
+                            | zero_shell::input::ShellKey::Tab => {
+                                if !oobe.advance() {
+                                    oobe = zero_shell::oobe::OobeState::new();
+                                }
+                                true
+                            }
+                            zero_shell::input::ShellKey::ArrowLeft
+                            | zero_shell::input::ShellKey::ShiftTab => oobe.back(),
+                            _ => false,
+                        };
+                        if changed {
+                            let _ = fb::paint_oobe_panel(&oobe);
+                        }
+                    }
+                } else {
+                    unsafe {
+                        core::arch::asm!("hlt", options(nomem, nostack));
+                    }
+                }
+            }
+        }
+        #[cfg(not(all(feature = "desktop", not(feature = "qemu-debug-exit"))))]
         halt_loop();
     }
 }

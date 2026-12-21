@@ -460,7 +460,10 @@ extern "sysv64" fn zero_exception_handler(
         let gdtr_base = gdtr.base;
         let (gdt5, gdt6) = if gdtr_limit >= 0x37
             && (gdtr_base & 7) == 0
-            && (0x1000..0x1_0000_0000).contains(&gdtr_base)
+            && gdtr_base >= 0x1000
+            && gdtr_base
+                .checked_add(0x38)
+                .is_some_and(|end| end <= 0x1_0000_0000)
         {
             unsafe {
                 (
@@ -471,7 +474,12 @@ extern "sysv64" fn zero_exception_handler(
         } else {
             (None, None)
         };
-        let iret_frame = if (fault_rsp & 7) == 0 && (0x1000..0x1_0000_0000).contains(&fault_rsp) {
+        let iret_frame = if (fault_rsp & 7) == 0
+            && fault_rsp >= 0x1000
+            && fault_rsp
+                .checked_add(40)
+                .is_some_and(|end| end <= 0x1_0000_0000)
+        {
             unsafe {
                 Some([
                     core::ptr::read_volatile(fault_rsp as *const u64),
