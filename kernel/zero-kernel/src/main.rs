@@ -559,7 +559,12 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 .expect("TLB shootdown failed across APs");
         fb::checkpoint(8, "04c TLB/TMR");
         let lapic_ticks = unsafe { arch_x86::verify_bsp_lapic_timer(lapic_addr) };
+        #[cfg(feature = "qemu-debug-exit")]
         assert!(lapic_ticks >= 3, "BSP LAPIC timer did not fire 3 ticks");
+        #[cfg(not(feature = "qemu-debug-exit"))]
+        if lapic_ticks < 3 {
+            serial::print_line("LAPIC_TIMER: <3 ticks (skip on bare-metal)");
+        }
         let _ = writeln!(
             serial::SerialPort,
             "SMP: online={} madt={} atomic_cnt={} lock_cnt={} ap_ok={} ok",

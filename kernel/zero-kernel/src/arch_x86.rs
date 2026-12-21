@@ -561,10 +561,10 @@ pub unsafe fn verify_bsp_lapic_timer(lapic_base: u64) -> u64 {
     lapic::start_periodic_timer(lapic_base, LAPIC_TIMER_VECTOR, 100_000)
         .expect("LAPIC periodic timer start failed");
     asm!("sti", options(nomem, nostack));
-    let mut loops = 0u32;
-    while LAPIC_TIMER_TICKS.load(Ordering::Relaxed) < 3 && loops < 1_000 {
-        asm!("hlt", options(nomem, nostack));
-        loops += 1;
+    let mut spins = 0u32;
+    while LAPIC_TIMER_TICKS.load(Ordering::Relaxed) < 3 && spins < 50_000_000 {
+        core::hint::spin_loop();
+        spins += 1;
     }
     asm!("cli", options(nomem, nostack));
     let _ = lapic::stop_timer(lapic_base);
