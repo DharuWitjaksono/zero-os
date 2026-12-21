@@ -155,7 +155,19 @@ zero_timer_irq_stub:
     push r9
     push r10
     push r11
+    // Frame after 9 pushes (72B): RIP at +72, CS at +80.
+    test qword ptr [rsp + 80], 3
+    jz 1f
+    swapgs
+1:
+    // Align RSP to 16 bytes for System V AMD64 ABI (72 + 8 = 80).
+    sub rsp, 8
     call zero_timer_irq_handler
+    add rsp, 8
+    test qword ptr [rsp + 80], 3
+    jz 2f
+    swapgs
+2:
     pop r11
     pop r10
     pop r9
@@ -178,7 +190,17 @@ zero_tlb_ipi_stub:
     push r9
     push r10
     push r11
+    test qword ptr [rsp + 80], 3
+    jz 1f
+    swapgs
+1:
+    sub rsp, 8
     call zero_tlb_ipi_handler
+    add rsp, 8
+    test qword ptr [rsp + 80], 3
+    jz 2f
+    swapgs
+2:
     pop r11
     pop r10
     pop r9
@@ -201,7 +223,17 @@ zero_lapic_timer_stub:
     push r9
     push r10
     push r11
+    test qword ptr [rsp + 80], 3
+    jz 1f
+    swapgs
+1:
+    sub rsp, 8
     call zero_lapic_timer_handler
+    add rsp, 8
+    test qword ptr [rsp + 80], 3
+    jz 2f
+    swapgs
+2:
     pop r11
     pop r10
     pop r9
@@ -216,6 +248,11 @@ zero_lapic_timer_stub:
 .global zero_pf_stub
 zero_pf_stub:
     cli
+    // Error-code frame: err at +0, RIP at +8, CS at +16.
+    test qword ptr [rsp + 16], 3
+    jz 1f
+    swapgs
+1:
     mov rdi, [rsp]
     mov rsi, cr2
     mov rdx, [rsp + 8]

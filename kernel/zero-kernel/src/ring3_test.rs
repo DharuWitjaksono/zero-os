@@ -102,6 +102,12 @@ zero_ring3_launch:
     push 0x002
     push rcx
     push rdi
+    // Clear user GS base (IA32_KERNEL_GS_BASE) before swapgs so Ring 3 never sees kernel PerCpu.
+    mov ecx, 0xC0000102
+    xor eax, eax
+    xor edx, edx
+    wrmsr
+    swapgs
     iretq
 1:
     pop r15
