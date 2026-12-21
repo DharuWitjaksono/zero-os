@@ -211,7 +211,31 @@ impl core::fmt::Write for PanicFbWriter {
     }
 }
 
-/// Paint the crimson panic banner and render `PanicInfo` (location + message) on bare-metal GOP.
+/// Append-only bare-metal GOP breadcrumb line (zero alloc, no formatting, never clears full screen).
+pub fn checkpoint(step: u32, label: &str) {
+    if !FB_READY.load(Ordering::Acquire) {
+        return;
+    }
+    let fb_info = unsafe { FB_INFO };
+    let y = 8u32.saturating_add(step.saturating_mul(18));
+    if y.saturating_add(16) > fb_info.height {
+        return;
+    }
+    let strip_w = fb_info.width.min(360);
+    fill_rect(0, y, strip_w, 16, COLOR_PANIC_BODY_BG);
+    let mut x = 8u32;
+    let step_x = (crate::fb_font::GLYPH_W + 1) * 2;
+    let max_x = strip_w.saturating_sub(8);
+    for b in label.bytes() {
+        if x.saturating_add(step_x) > max_x {
+            break;
+        }
+        draw_char(x, y + 1, b, 2, COLOR_PANIC_TEXT);
+        x = x.saturating_add(step_x);
+    }
+}
+
+/// Paint the crimson panic banner first, clear only the text band (`y = 64..360`), and render `PanicInfo`.
 pub fn paint_panic_info(info: &core::panic::PanicInfo<'_>) {
     use core::fmt::Write;
     if !FB_READY.load(Ordering::Acquire) {
@@ -219,7 +243,6 @@ pub fn paint_panic_info(info: &core::panic::PanicInfo<'_>) {
     }
     let fb_info = unsafe { FB_INFO };
     let bar_h = fb_info.height.min(64);
-    fill_rect(0, 0, fb_info.width, fb_info.height, COLOR_PANIC_BODY_BG);
     fill_rect(0, 0, fb_info.width, bar_h, COLOR_PANIC_BG);
     fill_rect(
         0,
@@ -240,12 +263,17 @@ pub fn paint_panic_info(info: &core::panic::PanicInfo<'_>) {
     };
     let _ = writeln!(header, "KERNEL PANIC");
 
+    let body_h = fb_info.height.saturating_sub(bar_h).min(296);
+    if body_h > 0 {
+        fill_rect(0, bar_h, fb_info.width, body_h, COLOR_PANIC_BODY_BG);
+    }
+
     let mut body = PanicFbWriter {
         x: 20,
         y: bar_h.saturating_add(20),
         margin_x: 20,
         max_x: fb_info.width.saturating_sub(20),
-        max_y: fb_info.height.saturating_sub(20),
+        max_y: bar_h.saturating_add(body_h).saturating_sub(12),
         scale: 2,
         color: COLOR_PANIC_TEXT,
     };
