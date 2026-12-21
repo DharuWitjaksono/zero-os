@@ -37,8 +37,17 @@ static mut IDT: Idt64 = Idt64::new();
 static TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
 static LAPIC_TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
+// Serializes concurrent shootdown initiators across CPUs; `zero_tlb_ipi_handler` never acquires it.
+static TLB_SHOOTDOWN_LOCK: sync::Spinlock<()> = sync::Spinlock::new(());
 static TLB_SHOOTDOWN_VA: AtomicU64 = AtomicU64::new(0);
 static TLB_SHOOTDOWN_ACKS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlbShootdownError {
+    LapicNotInitialized,
+    IpiFailed,
+    Timeout { acks: u64, expected: u64 },
+}
 
 extern "C" {
     static zero_exc_table: [u64; 32];
@@ -365,22 +374,30 @@ pub fn set_lapic_base(base: u64) {
 }
 
 /// Invalidate `va` on the local CPU and broadcast a TLB shootdown IPI (`0x40`) to all APs,
-/// waiting (bounded) until `expected_ap_count` acknowledgements arrive.
+/// serialized by `TLB_SHOOTDOWN_LOCK` and returning `Err` on timeout or IPI failure.
 ///
 /// # Safety
 /// `ACTIVE_LAPIC_BASE` must hold a valid mapped xAPIC base when `expected_ap_count > 0`,
 /// and all online APs must have interrupts enabled (`sti; hlt`) with the shared IDT loaded.
-pub unsafe fn trigger_tlb_shootdown(va: u64, expected_ap_count: usize) -> u64 {
+/// Must not be called from inside an interrupt handler or while holding another lock that
+/// `zero_tlb_ipi_handler` or an AP waiting on `TLB_SHOOTDOWN_LOCK` could contend on.
+pub unsafe fn trigger_tlb_shootdown(
+    va: u64,
+    expected_ap_count: usize,
+) -> Result<u64, TlbShootdownError> {
+    let _guard = TLB_SHOOTDOWN_LOCK.lock();
     asm!("invlpg [{}]", in(reg) va, options(nostack, preserves_flags));
     if expected_ap_count == 0 {
-        return 0;
+        return Ok(0);
     }
     let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
-    assert!(base != 0, "LAPIC base not set before TLB shootdown");
+    if base == 0 {
+        return Err(TlbShootdownError::LapicNotInitialized);
+    }
     TLB_SHOOTDOWN_VA.store(va, Ordering::Release);
     TLB_SHOOTDOWN_ACKS.store(0, Ordering::Release);
     lapic::send_fixed_ipi_all_excluding_self(base, TLB_SHOOTDOWN_VECTOR)
-        .expect("TLB shootdown IPI broadcast failed");
+        .map_err(|_| TlbShootdownError::IpiFailed)?;
 
     let target = expected_ap_count as u64;
     let mut spins = 0u32;
@@ -388,7 +405,14 @@ pub unsafe fn trigger_tlb_shootdown(va: u64, expected_ap_count: usize) -> u64 {
         core::hint::spin_loop();
         spins += 1;
     }
-    TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire)
+    let acks = TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire);
+    if acks < target {
+        return Err(TlbShootdownError::Timeout {
+            acks,
+            expected: target,
+        });
+    }
+    Ok(acks)
 }
 
 /// Verify the BSP Local APIC periodic timer (`LAPIC_TIMER_VECTOR = 0x41`) fires at least
