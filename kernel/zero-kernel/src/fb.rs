@@ -11,6 +11,8 @@ const COLOR_BOOT_BG: u32 = 0x001E_3A5F;
 const COLOR_BOOT_OK: u32 = 0x0016_A34A;
 const COLOR_PANIC_BG: u32 = 0x0099_1B1B;
 const COLOR_PANIC_BAR: u32 = 0x00FE_CACA;
+const COLOR_PANIC_BODY_BG: u32 = 0x000F_172A;
+const COLOR_PANIC_TEXT: u32 = 0x00F8_FAFC;
 
 /// Encode a `0x00RRGGBB` pixel into the framebuffer's native little-endian layout.
 #[inline]
@@ -149,13 +151,107 @@ pub fn paint_desktop_shell() -> bool {
     true
 }
 
-/// Paint a high-contrast crimson panic banner so bare-metal panics are visible without serial.
-pub fn paint_panic_banner() {
+fn draw_char(x0: u32, y0: u32, ch: u8, scale: u32, color: u32) {
+    let rows = crate::fb_font::glyph(ch);
+    for (row_idx, bits) in rows.iter().enumerate() {
+        for col_idx in 0..crate::fb_font::GLYPH_W {
+            if (bits & (1 << (crate::fb_font::GLYPH_W - 1 - col_idx))) != 0 {
+                fill_rect(
+                    x0.saturating_add(col_idx * scale),
+                    y0.saturating_add((row_idx as u32) * scale),
+                    scale,
+                    scale,
+                    color,
+                );
+            }
+        }
+    }
+}
+
+struct PanicFbWriter {
+    x: u32,
+    y: u32,
+    margin_x: u32,
+    max_x: u32,
+    max_y: u32,
+    scale: u32,
+    color: u32,
+}
+
+impl PanicFbWriter {
+    fn newline(&mut self) {
+        self.x = self.margin_x;
+        self.y = self
+            .y
+            .saturating_add((crate::fb_font::GLYPH_H + 3) * self.scale);
+    }
+}
+
+impl core::fmt::Write for PanicFbWriter {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let step_x = (crate::fb_font::GLYPH_W + 1) * self.scale;
+        for b in s.bytes() {
+            if b == b'\n' {
+                self.newline();
+                continue;
+            }
+            if b == b'\r' {
+                continue;
+            }
+            if self.x.saturating_add(step_x) > self.max_x {
+                self.newline();
+            }
+            if self.y.saturating_add(crate::fb_font::GLYPH_H * self.scale) > self.max_y {
+                break;
+            }
+            draw_char(self.x, self.y, b, self.scale, self.color);
+            self.x = self.x.saturating_add(step_x);
+        }
+        Ok(())
+    }
+}
+
+/// Paint the crimson panic banner and render `PanicInfo` (location + message) on bare-metal GOP.
+pub fn paint_panic_info(info: &core::panic::PanicInfo<'_>) {
+    use core::fmt::Write;
     if !FB_READY.load(Ordering::Acquire) {
         return;
     }
-    let info = unsafe { FB_INFO };
-    let bar_h = info.height.min(64);
-    fill_rect(0, 0, info.width, bar_h, COLOR_PANIC_BG);
-    fill_rect(0, bar_h.saturating_sub(4), info.width, 4, COLOR_PANIC_BAR);
+    let fb_info = unsafe { FB_INFO };
+    let bar_h = fb_info.height.min(64);
+    fill_rect(0, 0, fb_info.width, fb_info.height, COLOR_PANIC_BODY_BG);
+    fill_rect(0, 0, fb_info.width, bar_h, COLOR_PANIC_BG);
+    fill_rect(
+        0,
+        bar_h.saturating_sub(4),
+        fb_info.width,
+        4,
+        COLOR_PANIC_BAR,
+    );
+
+    let mut header = PanicFbWriter {
+        x: 20,
+        y: 18,
+        margin_x: 20,
+        max_x: fb_info.width.saturating_sub(20),
+        max_y: bar_h.saturating_sub(4),
+        scale: 3,
+        color: COLOR_PANIC_TEXT,
+    };
+    let _ = writeln!(header, "KERNEL PANIC");
+
+    let mut body = PanicFbWriter {
+        x: 20,
+        y: bar_h.saturating_add(20),
+        margin_x: 20,
+        max_x: fb_info.width.saturating_sub(20),
+        max_y: fb_info.height.saturating_sub(20),
+        scale: 2,
+        color: COLOR_PANIC_TEXT,
+    };
+    if let Some(loc) = info.location() {
+        let _ = writeln!(body, "at {}:{}:{}", loc.file(), loc.line(), loc.column());
+    }
+    let _ = writeln!(body);
+    let _ = writeln!(body, "{}", info.message());
 }

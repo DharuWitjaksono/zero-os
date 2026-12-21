@@ -6,6 +6,7 @@ mod ahci_test;
 mod arch_x86;
 mod cap_test;
 mod fb;
+mod fb_font;
 mod hipc_test;
 mod pci_test;
 mod percpu;
@@ -606,7 +607,10 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             efi_dir
         );
     } else {
+        #[cfg(feature = "qemu-debug-exit")]
         panic!("AHCI controller not found on PCIe Bus 0");
+        #[cfg(not(feature = "qemu-debug-exit"))]
+        serial::print_line("AHCI: not found (skip on bare-metal)");
     }
 
     if let Some(vnet) = pci_info.virtio_net {
@@ -700,7 +704,10 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             dhcp_gw[3]
         );
     } else {
+        #[cfg(feature = "qemu-debug-exit")]
         panic!("VirtIO-net controller not found on PCIe Bus 0");
+        #[cfg(not(feature = "qemu-debug-exit"))]
+        serial::print_line("NET: virtio-net not found (skip on bare-metal)");
     }
 
     // Ring 3 hardware isolation self-test (PML4[1], completely outside 4 GiB kernel identity map).
@@ -958,7 +965,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    fb::paint_panic_banner();
+    fb::paint_panic_info(info);
     serial::print_line("ZERO_KERNEL_PANIC");
     let _ = writeln!(serial::SerialPort, "PANIC: {info}");
     #[cfg(feature = "qemu-debug-exit")]
