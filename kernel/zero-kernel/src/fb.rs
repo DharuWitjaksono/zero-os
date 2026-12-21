@@ -144,6 +144,8 @@ pub fn paint_desktop_shell() -> bool {
         height: info.height,
     };
     zero_shell::render_shell(&state, &theme, &mut sink);
+    let oobe = zero_shell::oobe::OobeState::new();
+    zero_shell::oobe::render_oobe_panel(&oobe, &theme, &mut sink);
     true
 }
 

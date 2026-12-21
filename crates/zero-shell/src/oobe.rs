@@ -1,6 +1,9 @@
 //! 4-step OOBE (Out-of-Box Experience) state machine for the `desktop` profile.
 //! Follows `docs/design/aurora-v1.3/STAGE-06-ui-oobe.md` Section 2.
 
+use crate::{ShellTheme, TOP_STRIP_HEIGHT_PX};
+use zero_compositor::{PixelSink, Rect};
+
 /// Provisional touch gesture thresholds from AURORA v1.3 Section 3.2.
 pub const OOBE_PROVISIONAL_LONG_PRESS_MS: u16 = 300;
 pub const OOBE_PROVISIONAL_TOUCH_SLOP_PX: u16 = 8;
@@ -295,6 +298,52 @@ impl Default for OobeState {
     }
 }
 
+/// Render a minimal centered 4-step OOBE card inside the display work area (below the top strip).
+/// Uses `ShellTheme` tokens from `DESIGN.md` so OOBE stays decoupled from hardcoded colors.
+pub fn render_oobe_panel(state: &OobeState, theme: &ShellTheme, sink: &mut impl PixelSink) {
+    let w = sink.width();
+    let h = sink.height();
+    let work_y = TOP_STRIP_HEIGHT_PX.min(h);
+    let work_h = h.saturating_sub(work_y);
+    if w == 0 || work_h == 0 || state.completed || state.cancelled {
+        return;
+    }
+
+    let card_w = w.saturating_sub(48).min(560);
+    let card_h = work_h.saturating_sub(48).min(320);
+    let card_x = (w.saturating_sub(card_w)) / 2;
+    let card_y = work_y.saturating_add(work_h.saturating_sub(card_h) / 2);
+
+    let card = Rect::new(card_x as i32, card_y as i32, card_w, card_h);
+    if let Some((cx, cy, cw, ch)) = card.clip_to_viewport(w, h) {
+        sink.fill_rect(cx, cy, cw, ch, theme.anchor_border.as_u32());
+        if cw > 4 && ch > 4 {
+            sink.fill_rect(cx + 2, cy + 2, cw - 4, ch - 4, theme.anchor_bg.as_u32());
+        }
+        // Draw 4 step progress segments along the top of the card.
+        let inner_w = cw.saturating_sub(32);
+        let gap: u32 = 8;
+        let seg_w = inner_w.saturating_sub(gap * 3) / 4;
+        if seg_w > 0 && ch > 28 {
+            let sy = cy.saturating_add(16);
+            let active_idx = state.step.index();
+            let mut idx = 0;
+            while idx < 4 {
+                let sx = cx
+                    .saturating_add(16)
+                    .saturating_add((idx as u32).saturating_mul(seg_w.saturating_add(gap)));
+                let color = match idx.cmp(&active_idx) {
+                    core::cmp::Ordering::Equal => theme.ws_active,
+                    core::cmp::Ordering::Less => theme.ws_selected,
+                    core::cmp::Ordering::Greater => theme.ws_inactive,
+                };
+                sink.fill_rect(sx, sy, seg_w, 8, color.as_u32());
+                idx += 1;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,5 +428,49 @@ mod tests {
         assert_eq!(cfg.touch_slop_px, OOBE_PROVISIONAL_TOUCH_SLOP_PX);
         assert!(!cfg.set_profile_name(b""));
         assert!(!cfg.set_profile_name(&[b'a'; MAX_PROFILE_NAME_LEN + 1]));
+    }
+
+    #[test]
+    fn render_oobe_panel_draws_card_and_four_steps_only_when_active() {
+        struct CountSink {
+            w: u32,
+            h: u32,
+            count: usize,
+        }
+        impl PixelSink for CountSink {
+            fn width(&self) -> u32 {
+                self.w
+            }
+            fn height(&self) -> u32 {
+                self.h
+            }
+            fn fill_rect(&mut self, _x: u32, _y: u32, _w: u32, _h: u32, _color: u32) {
+                self.count += 1;
+            }
+        }
+
+        let theme = ShellTheme {
+            desktop_bg: zero_compositor::Color(0x00F4_EFEA),
+            strip_bg: zero_compositor::Color(0x00E8_E0D6),
+            ws_inactive: zero_compositor::Color(0x00DD_D3C7),
+            ws_active: zero_compositor::Color(0x00B8_5A3A),
+            ws_selected: zero_compositor::Color(0x005E_7A65),
+            ws_focus_ring: zero_compositor::Color(0x002B_211A),
+            anchor_bg: zero_compositor::Color(0x00FA_F7F3),
+            anchor_border: zero_compositor::Color(0x009E_8F80),
+        };
+        let mut sink = CountSink {
+            w: 1280,
+            h: 800,
+            count: 0,
+        };
+        let mut oobe = OobeState::new();
+        render_oobe_panel(&oobe, &theme, &mut sink);
+        assert_eq!(sink.count, 6); // border + inner + 4 progress segments
+
+        sink.count = 0;
+        oobe.cancelled = true;
+        render_oobe_panel(&oobe, &theme, &mut sink);
+        assert_eq!(sink.count, 0);
     }
 }
