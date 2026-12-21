@@ -15,8 +15,15 @@ pub const REG_EOI: usize = 0x0B0;
 pub const REG_SVR: usize = 0x0F0;
 pub const REG_ICR_LOW: usize = 0x300;
 pub const REG_ICR_HIGH: usize = 0x310;
+pub const REG_LVT_TIMER: usize = 0x320;
+pub const REG_TIMER_INIT: usize = 0x380;
+pub const REG_TIMER_CUR: usize = 0x390;
+pub const REG_TIMER_DIV: usize = 0x3E0;
 
 pub const SVR_ENABLE: u32 = 1 << 8;
+pub const LVT_MASKED: u32 = 1 << 16;
+pub const LVT_TIMER_PERIODIC: u32 = 1 << 17;
+pub const TIMER_DIV_16: u32 = 0x3;
 pub const ICR_DELIVERY_FIXED: u32 = 0b000 << 8;
 pub const ICR_DELIVERY_INIT: u32 = 0b101 << 8;
 pub const ICR_DELIVERY_STARTUP: u32 = 0b110 << 8;
@@ -139,6 +146,33 @@ pub unsafe fn enable(base: u64, spurious_vector: u8) -> Result<(), LapicError> {
 pub unsafe fn eoi(base: u64) -> Result<(), LapicError> {
     validate_base(base)?;
     write_reg(base, REG_EOI, 0);
+    Ok(())
+}
+
+/// Start the Local APIC timer in periodic mode with divider 16 on `vector`.
+///
+/// # Safety
+/// `base` must point to a mapped, page-aligned xAPIC MMIO page.
+pub unsafe fn start_periodic_timer(
+    base: u64,
+    vector: u8,
+    init_count: u32,
+) -> Result<(), LapicError> {
+    validate_base(base)?;
+    write_reg(base, REG_TIMER_DIV, TIMER_DIV_16);
+    write_reg(base, REG_LVT_TIMER, LVT_TIMER_PERIODIC | (vector as u32));
+    write_reg(base, REG_TIMER_INIT, init_count);
+    Ok(())
+}
+
+/// Stop and mask the Local APIC timer.
+///
+/// # Safety
+/// `base` must point to a mapped, page-aligned xAPIC MMIO page.
+pub unsafe fn stop_timer(base: u64) -> Result<(), LapicError> {
+    validate_base(base)?;
+    write_reg(base, REG_TIMER_INIT, 0);
+    write_reg(base, REG_LVT_TIMER, LVT_MASKED);
     Ok(())
 }
 

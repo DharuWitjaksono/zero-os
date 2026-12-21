@@ -20,6 +20,8 @@ const PIT_CH0_DATA: u16 = 0x40;
 
 const DOUBLE_FAULT_STACK_SIZE: usize = 16 * 1024;
 const TARGET_TIMER_HZ: u32 = 100;
+pub const TLB_SHOOTDOWN_VECTOR: u8 = 0x40;
+pub const LAPIC_TIMER_VECTOR: u8 = 0x41;
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone)]
@@ -33,10 +35,16 @@ static mut GDT_LIST: [Gdt64; MAX_CPUS] = [const { Gdt64::new() }; MAX_CPUS];
 static mut IDT: Idt64 = Idt64::new();
 
 static TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
+static LAPIC_TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
+static ACTIVE_LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
+static TLB_SHOOTDOWN_VA: AtomicU64 = AtomicU64::new(0);
+static TLB_SHOOTDOWN_ACKS: AtomicU64 = AtomicU64::new(0);
 
 extern "C" {
     static zero_exc_table: [u64; 32];
     fn zero_timer_irq_stub();
+    fn zero_tlb_ipi_stub();
+    fn zero_lapic_timer_stub();
     fn zero_pf_stub();
 }
 
@@ -159,6 +167,52 @@ zero_timer_irq_stub:
     pop rax
     iretq
 
+.global zero_tlb_ipi_stub
+zero_tlb_ipi_stub:
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    call zero_tlb_ipi_handler
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    iretq
+
+.global zero_lapic_timer_stub
+zero_lapic_timer_stub:
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    call zero_lapic_timer_handler
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    iretq
+
 .global zero_pf_stub
 zero_pf_stub:
     cli
@@ -240,6 +294,85 @@ extern "sysv64" fn zero_timer_irq_handler() {
     unsafe {
         outb(PIC1_CMD, PIC_EOI);
     }
+}
+
+#[no_mangle]
+extern "sysv64" fn zero_tlb_ipi_handler() {
+    let va = TLB_SHOOTDOWN_VA.load(Ordering::Acquire);
+    unsafe {
+        asm!("invlpg [{}]", in(reg) va, options(nostack, preserves_flags));
+    }
+    TLB_SHOOTDOWN_ACKS.fetch_add(1, Ordering::Release);
+    let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
+    if base != 0 {
+        unsafe {
+            let _ = lapic::eoi(base);
+        }
+    }
+}
+
+#[no_mangle]
+extern "sysv64" fn zero_lapic_timer_handler() {
+    LAPIC_TIMER_TICKS.fetch_add(1, Ordering::Relaxed);
+    let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
+    if base != 0 {
+        unsafe {
+            let _ = lapic::eoi(base);
+        }
+    }
+}
+
+/// Record the validated identity-mapped xAPIC MMIO base for EOI and IPI helpers.
+pub fn set_lapic_base(base: u64) {
+    ACTIVE_LAPIC_BASE.store(base, Ordering::Release);
+}
+
+/// Invalidate `va` on the local CPU and broadcast a TLB shootdown IPI (`0x40`) to all APs,
+/// waiting (bounded) until `expected_ap_count` acknowledgements arrive.
+///
+/// # Safety
+/// `ACTIVE_LAPIC_BASE` must hold a valid mapped xAPIC base when `expected_ap_count > 0`,
+/// and all online APs must have interrupts enabled (`sti; hlt`) with the shared IDT loaded.
+pub unsafe fn trigger_tlb_shootdown(va: u64, expected_ap_count: usize) -> u64 {
+    asm!("invlpg [{}]", in(reg) va, options(nostack, preserves_flags));
+    if expected_ap_count == 0 {
+        return 0;
+    }
+    let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
+    assert!(base != 0, "LAPIC base not set before TLB shootdown");
+    TLB_SHOOTDOWN_VA.store(va, Ordering::Release);
+    TLB_SHOOTDOWN_ACKS.store(0, Ordering::Release);
+    lapic::send_fixed_ipi_all_excluding_self(base, TLB_SHOOTDOWN_VECTOR)
+        .expect("TLB shootdown IPI broadcast failed");
+
+    let target = expected_ap_count as u64;
+    let mut spins = 0u32;
+    while TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire) < target && spins < 10_000_000 {
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire)
+}
+
+/// Verify the BSP Local APIC periodic timer (`LAPIC_TIMER_VECTOR = 0x41`) fires at least
+/// 3 ticks, then stop and mask it.
+///
+/// # Safety
+/// `lapic_base` must be the validated identity-mapped xAPIC MMIO page.
+pub unsafe fn verify_bsp_lapic_timer(lapic_base: u64) -> u64 {
+    ACTIVE_LAPIC_BASE.store(lapic_base, Ordering::Release);
+    LAPIC_TIMER_TICKS.store(0, Ordering::Release);
+    lapic::start_periodic_timer(lapic_base, LAPIC_TIMER_VECTOR, 100_000)
+        .expect("LAPIC periodic timer start failed");
+    asm!("sti", options(nomem, nostack));
+    let mut loops = 0u32;
+    while LAPIC_TIMER_TICKS.load(Ordering::Relaxed) < 3 && loops < 1_000 {
+        asm!("hlt", options(nomem, nostack));
+        loops += 1;
+    }
+    asm!("cli", options(nomem, nostack));
+    let _ = lapic::stop_timer(lapic_base);
+    LAPIC_TIMER_TICKS.load(Ordering::Relaxed)
 }
 
 unsafe fn remap_pic_and_unmask_timer() {
@@ -384,6 +517,22 @@ unsafe fn init_shared_idt() {
         0,
     )
     .expect("IDT timer gate install failed");
+
+    idt.set_interrupt_gate(
+        TLB_SHOOTDOWN_VECTOR,
+        zero_tlb_ipi_stub as *const () as u64,
+        KERNEL_CODE_SELECTOR,
+        0,
+    )
+    .expect("IDT TLB shootdown gate install failed");
+
+    idt.set_interrupt_gate(
+        LAPIC_TIMER_VECTOR,
+        zero_lapic_timer_stub as *const () as u64,
+        KERNEL_CODE_SELECTOR,
+        0,
+    )
+    .expect("IDT LAPIC timer gate install failed");
 
     load_shared_idt();
 }

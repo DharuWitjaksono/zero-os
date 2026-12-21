@@ -148,9 +148,10 @@ extern "sysv64" fn ap_entry(cpu_id: u64, apic_id: u64) -> ! {
     AP_READY.store(true, Ordering::Release);
     bump_counters(cpu_id as usize);
     loop {
-        // SAFETY: AP completed its SMP self-test and parks cleanly.
+        // Keep interrupts enabled so APs service fixed-vector TLB shootdown IPIs (`0x40`).
+        // SAFETY: AP completed its SMP self-test and parks cleanly with shared IDT loaded.
         unsafe {
-            core::arch::asm!("cli; hlt", options(nomem, nostack));
+            core::arch::asm!("sti; hlt", options(nomem, nostack));
         }
     }
 }
@@ -216,6 +217,7 @@ pub unsafe fn bring_up_aps(
     pml4_phys: u64,
 ) -> SmpResult {
     LAPIC_BASE.store(lapic_base, Ordering::Release);
+    arch_x86::set_lapic_base(lapic_base);
     SMP_COUNTER.store(0, Ordering::Release);
     SMP_DONE_MASK.store(0, Ordering::Release);
     *SMP_LOCK.lock() = 0;

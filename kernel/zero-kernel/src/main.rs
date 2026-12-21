@@ -546,6 +546,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             assert_eq!(entry.flags() & PageFlags::WRITABLE, 0);
             assert_eq!(entry.flags() & nx_flag, nx_flag);
         }
+        let expected_aps = smp_res.online_cpus.saturating_sub(1);
+        let tlb_acks =
+            unsafe { arch_x86::trigger_tlb_shootdown(smp::TRAMPOLINE_PHYS, expected_aps) };
+        assert_eq!(
+            tlb_acks, expected_aps as u64,
+            "TLB shootdown ACK mismatch across APs"
+        );
+        let lapic_ticks = unsafe { arch_x86::verify_bsp_lapic_timer(lapic_addr) };
+        assert!(lapic_ticks >= 3, "BSP LAPIC timer did not fire 3 ticks");
         let _ = writeln!(
             serial::SerialPort,
             "SMP: online={} madt={} atomic_cnt={} lock_cnt={} ap_ok={} ok",
@@ -554,6 +563,13 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             smp_res.atomic_count,
             smp_res.lock_count,
             ap_ok
+        );
+        let _ = writeln!(
+            serial::SerialPort,
+            "TLB_LAPIC: tlb_acks={} expected={} lapic_ticks={} ok",
+            tlb_acks,
+            expected_aps,
+            lapic_ticks
         );
     }
 
