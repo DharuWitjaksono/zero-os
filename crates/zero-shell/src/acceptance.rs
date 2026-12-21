@@ -72,6 +72,14 @@ pub enum FocusTarget {
     WindowPreview(u32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrowDirection {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
 /// Minimal state model for Overview focus, nested Context Anchor menu,
 /// multi-monitor global workspace, and hot-unplug clamping.
 pub struct OverviewModel {
@@ -274,6 +282,61 @@ impl OverviewModel {
         }
         None
     }
+
+    /// KB-05: move focus spatially to the nearest window preview in `dir`
+    /// within the active workspace (center-to-center Manhattan distance).
+    pub fn move_preview_focus(&mut self, dir: ArrowDirection) -> bool {
+        if !self.overview_open {
+            return false;
+        }
+        let current_id = match self.focus {
+            Some(FocusTarget::WindowPreview(id)) => id,
+            _ => return false,
+        };
+        let cur = match self.find_window(current_id) {
+            Some(w) => w,
+            None => return false,
+        };
+        let cur_cx = cur.rect.x.saturating_add((cur.rect.w / 2) as i32);
+        let cur_cy = cur.rect.y.saturating_add((cur.rect.h / 2) as i32);
+
+        let mut best: Option<(u32, u64)> = None;
+        let mut i = 0;
+        while i < MAX_WINDOWS {
+            if let Some(cand) = self.windows[i] {
+                if cand.id != current_id && cand.workspace == self.active_workspace {
+                    let cx = cand.rect.x.saturating_add((cand.rect.w / 2) as i32);
+                    let cy = cand.rect.y.saturating_add((cand.rect.h / 2) as i32);
+                    let dx = (cx as i64) - (cur_cx as i64);
+                    let dy = (cy as i64) - (cur_cy as i64);
+                    let in_dir = match dir {
+                        ArrowDirection::Left => dx < 0,
+                        ArrowDirection::Right => dx > 0,
+                        ArrowDirection::Up => dy < 0,
+                        ArrowDirection::Down => dy > 0,
+                    };
+                    if in_dir {
+                        let score = dx.unsigned_abs().saturating_add(dy.unsigned_abs());
+                        let is_better = match best {
+                            Some((_, best_score)) => score < best_score,
+                            None => true,
+                        };
+                        if is_better {
+                            best = Some((cand.id, score));
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+
+        if let Some((next_id, _)) = best {
+            self.focus = Some(FocusTarget::WindowPreview(next_id));
+            true
+        } else {
+            false
+        }
+    }
 }
 
 #[cfg(test)]
@@ -316,6 +379,39 @@ mod tests {
         assert_eq!(m.focus, Some(FocusTarget::WindowPreview(10)));
         m.open_overview(None);
         assert_eq!(m.focus, Some(FocusTarget::WorkspaceStrip(1)));
+    }
+
+    #[test]
+    fn kb_05_spatial_preview_grid_navigation() {
+        let mut m = OverviewModel::new(1);
+        m.add_window(WindowEntry {
+            id: 1,
+            workspace: 1,
+            display_id: 0,
+            rect: Rect::new(0, 0, 200, 100),
+        });
+        m.add_window(WindowEntry {
+            id: 2,
+            workspace: 1,
+            display_id: 0,
+            rect: Rect::new(300, 0, 200, 100),
+        });
+        m.add_window(WindowEntry {
+            id: 3,
+            workspace: 1,
+            display_id: 0,
+            rect: Rect::new(0, 200, 200, 100),
+        });
+        m.open_overview(Some(1));
+        assert!(m.move_preview_focus(ArrowDirection::Right));
+        assert_eq!(m.focus, Some(FocusTarget::WindowPreview(2)));
+        assert!(m.move_preview_focus(ArrowDirection::Left));
+        assert_eq!(m.focus, Some(FocusTarget::WindowPreview(1)));
+        assert!(m.move_preview_focus(ArrowDirection::Down));
+        assert_eq!(m.focus, Some(FocusTarget::WindowPreview(3)));
+        assert!(m.move_preview_focus(ArrowDirection::Up));
+        assert_eq!(m.focus, Some(FocusTarget::WindowPreview(1)));
+        assert!(!m.move_preview_focus(ArrowDirection::Left));
     }
 
     #[test]
