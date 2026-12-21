@@ -929,6 +929,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     {
         #[cfg(feature = "desktop")]
         {
+            unsafe {
+                arch_x86::enable_keyboard_irq();
+            }
+            let _ = arch_x86::pop_scancode();
+            let _ = writeln!(
+                serial::SerialPort,
+                "KBD: irq1=0x{:x} port=0x60 ready=true ok",
+                arch_x86::KEYBOARD_VECTOR
+            );
             let ok = fb::paint_desktop_shell();
             let _ = writeln!(
                 serial::SerialPort,

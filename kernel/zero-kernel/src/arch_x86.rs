@@ -8,6 +8,8 @@ use core::fmt::Write;
 use core::mem::size_of;
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "desktop")]
+use core::sync::atomic::{AtomicU8, AtomicUsize};
 
 const PIC1_CMD: u16 = 0x20;
 const PIC1_DATA: u16 = 0x21;
@@ -22,6 +24,12 @@ const DOUBLE_FAULT_STACK_SIZE: usize = 16 * 1024;
 const TARGET_TIMER_HZ: u32 = 100;
 pub const TLB_SHOOTDOWN_VECTOR: u8 = 0x40;
 pub const LAPIC_TIMER_VECTOR: u8 = 0x41;
+#[cfg(feature = "desktop")]
+pub const KEYBOARD_VECTOR: u8 = PIC1_OFFSET + 1;
+#[cfg(feature = "desktop")]
+const PS2_DATA_PORT: u16 = 0x60;
+#[cfg(feature = "desktop")]
+const KBD_RING_SIZE: usize = 16;
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone)]
@@ -42,6 +50,12 @@ static ACTIVE_LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
 static TLB_SHOOTDOWN_LOCK: sync::Spinlock<()> = sync::Spinlock::new(());
 static TLB_SHOOTDOWN_VA: AtomicU64 = AtomicU64::new(0);
 static TLB_SHOOTDOWN_ACKS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "desktop")]
+static KBD_RING: [AtomicU8; KBD_RING_SIZE] = [const { AtomicU8::new(0) }; KBD_RING_SIZE];
+#[cfg(feature = "desktop")]
+static KBD_HEAD: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "desktop")]
+static KBD_TAIL: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TlbShootdownError {
@@ -53,6 +67,8 @@ pub enum TlbShootdownError {
 extern "C" {
     static zero_exc_table: [u64; 32];
     fn zero_timer_irq_stub();
+    #[cfg(feature = "desktop")]
+    fn zero_keyboard_irq_stub();
     fn zero_tlb_ipi_stub();
     fn zero_lapic_timer_stub();
     fn zero_pf_stub();
@@ -278,6 +294,89 @@ zero_pf_stub:
 #[inline]
 unsafe fn outb(port: u16, val: u8) {
     asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
+}
+
+#[cfg(feature = "desktop")]
+#[inline]
+unsafe fn inb(port: u16) -> u8 {
+    let val: u8;
+    asm!("in al, dx", in("dx") port, out("al") val, options(nomem, nostack, preserves_flags));
+    val
+}
+
+#[cfg(feature = "desktop")]
+global_asm!(
+    r#"
+.section .text
+.global zero_keyboard_irq_stub
+zero_keyboard_irq_stub:
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    test qword ptr [rsp + 80], 3
+    jz 1f
+    swapgs
+1:
+    sub rsp, 8
+    call zero_keyboard_irq_handler
+    add rsp, 8
+    test qword ptr [rsp + 80], 3
+    jz 2f
+    swapgs
+2:
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    iretq
+"#
+);
+
+#[cfg(feature = "desktop")]
+#[no_mangle]
+extern "sysv64" fn zero_keyboard_irq_handler() {
+    let scancode = unsafe { inb(PS2_DATA_PORT) };
+    let head = KBD_HEAD.load(Ordering::Relaxed);
+    let next = (head + 1) % KBD_RING_SIZE;
+    if next != KBD_TAIL.load(Ordering::Acquire) {
+        KBD_RING[head].store(scancode, Ordering::Relaxed);
+        KBD_HEAD.store(next, Ordering::Release);
+    }
+    unsafe {
+        outb(PIC1_CMD, PIC_EOI);
+    }
+}
+
+/// Pop the oldest PS/2 Scancode Set 1 byte captured by IRQ1 (`0x21`), if any.
+#[cfg(feature = "desktop")]
+pub fn pop_scancode() -> Option<u8> {
+    let tail = KBD_TAIL.load(Ordering::Relaxed);
+    if tail == KBD_HEAD.load(Ordering::Acquire) {
+        return None;
+    }
+    let scancode = KBD_RING[tail].load(Ordering::Relaxed);
+    KBD_TAIL.store((tail + 1) % KBD_RING_SIZE, Ordering::Release);
+    Some(scancode)
+}
+
+/// Unmask IRQ1 (PS/2 keyboard) alongside IRQ0 (PIT timer) on the master PIC.
+///
+/// # Safety
+/// Must be called on the BSP after `init_shared_idt` has installed `KEYBOARD_VECTOR`.
+#[cfg(feature = "desktop")]
+pub unsafe fn enable_keyboard_irq() {
+    outb(PIC1_DATA, 0xFC);
 }
 
 #[inline]
@@ -614,6 +713,15 @@ unsafe fn init_shared_idt() {
         0,
     )
     .expect("IDT timer gate install failed");
+
+    #[cfg(feature = "desktop")]
+    idt.set_interrupt_gate(
+        KEYBOARD_VECTOR,
+        zero_keyboard_irq_stub as *const () as u64,
+        KERNEL_CODE_SELECTOR,
+        0,
+    )
+    .expect("IDT keyboard gate install failed");
 
     idt.set_interrupt_gate(
         TLB_SHOOTDOWN_VECTOR,
