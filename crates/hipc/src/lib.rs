@@ -11,6 +11,7 @@ pub enum HipcError {
     DataTooLarge,
     TooManyHandles,
     InvalidMagic,
+    InvalidReserved,
     TruncatedBuffer,
 }
 
@@ -96,6 +97,8 @@ pub fn encode_into(
     }
 
     buf.bytes[off..off + data.len()].copy_from_slice(data);
+    // Clear trailing bytes so stale data from previous messages cannot leak across trust boundaries.
+    buf.bytes[total..TLS_IPC_SIZE].fill(0);
     Ok(total)
 }
 
@@ -114,6 +117,9 @@ pub fn decode_from(buf: &TlsIpcBuffer) -> Result<HipcMessage<'_>, HipcError> {
     let data_len = u16::from_le_bytes([buf.bytes[8], buf.bytes[9]]) as usize;
     let handle_count = buf.bytes[10] as usize;
     let flags = buf.bytes[11];
+    if buf.bytes[12..16] != [0, 0, 0, 0] {
+        return Err(HipcError::InvalidReserved);
+    }
 
     if handle_count > MAX_HANDLES {
         return Err(HipcError::TooManyHandles);
@@ -212,5 +218,12 @@ mod tests {
         encode_into(&mut buf, 1, 0, b"hi", &[]).unwrap();
         buf.bytes[8..10].copy_from_slice(&((MAX_INLINE_DATA + 1) as u16).to_le_bytes());
         assert_eq!(decode_from(&buf), Err(HipcError::DataTooLarge));
+
+        // Tail zeroing clears stale bytes from prior longer messages, and non-zero reserved fails.
+        buf.bytes.fill(0xEE);
+        let written = encode_into(&mut buf, 2, 0, b"ok", &[]).unwrap();
+        assert!(buf.bytes[written..TLS_IPC_SIZE].iter().all(|&b| b == 0));
+        buf.bytes[12] = 1;
+        assert_eq!(decode_from(&buf), Err(HipcError::InvalidReserved));
     }
 }

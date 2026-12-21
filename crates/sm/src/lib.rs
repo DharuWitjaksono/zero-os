@@ -104,7 +104,10 @@ impl<const MAX_SERVICES: usize> ServiceRegistry<MAX_SERVICES> {
         name: &str,
         service_obj: KernelObjectId,
     ) -> Result<Handle, SmError> {
-        table.resolve(caller, Rights::WRITE)?;
+        let (_, caller_kind, _) = table.resolve(caller, Rights::WRITE)?;
+        if caller_kind != ObjectKind::Process {
+            return Err(SmError::Cap(CapError::AccessDenied));
+        }
         let name_bytes = validate_name(name)?;
         if service_obj.0 == 0 {
             return Err(SmError::InvalidObjectId);
@@ -175,7 +178,10 @@ impl<const MAX_SERVICES: usize> ServiceRegistry<MAX_SERVICES> {
         caller: Handle,
         name: &str,
     ) -> Result<(), SmError> {
-        table.resolve(caller, Rights::WRITE)?;
+        let (_, caller_kind, _) = table.resolve(caller, Rights::WRITE)?;
+        if caller_kind != ObjectKind::Process {
+            return Err(SmError::Cap(CapError::AccessDenied));
+        }
         let name_bytes = validate_name(name)?;
         let entry = self
             .entries
@@ -230,10 +236,18 @@ mod tests {
                 Rights::READ.union(Rights::WRITE)
             ))
         );
-        // Client handle must be attenuated (cannot duplicate).
+        // Client handle must be attenuated (cannot duplicate) and cannot unregister services.
         assert_eq!(
             table.resolve(svc_h, Rights::DUPLICATE),
             Err(CapError::AccessDenied)
+        );
+        assert_eq!(
+            sm.unregister_service(&table, svc_h, "fs:root"),
+            Err(SmError::Cap(CapError::AccessDenied))
+        );
+        assert_eq!(
+            sm.register_service(&mut table, svc_h, "evil:svc", KernelObjectId(101)),
+            Err(SmError::Cap(CapError::AccessDenied))
         );
 
         sm.unregister_service(&table, admin, "fs:root").unwrap();
