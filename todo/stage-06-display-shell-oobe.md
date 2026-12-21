@@ -21,7 +21,7 @@ Status: **Planned** (design spec v1.3 imported as `PROPOSED`; Visual Lock `PENDI
 - [x] Add `STAGE-06-ui-oobe.md` (4-step OOBE, Quick Settings, Snap Layouts) and global shortcut map (Sections 02, 03, 10 — no default Move Window chord).
 - [ ] Optionally commit companion `*.png`/`*.svg` validation boards under `docs/design/aurora-v1.3/` and diff final SVG hex tokens against `DESIGN.md`.
 - [x] Separate `desktop` image profile from `minimal` (Cargo features in `zero-kernel`).
-- [ ] Implement `zero-compositor` + `zero-shell` (target `< 50 MB RAM`), keeping Quick Settings and Notifications out of Workspace Overview.
-- [ ] Implement 4-step OOBE, Quick Settings, and Snap Layouts.
-- [ ] Run Workspace Overview acceptance matrix (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust UI build.
+- [ ] Implement `zero-compositor` + `zero-shell` (target `< 50 MB RAM`), keeping Quick Settings and Notifications out of Workspace Overview. *(GOP smoke boot validated in `d74611b` / `50754445509`; Quick Settings boundary model added in `52e9e23`)*
+- [x] Add `#![no_std]` host-tested state models for 4-step OOBE (`ce36f66`, run `50759128513`) and Snap Layouts / Quick Settings (`52e9e23`, CI pending). *(Runtime UI wiring pending)*
+- [ ] Run Workspace Overview acceptance matrix (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust UI build. *(Host model tests added for `KB-01..02`, `KB-06..08`, `MM-01..04`, `DPI-01..04` in `d6bfe65`, run `50759432588`; `KB-05`, `TC-01..07`, `AX-01..03` & hardware/runtime cases remain `NOT TESTED`)*
 - [ ] **Bare-metal gate:** pass USB boot on real hardware before marking Stage 6 complete.
