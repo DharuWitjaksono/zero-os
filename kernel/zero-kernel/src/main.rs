@@ -765,7 +765,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         const PROC_B_MAGIC: u64 = 0xB00B_5EED_1234_5678u64;
 
         let kernel_pml4 = read_cr3() & ADDR_MASK;
-        let (proc_a_pml4, proc_b_pml4, b_secret_phys) = {
+        let (proc_a_pml4, proc_b_pml4, b_code_phys, b_secret_phys) = {
             let mut pmm = PMM.lock();
             let proc_a_pml4 = pmm.alloc_frame().expect("PMM alloc proc A PML4 failed");
             let proc_b_pml4 = pmm.alloc_frame().expect("PMM alloc proc B PML4 failed");
@@ -853,7 +853,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 translate(proc_b_pml4, PROC_B_SECRET_VA, &mut p2v),
                 Some(b_secret_phys)
             );
-            (proc_a_pml4, proc_b_pml4, b_secret_phys)
+            (proc_a_pml4, proc_b_pml4, b_code_phys, b_secret_phys)
         };
 
         assert_ne!(proc_a_pml4, kernel_pml4);
@@ -898,6 +898,25 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             proc_b_pml4,
             res_a.pf_err,
             b_intact
+        );
+
+        // Stage 6 PR 4: dynamic Ring 3 IRQ preemption proof (RFLAGS = 0x202, IF = 1).
+        // Reuses Process B's user code page and stack under CR3_B to prove swapgs + 16-byte
+        // aligned LAPIC timer (0x41) entry/exit directly from CPL=3 before SYS_EXIT (nr = 4).
+        core::ptr::write_bytes(b_code_phys as *mut u8, 0, PAGE_SIZE as usize);
+        let irq_code = slice::from_raw_parts_mut(b_code_phys as *mut u8, PAGE_SIZE as usize);
+        ring3_test::write_user_irq_wait_stub(irq_code);
+        write_cr3(proc_b_pml4);
+        let from_cpl3 = ring3_test::run_ring3_irq_probe(PROC_CODE_VA, PROC_STACK_VA + PAGE_SIZE);
+        write_cr3(kernel_pml4);
+        assert!(
+            from_cpl3 >= 1,
+            "LAPIC timer (0x41) never preempted Ring 3 (IF = 1)"
+        );
+        let _ = writeln!(
+            serial::SerialPort,
+            "RING3_IRQ: from_cpl3={} exit_clean=true ok",
+            from_cpl3
         );
     }
 

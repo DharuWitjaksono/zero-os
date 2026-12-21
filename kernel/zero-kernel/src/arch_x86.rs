@@ -36,6 +36,7 @@ static mut IDT: Idt64 = Idt64::new();
 
 static TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
 static LAPIC_TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
+static LAPIC_TIMER_FROM_RING3: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
 // Serializes concurrent shootdown initiators across CPUs; `zero_tlb_ipi_handler` never acquires it.
 static TLB_SHOOTDOWN_LOCK: sync::Spinlock<()> = sync::Spinlock::new(());
@@ -235,14 +236,18 @@ zero_lapic_timer_stub:
     test qword ptr [rsp + 80], 3
     jz 1f
     swapgs
+    mov rdi, 1
+    jmp 2f
 1:
+    xor edi, edi
+2:
     sub rsp, 8
     call zero_lapic_timer_handler
     add rsp, 8
     test qword ptr [rsp + 80], 3
-    jz 2f
+    jz 3f
     swapgs
-2:
+3:
     pop r11
     pop r10
     pop r9
@@ -358,13 +363,44 @@ extern "sysv64" fn zero_tlb_ipi_handler() {
 }
 
 #[no_mangle]
-extern "sysv64" fn zero_lapic_timer_handler() {
+extern "sysv64" fn zero_lapic_timer_handler(from_ring3: u64) {
     LAPIC_TIMER_TICKS.fetch_add(1, Ordering::Relaxed);
+    if from_ring3 != 0 {
+        LAPIC_TIMER_FROM_RING3.fetch_add(1, Ordering::Release);
+    }
     let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
     if base != 0 {
         unsafe {
             let _ = lapic::eoi(base);
         }
+    }
+}
+
+/// Return how many LAPIC timer interrupts (`0x41`) were taken directly from CPL=3 (`cs & 3 == 3`).
+pub fn ring3_lapic_timer_ticks() -> u64 {
+    LAPIC_TIMER_FROM_RING3.load(Ordering::Acquire)
+}
+
+/// Start the BSP LAPIC periodic timer (`0x41`) for dynamic Ring 3 (`IF = 1`) preemption verification.
+///
+/// # Safety
+/// `ACTIVE_LAPIC_BASE` must hold a valid mapped xAPIC MMIO page.
+pub unsafe fn start_ring3_irq_timer() {
+    let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
+    assert!(base != 0, "LAPIC base not set before Ring 3 IRQ probe");
+    LAPIC_TIMER_FROM_RING3.store(0, Ordering::Release);
+    lapic::start_periodic_timer(base, LAPIC_TIMER_VECTOR, 100_000)
+        .expect("LAPIC periodic timer start failed for Ring 3 IRQ probe");
+}
+
+/// Stop and mask the BSP LAPIC timer after the Ring 3 (`IF = 1`) preemption probe finishes.
+///
+/// # Safety
+/// `ACTIVE_LAPIC_BASE` must hold a valid mapped xAPIC MMIO page.
+pub unsafe fn stop_ring3_irq_timer() {
+    let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
+    if base != 0 {
+        let _ = lapic::stop_timer(base);
     }
 }
 

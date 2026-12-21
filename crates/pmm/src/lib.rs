@@ -19,7 +19,7 @@ pub enum PmmError {
 /// - `1` = free frame (usable and unallocated)
 /// - `0` = allocated / reserved / outside bitmap range
 ///
-/// Use `WORDS = 16_384` (128 KiB in `.bss`) to cover 4 GiB of physical RAM.
+/// Use `WORDS = 16_384` (256 KiB in `.bss` across `free_bitmap` and `usable_bitmap`) to cover 4 GiB of physical RAM.
 pub struct BitmapPmm<const WORDS: usize> {
     free_bitmap: [u64; WORDS],
     usable_bitmap: [u64; WORDS],

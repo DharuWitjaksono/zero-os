@@ -49,7 +49,13 @@ pub struct ProcReadResult {
 
 extern "C" {
     fn zero_syscall_entry();
-    fn zero_ring3_launch(user_rip: u64, user_rsp: u64, user_ss: u64, user_cs: u64);
+    fn zero_ring3_launch(
+        user_rip: u64,
+        user_rsp: u64,
+        user_ss: u64,
+        user_cs: u64,
+        user_rflags: u64,
+    );
     fn zero_ring3_resume();
 }
 
@@ -99,7 +105,7 @@ zero_ring3_launch:
     mov gs:[48], rax
     push rdx
     push rsi
-    push 0x002
+    push r8
     push rcx
     push rdi
     // Clear user GS base (IA32_KERNEL_GS_BASE) before swapgs so Ring 3 never sees kernel PerCpu.
@@ -160,6 +166,7 @@ extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64, arg1: u64) -> u64 {
                 SYSCALL_ERR_BAD_PTR
             }
         }
+        5 => arch_x86::ring3_lapic_timer_ticks(),
         _ => 0xFFFF_FFFF_FFFF_FFFFu64,
     }
 }
@@ -272,6 +279,7 @@ pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -
         user_stack_top,
         USER_DATA_SELECTOR as u64,
         USER_CODE_SELECTOR as u64,
+        0x002,
     );
 
     Ring3Result {
@@ -334,6 +342,7 @@ pub unsafe fn run_ring3_read_probe(
         user_stack_top,
         USER_DATA_SELECTOR as u64,
         USER_CODE_SELECTOR as u64,
+        0x002,
     );
 
     RING3_PF_EXPECT_VA.store(0, Ordering::Release);
@@ -342,4 +351,52 @@ pub unsafe fn run_ring3_read_probe(
         pf_err: RING3_PF_ERR.load(Ordering::Acquire),
         pf_caught: RING3_PF_CAUGHT.load(Ordering::Acquire) == 1,
     }
+}
+
+/// Build a Ring 3 stub that polls `SYS_GET_RING3_IRQ_COUNT` (`nr = 5`) with `IF = 1`
+/// until at least one LAPIC timer interrupt (`0x41`) preempts CPL=3 (or 500k iterations),
+/// reports the count via `SYS_REPORT` (`nr = 2`), and exits cleanly via `SYS_EXIT` (`nr = 4`).
+pub fn write_user_irq_wait_stub(dst: &mut [u8]) {
+    assert!(dst.len() >= 48, "user irq wait stub buffer too small");
+    const CODE: [u8; 48] = [
+        0x45, 0x31, 0xE4, // xor r12d, r12d
+        0xF3, 0x90, // pause
+        0xB8, 0x05, 0x00, 0x00, 0x00, // mov eax, 5 (SYS_GET_RING3_IRQ_COUNT)
+        0x0F, 0x05, // syscall
+        0x48, 0x85, 0xC0, // test rax, rax
+        0x75, 0x0C, // jnz +12 (to SYS_REPORT)
+        0x41, 0xFF, 0xC4, // inc r12d
+        0x41, 0x81, 0xFC, 0x20, 0xA1, 0x07, 0x00, // cmp r12d, 500_000
+        0x72, 0xE6, // jb -26 (to pause)
+        0x48, 0x89, 0xC7, // mov rdi, rax
+        0xB8, 0x02, 0x00, 0x00, 0x00, // mov eax, 2 (SYS_REPORT)
+        0x0F, 0x05, // syscall
+        0xB8, 0x04, 0x00, 0x00, 0x00, // mov eax, 4 (SYS_EXIT)
+        0x0F, 0x05, // syscall
+        0x0F, 0x0B, // ud2
+    ];
+    dst[..CODE.len()].copy_from_slice(&CODE);
+}
+
+/// Run a Ring 3 stub with `RFLAGS = 0x202` (`IF = 1`) while the BSP LAPIC periodic timer (`0x41`)
+/// is active, proving `swapgs` + 16-byte aligned IRQ entry/exit directly from CPL=3.
+pub unsafe fn run_ring3_irq_probe(user_code_va: u64, user_stack_top: u64) -> u64 {
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    percpu::set_syscall_kstack_top(0, syscall_kstack_top);
+    arch_x86::set_cpu_tss_rsp0(0, trap_kstack_top);
+
+    RING3_SYSCALL_RET.store(0, Ordering::Release);
+    RING3_PF_EXPECT_VA.store(0, Ordering::Release);
+
+    arch_x86::start_ring3_irq_timer();
+    zero_ring3_launch(
+        user_code_va,
+        user_stack_top,
+        USER_DATA_SELECTOR as u64,
+        USER_CODE_SELECTOR as u64,
+        0x202,
+    );
+    arch_x86::stop_ring3_irq_timer();
+    RING3_SYSCALL_RET.load(Ordering::Acquire)
 }
