@@ -72,6 +72,9 @@ extern "C" {
     fn zero_tlb_ipi_stub();
     fn zero_lapic_timer_stub();
     fn zero_pf_stub();
+    fn zero_spurious_irq7_stub();
+    fn zero_spurious_irq15_stub();
+    fn zero_noop_irq_stub();
 }
 
 global_asm!(
@@ -288,6 +291,40 @@ zero_pf_stub:
     mov rdx, [rsp + 8]
     and rsp, -16
     call zero_pf_handler
+
+.global zero_spurious_irq7_stub
+zero_spurious_irq7_stub:
+    push rax
+    mov al, 0x0B
+    out 0x20, al
+    in al, 0x20
+    test al, 0x80
+    jz 1f
+    mov al, 0x20
+    out 0x20, al
+1:
+    pop rax
+    iretq
+
+.global zero_spurious_irq15_stub
+zero_spurious_irq15_stub:
+    push rax
+    mov al, 0x0B
+    out 0xA0, al
+    in al, 0xA0
+    test al, 0x80
+    jz 1f
+    mov al, 0x20
+    out 0xA0, al
+1:
+    mov al, 0x20
+    out 0x20, al
+    pop rax
+    iretq
+
+.global zero_noop_irq_stub
+zero_noop_irq_stub:
+    iretq
 "#
 );
 
@@ -725,6 +762,39 @@ unsafe fn init_shared_idt() {
         0,
     )
     .expect("IDT keyboard gate install failed");
+
+    for vec in PIC1_OFFSET..=(PIC2_OFFSET + 7) {
+        if vec == TIMER_VECTOR || vec == PIC1_OFFSET + 7 || vec == PIC2_OFFSET + 7 {
+            continue;
+        }
+        #[cfg(feature = "desktop")]
+        if vec == KEYBOARD_VECTOR {
+            continue;
+        }
+        idt.set_interrupt_gate(
+            vec,
+            zero_noop_irq_stub as *const () as u64,
+            KERNEL_CODE_SELECTOR,
+            0,
+        )
+        .expect("IDT unused PIC gate install failed");
+    }
+
+    idt.set_interrupt_gate(
+        PIC1_OFFSET + 7,
+        zero_spurious_irq7_stub as *const () as u64,
+        KERNEL_CODE_SELECTOR,
+        0,
+    )
+    .expect("IDT spurious IRQ7 gate install failed");
+
+    idt.set_interrupt_gate(
+        PIC2_OFFSET + 7,
+        zero_spurious_irq15_stub as *const () as u64,
+        KERNEL_CODE_SELECTOR,
+        0,
+    )
+    .expect("IDT spurious IRQ15 gate install failed");
 
     idt.set_interrupt_gate(
         TLB_SHOOTDOWN_VECTOR,
