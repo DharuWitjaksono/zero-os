@@ -517,6 +517,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         fb::checkpoint(3, "04 SMP");
         let smp_res = unsafe { smp::bring_up_aps(lapic_addr, bsp_apic_id, madt, pml4_phys) };
         let expected_cnt = (smp_res.expected_cpus as u64) * 1000;
+        fb::checkpoint(6, "04a SMP RET");
         let ap_ok = smp_res.online_cpus == smp_res.expected_cpus
             && smp_res.atomic_count == expected_cnt
             && smp_res.lock_count == expected_cnt;
@@ -551,10 +552,12 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             assert_eq!(entry.flags() & PageFlags::WRITABLE, 0);
             assert_eq!(entry.flags() & nx_flag, nx_flag);
         }
+        fb::checkpoint(7, "04b REMAP OK");
         let expected_aps = smp_res.online_cpus.saturating_sub(1);
         let tlb_acks =
             unsafe { arch_x86::trigger_tlb_shootdown(smp::TRAMPOLINE_PHYS, expected_aps) }
                 .expect("TLB shootdown failed across APs");
+        fb::checkpoint(8, "04c TLB/TMR");
         let lapic_ticks = unsafe { arch_x86::verify_bsp_lapic_timer(lapic_addr) };
         assert!(lapic_ticks >= 3, "BSP LAPIC timer did not fire 3 ticks");
         let _ = writeln!(
@@ -584,7 +587,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         shm_oob_denied
     );
 
-    fb::checkpoint(4, "05 PCI");
+    fb::checkpoint(9, "05 PCI");
     let pci_info = pci_test::run_pci_self_test(ecam);
     if let Some(ahci) = pci_info.ahci {
         let _ = writeln!(
@@ -598,7 +601,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             ahci.device_id,
             ahci.bar5_mmio_base()
         );
-        fb::checkpoint(5, "06 AHCI");
+        fb::checkpoint(10, "06 AHCI");
         let (ahci_port, fat_lba, bpb, efi_dir) =
             ahci_test::run_ahci_ro_test(ahci.bar5_mmio_base() as u64);
         let _ = writeln!(
@@ -619,7 +622,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         serial::print_line("AHCI: not found (skip on bare-metal)");
     }
 
-    fb::checkpoint(6, "07 NET");
+    fb::checkpoint(11, "07 NET");
     if let Some(vnet) = pci_info.virtio_net {
         static mut RX_QUEUE: virtio_net::LegacyVirtQueue = virtio_net::LegacyVirtQueue::new();
         static mut TX_QUEUE: virtio_net::LegacyVirtQueue = virtio_net::LegacyVirtQueue::new();
@@ -755,7 +758,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         write_cr3(pml4_phys);
         (USER_CODE_VA, USER_STACK_VA + PAGE_SIZE)
     };
-    fb::checkpoint(7, "08 RING3");
+    fb::checkpoint(12, "08 RING3");
     let r3 = unsafe { ring3_test::run_ring3_isolation_test(user_code_va, user_stack_top) };
     assert!(r3.pf_caught, "Ring 3 supervisor read did not fault");
     assert_eq!(r3.syscall_ret, 0xA5A5, "Ring 3 syscall/sysret mismatch");
@@ -945,7 +948,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         #[cfg(feature = "desktop")]
         {
             unsafe {
-                fb::checkpoint(8, "09 KBD IRQ1");
+                fb::checkpoint(13, "09 KBD IRQ1");
                 arch_x86::enable_keyboard_irq();
             }
             let _ = arch_x86::pop_scancode();
@@ -954,7 +957,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 "KBD: irq1=0x{:x} port=0x60 ready=true ok",
                 arch_x86::KEYBOARD_VECTOR
             );
-            fb::checkpoint(9, "10 DESKTOP");
+            fb::checkpoint(14, "10 DESKTOP");
             let ok = fb::paint_desktop_shell();
             let _ = writeln!(
                 serial::SerialPort,
@@ -964,7 +967,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         }
         #[cfg(not(feature = "desktop"))]
         {
-            fb::checkpoint(8, "09 MINIMAL OK");
+            fb::checkpoint(13, "09 MINIMAL OK");
             let _ = fb::paint_boot_banner();
         }
         serial::print_line("ZERO_BOOT_OK");

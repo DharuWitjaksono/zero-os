@@ -222,7 +222,9 @@ pub unsafe fn bring_up_aps(
     SMP_DONE_MASK.store(0, Ordering::Release);
     *SMP_LOCK.lock() = 0;
 
+    crate::fb::checkpoint(4, "04.1 TRAMP");
     install_trampoline(pml4_phys);
+    crate::fb::checkpoint(5, "04.2 IPI");
 
     let total_madt = madt.local_apic_count.min(percpu::MAX_CPUS);
     let mut online_cpus = 1usize;
