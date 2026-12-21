@@ -87,6 +87,7 @@ zero_exc_stub_\vec:
     mov rdi, \vec
     mov rsi, [rsp]
     mov rdx, [rsp + 8]
+    mov rcx, [rsp + 32]
     and rsp, -16
     call zero_exception_handler
 .endm
@@ -98,6 +99,7 @@ zero_exc_stub_\vec:
     mov rdi, \vec
     mov rsi, [rsp]
     mov rdx, [rsp + 8]
+    mov rcx, [rsp + 32]
     and rsp, -16
     call zero_exception_handler
 .endm
@@ -422,13 +424,18 @@ unsafe fn io_wait() {
 }
 
 #[no_mangle]
-extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) -> ! {
+extern "sysv64" fn zero_exception_handler(
+    vector: u64,
+    err_code: u64,
+    rip: u64,
+    fault_rsp: u64,
+) -> ! {
     if vector == PAGE_FAULT_VECTOR as u64 {
         let cr2: u64;
         unsafe {
             asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags));
         }
-        crate::fb::paint_exception(vector, err_code, Some(cr2), rip);
+        crate::fb::paint_exception(vector, err_code, Some(cr2), rip, None);
         let _ = writeln!(
             serial::SerialPort,
             "CPU_EXCEPTION: vector={} err=0x{:x} cr2=0x{:x} rip=0x{:x}",
@@ -437,8 +444,71 @@ extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) 
             cr2,
             rip
         );
+    } else if vector == 13 {
+        #[repr(C, packed)]
+        struct Gdtr {
+            limit: u16,
+            base: u64,
+        }
+        let cr3: u64;
+        let mut gdtr = Gdtr { limit: 0, base: 0 };
+        unsafe {
+            asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack, preserves_flags));
+            asm!("sgdt [{}]", in(reg) &mut gdtr, options(nostack, preserves_flags));
+        }
+        let gdtr_limit = gdtr.limit;
+        let gdtr_base = gdtr.base;
+        let (gdt5, gdt6) = if gdtr_limit >= 0x37
+            && (gdtr_base & 7) == 0
+            && (0x1000..0x1_0000_0000).contains(&gdtr_base)
+        {
+            unsafe {
+                (
+                    Some(core::ptr::read_volatile((gdtr_base + 0x28) as *const u64)),
+                    Some(core::ptr::read_volatile((gdtr_base + 0x30) as *const u64)),
+                )
+            }
+        } else {
+            (None, None)
+        };
+        let iret_frame = if (fault_rsp & 7) == 0 && (0x1000..0x1_0000_0000).contains(&fault_rsp) {
+            unsafe {
+                Some([
+                    core::ptr::read_volatile(fault_rsp as *const u64),
+                    core::ptr::read_volatile((fault_rsp + 8) as *const u64),
+                    core::ptr::read_volatile((fault_rsp + 16) as *const u64),
+                    core::ptr::read_volatile((fault_rsp + 24) as *const u64),
+                    core::ptr::read_volatile((fault_rsp + 32) as *const u64),
+                ])
+            }
+        } else {
+            None
+        };
+        let diag = crate::fb::GpDiag {
+            cr3,
+            gdtr_base,
+            gdtr_limit,
+            gdt5,
+            gdt6,
+            fault_rsp,
+            iret_frame,
+        };
+        crate::fb::paint_exception(vector, err_code, None, rip, Some(&diag));
+        let _ = writeln!(
+            serial::SerialPort,
+            "CPU_EXCEPTION: vector=13 err=0x{:x} rip=0x{:x} cr3=0x{:x} sgdt=0x{:x}/0x{:x} gdt5={:?} gdt6={:?} frsp=0x{:x} iret={:?}",
+            err_code,
+            rip,
+            cr3,
+            gdtr_base,
+            gdtr_limit,
+            gdt5,
+            gdt6,
+            fault_rsp,
+            iret_frame
+        );
     } else {
-        crate::fb::paint_exception(vector, err_code, None, rip);
+        crate::fb::paint_exception(vector, err_code, None, rip, None);
         let _ = writeln!(
             serial::SerialPort,
             "CPU_EXCEPTION: vector={} err=0x{:x} rip=0x{:x}",
@@ -455,7 +525,7 @@ extern "sysv64" fn zero_exception_handler(vector: u64, err_code: u64, rip: u64) 
 #[no_mangle]
 extern "sysv64" fn zero_pf_handler(err_code: u64, cr2: u64, rip: u64) -> ! {
     let _ = crate::ring3_test::handle_expected_page_fault(err_code, cr2);
-    crate::fb::paint_exception(14, err_code, Some(cr2), rip);
+    crate::fb::paint_exception(14, err_code, Some(cr2), rip, None);
     let _ = writeln!(
         serial::SerialPort,
         "CPU_EXCEPTION: vector=14 err=0x{:x} cr2=0x{:x} rip=0x{:x}",

@@ -765,7 +765,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         write_cr3(pml4_phys);
         (USER_CODE_VA, USER_STACK_VA + PAGE_SIZE)
     };
-    fb::checkpoint(14, "08 RING3");
+    fb::checkpoint(14, "08a ISOL");
     let r3 = unsafe { ring3_test::run_ring3_isolation_test(user_code_va, user_stack_top) };
     assert!(r3.pf_caught, "Ring 3 supervisor read did not fault");
     assert_eq!(r3.syscall_ret, 0xA5A5, "Ring 3 syscall/sysret mismatch");
@@ -886,6 +886,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         assert_ne!(proc_a_pml4, proc_b_pml4);
 
         // Process B reads its own private page under CR3_B and exits cleanly via SYS_EXIT (nr = 4).
+        fb::checkpoint(15, "08b PROC B");
         write_cr3(proc_b_pml4);
         let res_b =
             ring3_test::run_ring3_read_probe(PROC_CODE_VA, PROC_STACK_VA + PAGE_SIZE, 0, 0, 0);
@@ -894,6 +895,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         assert_eq!(res_b.reported, PROC_B_MAGIC, "Process B read wrong secret");
 
         // Process A attempts to read Process B's private VA under CR3_A -> must #PF (err = 0x4).
+        fb::checkpoint(16, "08c PROC A");
         write_cr3(proc_a_pml4);
         let res_a = ring3_test::run_ring3_read_probe(
             PROC_CODE_VA,
@@ -955,7 +957,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         #[cfg(feature = "desktop")]
         {
             unsafe {
-                fb::checkpoint(15, "09 KBD IRQ1");
+                fb::checkpoint(18, "09 KBD IRQ1");
                 arch_x86::enable_keyboard_irq();
             }
             let _ = arch_x86::pop_scancode();
@@ -964,7 +966,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 "KBD: irq1=0x{:x} port=0x60 ready=true ok",
                 arch_x86::KEYBOARD_VECTOR
             );
-            fb::checkpoint(16, "10 DESKTOP");
+            fb::checkpoint(19, "10 DESKTOP");
             let ok = fb::paint_desktop_shell();
             let _ = writeln!(
                 serial::SerialPort,
@@ -974,7 +976,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         }
         #[cfg(not(feature = "desktop"))]
         {
-            fb::checkpoint(15, "09 MINIMAL OK");
+            fb::checkpoint(18, "09 MINIMAL OK");
             let _ = fb::paint_boot_banner();
         }
         serial::print_line("ZERO_BOOT_OK");

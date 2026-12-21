@@ -284,8 +284,25 @@ pub fn paint_panic_info(info: &core::panic::PanicInfo<'_>) {
     let _ = writeln!(body, "{}", info.message());
 }
 
-/// Paint a high-contrast exception screen (`vector`, `err`, optional `cr2`, `rip`) on bare-metal GOP.
-pub fn paint_exception(vector: u64, err_code: u64, cr2: Option<u64>, rip: u64) {
+#[derive(Clone, Copy)]
+pub struct GpDiag {
+    pub cr3: u64,
+    pub gdtr_base: u64,
+    pub gdtr_limit: u16,
+    pub gdt5: Option<u64>,
+    pub gdt6: Option<u64>,
+    pub fault_rsp: u64,
+    pub iret_frame: Option<[u64; 5]>,
+}
+
+/// Paint a high-contrast exception screen (`vector`, `err`, optional `cr2`, `rip`, and `#GP` diag) on bare-metal GOP.
+pub fn paint_exception(
+    vector: u64,
+    err_code: u64,
+    cr2: Option<u64>,
+    rip: u64,
+    gp: Option<&GpDiag>,
+) {
     use core::fmt::Write;
     if !FB_READY.load(Ordering::Acquire) {
         return;
@@ -312,23 +329,48 @@ pub fn paint_exception(vector: u64, err_code: u64, cr2: Option<u64>, rip: u64) {
     };
     let _ = writeln!(header, "CPU EXCEPTION");
 
-    let body_h = fb_info.height.saturating_sub(bar_h).min(200);
+    let body_h = fb_info.height.saturating_sub(bar_h).min(220);
     if body_h > 0 {
         fill_rect(0, bar_h, fb_info.width, body_h, COLOR_PANIC_BODY_BG);
     }
 
     let mut body = PanicFbWriter {
         x: 20,
-        y: bar_h.saturating_add(20),
+        y: bar_h.saturating_add(16),
         margin_x: 20,
         max_x: fb_info.width.saturating_sub(20),
-        max_y: bar_h.saturating_add(body_h).saturating_sub(12),
+        max_y: bar_h.saturating_add(body_h).saturating_sub(8),
         scale: 2,
         color: COLOR_PANIC_TEXT,
     };
-    let _ = writeln!(body, "vector={} err=0x{:x}", vector, err_code);
+    let _ = writeln!(
+        body,
+        "vector={} err=0x{:x} rip=0x{:x}",
+        vector, err_code, rip
+    );
     if let Some(addr) = cr2 {
         let _ = writeln!(body, "cr2=0x{:x}", addr);
     }
-    let _ = writeln!(body, "rip=0x{:x}", rip);
+    if let Some(d) = gp {
+        let _ = writeln!(body, "cr3=0x{:x} frsp=0x{:x}", d.cr3, d.fault_rsp);
+        let _ = writeln!(
+            body,
+            "sgdt base=0x{:x} lim=0x{:x}",
+            d.gdtr_base, d.gdtr_limit
+        );
+        match (d.gdt5, d.gdt6) {
+            (Some(g5), Some(g6)) => {
+                let _ = writeln!(body, "gdt5=0x{:016x} gdt6=0x{:016x}", g5, g6);
+            }
+            _ => {
+                let _ = writeln!(body, "gdt5/6=UNREADABLE");
+            }
+        }
+        if let Some([irip, ics, irfl, irsp, iss]) = d.iret_frame {
+            let _ = writeln!(body, "irip=0x{:x} ics=0x{:x}", irip, ics);
+            let _ = writeln!(body, "irfl=0x{:x} irsp=0x{:x} iss=0x{:x}", irfl, irsp, iss);
+        } else {
+            let _ = writeln!(body, "iret_frame=UNREADABLE");
+        }
+    }
 }
