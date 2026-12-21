@@ -1,13 +1,13 @@
 # Stage 6 — Display, Shell & OOBE
 
-Status: **Planned** (design spec v1.3 imported as `PROPOSED`; Visual Lock `PENDING`; runtime implementation `NOT STARTED`).
+Status: **In Progress** (palette family **LOCKED** in `DESIGN.md` with `PROVISIONAL` hexes; GOP smoke boot & `zero-shell` `#![no_std]` models validated in CI; runtime UI wiring, hardware/runtime acceptance cases, and bare-metal USB boot gate pending).
 
 ## Design References
 - **Workspace Overview (Section 14, v1.3 — `PROPOSED`):** [`docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md`](../docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md)
   - Companion validation mockup pack (`*.png` and `*.svg` referenced in `README_AURORA_Workspace_Input_Display_Validation_v1.3.txt`): static vector mockups (not runtime captures); binary/image assets not yet committed to this repo.
   - Direction: **Spatial Desk** — **B1 Flat Top Workspace Strip**, single global workspace across all displays, **Context Anchor** popover pinned to its trigger display.
   - Interaction contract: roving keyboard focus (arrow keys move focus, `Enter`/`Space` activate, `Shift+F10` opens Context Anchor, `Escape` closes topmost layer), touch fallback without hover dependency (`>= 44x44` logical px provisional), distinct focus/selected/active/hover states, per-display logical scaling (negative origins valid), and hot-unplug clamp to primary without auto-moving windows back on reconnect.
-  - Acceptance matrix: **26 test cases** (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) — all currently `NOT TESTED`.
+  - Acceptance matrix: **26 test cases** (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) — host model tests added for `KB-01..02`, `KB-06..08`, `MM-01..04`, and `DPI-01..04` (`d6bfe65`); runtime/hardware cases remain `NOT TESTED`.
 - **Design Workflow / Agent Skill Repos (verified MIT):**
   - **Build / Design:** [`Pacheche/design-anything`](https://github.com/Pacheche/design-anything) (`v0.7.0`, MIT) — art direction, `DESIGN.md` systems, interface craft, motion, prototyping, and diagrams.
   - **Audit / Refine:** [`Pacheche/unslop-anything`](https://github.com/Pacheche/unslop-anything) (`v0.11.0`, MIT) — evidence-based UI/visual audit to detect generic/AI-looking patterns and verify rendered fixes.
@@ -22,6 +22,6 @@ Status: **Planned** (design spec v1.3 imported as `PROPOSED`; Visual Lock `PENDI
 - [ ] Optionally commit companion `*.png`/`*.svg` validation boards under `docs/design/aurora-v1.3/` and diff final SVG hex tokens against `DESIGN.md`.
 - [x] Separate `desktop` image profile from `minimal` (Cargo features in `zero-kernel`).
 - [ ] Implement `zero-compositor` + `zero-shell` (target `< 50 MB RAM`), keeping Quick Settings and Notifications out of Workspace Overview. *(GOP smoke boot validated in `d74611b` / `50754445509`; Quick Settings boundary model added in `52e9e23`)*
-- [x] Add `#![no_std]` host-tested state models for 4-step OOBE (`ce36f66`, run `50759128513`) and Snap Layouts / Quick Settings (`52e9e23`, CI pending). *(Runtime UI wiring pending)*
+- [x] Add `#![no_std]` host-tested state models for 4-step OOBE (`ce36f66`, run `50759128513`) and Snap Layouts / Quick Settings (`52e9e23`, run `50759743444`). *(Runtime UI wiring pending)*
 - [ ] Run Workspace Overview acceptance matrix (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust UI build. *(Host model tests added for `KB-01..02`, `KB-06..08`, `MM-01..04`, `DPI-01..04` in `d6bfe65`, run `50759432588`; `KB-05`, `TC-01..07`, `AX-01..03` & hardware/runtime cases remain `NOT TESTED`)*
 - [ ] **Bare-metal gate:** pass USB boot on real hardware before marking Stage 6 complete.

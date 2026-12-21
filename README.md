@@ -50,6 +50,7 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Stage 6 Hardening — `sm` Process Handle & `hipc` Tail Zeroing | Required `ObjectKind::Process` handle on `sm` register/unregister and zeroed unused `hipc` message tail bytes | **VALIDATED (CI)** (`79ff05d`, run `50756733893`, `completed / success`) |
 | Stage 6 — 4-Step OOBE State Machine (`zero-shell`) | Added `#![no_std]` zero-heap `oobe.rs` (`WelcomeAppearance`, `DisplayScaling`, `InputAccessibility`, `LocalProfileNetwork`), keyboard navigation (`Tab`/`Shift+Tab`/`Enter`/`Space`/`Escape`), offline local profile support (`MAX_PROFILE_NAME_LEN = 32`), 4 unit tests | **VALIDATED (CI)** (`ce36f66`, run `50759128513`, `completed / success`) |
 | Stage 6 — Acceptance Matrix Host Model (`KB`/`MM`/`DPI`) | Added `crates/zero-shell/src/acceptance.rs` host model tests for `KB-01..02`, `KB-06..08`, `MM-01..04`, and `DPI-01..04` (12/12 `zero-shell` tests); hardware/runtime cases (`TC-01..07`, `AX-01..03`, `KB-05`, real hotplug/DPI) remain `NOT TESTED` | **VALIDATED (CI)** (`d6bfe65`, run `50759432588`, `completed / success`) |
+| Stage 6 — Snap Layouts & Quick Settings Boundary (`zero-shell`) | Added `#![no_std]` `crates/zero-shell/src/layout.rs` (`work_area` excluding `TOP_STRIP_HEIGHT_PX = 48`, `Full`/`Half`/`Quarter`/`Portrait` snap presets with min-size clamp, and `QuickSettingsState` pinned outside Workspace Overview; 15/15 `zero-shell` tests) | **VALIDATED (CI)** (`52e9e23`, run `50759743444`, `completed / success`) |
 
 ## License
 MIT — see [`LICENSE`](LICENSE).
