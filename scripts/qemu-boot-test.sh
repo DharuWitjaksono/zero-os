@@ -109,6 +109,20 @@ cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_OK}/EFI/ZERO/zero-kernel.
 
 run_qemu_case "boot_ok" "${ESP_OK}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "PMM:" "VMM: cr3=" "hh_alias_ok=true" "SEC: nxe=true wp=true text=RX rodata=RO+NX data=RW+NX ok" "SMP_PREP: percpu_id=0 gs_base_ok=true pmm_lock=ok ok" "INT: gdt=ok idt=ok timer_ticks=" "SCHED: tasks=2 switches=" "a=3 b=3 ok" "CAP: insert=ok attenuate=ok stale_reject=ok live=0 ok" "HIPC: tls=0x100 bytes=" "zero_copy=true bounds_reject=ok ok" "SM: reg=ok get=ok dup_reject=true auth_reject=true count=1 ok" "ACPI: rev=" "tables=" "LAPIC: base=0x" "enabled=true" "madt_cpus=" "SMP: online=${QEMU_CPUS}" "ap_ok=true ok" "TLB_LAPIC: tlb_acks=$((QEMU_CPUS - 1)) expected=$((QEMU_CPUS - 1)) lapic_ticks=" "SHM: page=4096 sector=512 ro_reject=true oob_reject=true ok" "PCI: funcs=" "ahci=00:" "AHCI: port=" "sig=0xaa55" "efi_dir=true" "NET: virtio=00:" "mac=52:54:00:12:34:56" "arp_gw=10.0.2.2" "icmp_gw=10.0.2.2" "smoltcp=ok" "smoltcp_icmp=ok" "dhcp=10.0.2.15" "smoltcp_tcp=ok" "RING3: cpl=3 syscall=0xa5a5 bad_ptr_reject=3 pf_vec=14 pf_err=0x5 user_read_kernel=denied ok" "PROC_ISO:" "b_read=ok" "a_read_b=denied" "pf_err=0x4" "b_intact=true ok" "RING3_IRQ: from_cpl3=" "exit_clean=true ok" "ZERO_BOOT_OK"
 
+if [[ "${RUN_DESKTOP_SMOKE:-0}" == "1" ]]; then
+    echo "2b. Build zero-kernel (desktop + qemu-debug-exit)..."
+    RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \
+        cargo build ${LOCK_FLAG} -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,desktop"
+
+    ESP_DESKTOP="target/rg01-esp-desktop"
+    rm -rf "${ESP_DESKTOP}"
+    mkdir -p "${ESP_DESKTOP}/EFI/BOOT" "${ESP_DESKTOP}/EFI/ZERO"
+    cp target/x86_64-unknown-uefi/debug/uefi-loader.efi "${ESP_DESKTOP}/EFI/BOOT/BOOTX64.EFI"
+    cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_DESKTOP}/EFI/ZERO/zero-kernel.elf"
+
+    run_qemu_case "boot_desktop" "${ESP_DESKTOP}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "FB: addr=" "DESKTOP: compositor=ok shell=ok palette=warm_neutral ok" "ZERO_BOOT_OK"
+fi
+
 echo "3. Build zero-kernel (test-panic + qemu-debug-exit)..."
 RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \
     cargo build ${LOCK_FLAG} -p zero-kernel --target x86_64-unknown-none --features "test-panic,qemu-debug-exit"

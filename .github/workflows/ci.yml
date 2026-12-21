@@ -62,6 +62,7 @@ jobs:
         env:
           QEMU_CPUS: ${{ matrix.cpus }}
           QEMU_MEM: ${{ matrix.mem }}
+          RUN_DESKTOP_SMOKE: ${{ (matrix.cpus == 1 && matrix.mem == '1024M') && '1' || '0' }}
         run: bash ./scripts/qemu-boot-test.sh
 
       - name: Upload RG-01 serial logs
