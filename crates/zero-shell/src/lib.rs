@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod acceptance;
 pub mod oobe;
 
 use zero_compositor::{Color, PixelSink, Rect};
