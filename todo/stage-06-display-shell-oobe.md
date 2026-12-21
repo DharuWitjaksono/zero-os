@@ -12,18 +12,15 @@ Status: **Planned** (design spec v1.3 imported as `PROPOSED`; Visual Lock `PENDI
   - **Build / Design:** [`Pacheche/design-anything`](https://github.com/Pacheche/design-anything) (`v0.7.0`, MIT) — art direction, `DESIGN.md` systems, interface craft, motion, prototyping, and diagrams.
   - **Audit / Refine:** [`Pacheche/unslop-anything`](https://github.com/Pacheche/unslop-anything) (`v0.11.0`, MIT) — evidence-based UI/visual audit to detect generic/AI-looking patterns and verify rendered fixes.
   - External design references (not repos above): Apple Human Interface Guidelines and HarmonyOS design philosophy.
-- **Missing / Pending Design Documents (not yet in repo):**
-  - `STAGE-06-ui-oobe.md` (covering 4-step OOBE, Quick Settings, Snap Layouts, and `desktop` vs `minimal` profile scope).
-  - Global shortcut map reconciliation: **Sections 02, 03, and 10** (required before assigning a default Move Window chord).
-- **Color Tokens (`CONTESTED` — pending Visual Lock):**
-  - Prior backlog note listed AURORA v1.3 tokens: `#172235`, `#F4F6FA`, `#3979C9`, `#8B7AD1`.
-  - The imported v1.3 Workspace Overview spec contains no hex token definitions, and its companion static mockups use a warm neutral/terracotta/sage palette. Reconcile before Visual Lock.
+- **Visual Lock & UI/OOBE Docs (added):**
+  - [`DESIGN.md`](../DESIGN.md): **LOCKED** palette family (**Warm Neutral / Terracotta / Sage**; supersedes old `#172235`/`#F4F6FA`/`#3979C9`/`#8B7AD1` backlog note). Exact hex values marked `PROVISIONAL` until `.svg` sources from `AURORA_Workspace_Input_Display_Validation_v1.3.zip` are committed.
+  - [`docs/design/aurora-v1.3/STAGE-06-ui-oobe.md`](../docs/design/aurora-v1.3/STAGE-06-ui-oobe.md): `desktop` vs `minimal` profile scope, 4-step OOBE, Quick Settings boundary, Snap Layouts, and Global Shortcut Map (**no default Move Window chord** — `Shift+F10` → `Move to Workspace` only).
 
 ## Engineering Checklist
-- [ ] Reconcile final AURORA v1.3 color tokens, typography, and dark/high-contrast theme (**Visual Lock**).
-- [ ] Add `STAGE-06-ui-oobe.md` (4-step OOBE, Quick Settings, Snap Layouts) and global shortcut map (Sections 02, 03, 10).
-- [ ] Optionally commit companion `*.png`/`*.svg` validation boards under `docs/design/aurora-v1.3/`.
-- [ ] Separate `desktop` image profile from `minimal`.
+- [x] Reconcile final AURORA v1.3 color palette family (**Visual Lock** in `DESIGN.md`: Warm Neutral / Terracotta / Sage; provisional hexes pending `.svg` check).
+- [x] Add `STAGE-06-ui-oobe.md` (4-step OOBE, Quick Settings, Snap Layouts) and global shortcut map (Sections 02, 03, 10 — no default Move Window chord).
+- [ ] Optionally commit companion `*.png`/`*.svg` validation boards under `docs/design/aurora-v1.3/` and diff final SVG hex tokens against `DESIGN.md`.
+- [x] Separate `desktop` image profile from `minimal` (Cargo features in `zero-kernel`).
 - [ ] Implement `zero-compositor` + `zero-shell` (target `< 50 MB RAM`), keeping Quick Settings and Notifications out of Workspace Overview.
 - [ ] Implement 4-step OOBE, Quick Settings, and Snap Layouts.
 - [ ] Run Workspace Overview acceptance matrix (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust UI build.
