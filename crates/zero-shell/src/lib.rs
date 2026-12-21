@@ -1,6 +1,7 @@
 #![no_std]
 
 pub mod acceptance;
+pub mod input;
 pub mod layout;
 pub mod oobe;
 
