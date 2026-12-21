@@ -282,11 +282,30 @@ unsafe fn init_pit(hz: u32) {
 
 /// Load a unique GDT, TSS, and Double-Fault IST stack for `cpu_id`.
 ///
+/// Preserves `IA32_GS_BASE` and `IA32_KERNEL_GS_BASE` across the `mov gs, ax` selector reload
+/// so BSP/AP callers keep their active `PerCpu` block intact.
+///
 /// # Safety
-/// Must be called once per physical CPU with a unique `cpu_id < MAX_CPUS`, and before
-/// `percpu::init_cpu` (because reloading `gs` with selector 0 clears `IA32_GS_BASE`).
+/// Must be called once per physical CPU with a unique `cpu_id < MAX_CPUS`.
 pub unsafe fn load_cpu_gdt_tss(cpu_id: usize) {
+    const MSR_GS_BASE: u32 = 0xC000_0101;
+    const MSR_KERNEL_GS_BASE: u32 = 0xC000_0102;
+    let rdmsr = |msr: u32| -> u64 {
+        let lo: u32;
+        let hi: u32;
+        asm!("rdmsr", in("ecx") msr, out("eax") lo, out("edx") hi, options(nomem, nostack));
+        ((hi as u64) << 32) | (lo as u64)
+    };
+    let wrmsr = |msr: u32, val: u64| {
+        let lo = val as u32;
+        let hi = (val >> 32) as u32;
+        asm!("wrmsr", in("ecx") msr, in("eax") lo, in("edx") hi, options(nomem, nostack));
+    };
+
     assert!(cpu_id < MAX_CPUS, "cpu_id exceeds MAX_CPUS");
+    let saved_gs_base = rdmsr(MSR_GS_BASE);
+    let saved_kernel_gs_base = rdmsr(MSR_KERNEL_GS_BASE);
+
     let df_stack_top = (addr_of!((*addr_of!(DOUBLE_FAULT_STACKS))[cpu_id].0) as u64)
         + DOUBLE_FAULT_STACK_SIZE as u64;
     let tss = &mut (*addr_of_mut!(TSS_LIST))[cpu_id];
@@ -316,6 +335,9 @@ pub unsafe fn load_cpu_gdt_tss(cpu_id: usize) {
         data_sel = const KERNEL_DATA_SELECTOR,
         lateout("rax") _,
     );
+
+    wrmsr(MSR_GS_BASE, saved_gs_base);
+    wrmsr(MSR_KERNEL_GS_BASE, saved_kernel_gs_base);
 
     asm!(
         "ltr {0:x}",
