@@ -234,6 +234,9 @@ pub unsafe fn bring_up_aps(
         if apic_id == bsp_apic_id {
             continue;
         }
+        if next_cpu_id >= percpu::MAX_CPUS {
+            break;
+        }
         let cpu_id = next_cpu_id;
         next_cpu_id += 1;
 
