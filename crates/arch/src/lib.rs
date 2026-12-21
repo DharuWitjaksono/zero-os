@@ -28,9 +28,10 @@ const IDT_INTERRUPT_GATE_ATTR: u8 = 0x8E;
 
 /// Encode `IA32_STAR` for 64-bit `SYSCALL`/`SYSRET`:
 /// - `SYSCALL`: `CS = 0x08`, `SS = 0x10`
-/// - `SYSRET`: `SS = (0x20 + 8) | 3 = 0x2B`, `CS = (0x20 + 16) | 3 = 0x33`
+/// - `SYSRET`: `SS = 0x23 + 8 = 0x2B`, `CS = 0x23 + 16 = 0x33`
+///   (`RPL = 3` in `IA32_STAR[49:48]` prevents `SS = 0x28` with `RPL = 0` on bare-metal CPUs)
 pub const fn ia32_star_value() -> u64 {
-    (0x0020u64 << 48) | ((KERNEL_CODE_SELECTOR as u64) << 32)
+    (0x0023u64 << 48) | ((KERNEL_CODE_SELECTOR as u64) << 32)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,7 +315,12 @@ mod tests {
         assert_eq!(gdt.entry(4), 0);
         assert_eq!(gdt.entry(5), GDT_USER_DATA_64);
         assert_eq!(gdt.entry(6), GDT_USER_CODE_64);
-        assert_eq!(ia32_star_value(), (0x0020u64 << 48) | (0x0008u64 << 32));
+        let star = ia32_star_value();
+        let sysret_base = (star >> 48) as u16;
+        assert_eq!(star, (0x0023u64 << 48) | (0x0008u64 << 32));
+        assert_eq!(sysret_base & 3, 3);
+        assert_eq!(sysret_base + 8, USER_DATA_SELECTOR);
+        assert_eq!(sysret_base + 16, USER_CODE_SELECTOR);
         let ptr = gdt.pointer();
         let limit = ptr.limit;
         assert_eq!(limit as usize, size_of::<Gdt64>() - 1);
