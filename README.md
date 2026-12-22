@@ -1,5 +1,7 @@
 # ZERO OS
 
+[![RG-01 Boot & CI](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml)
+
 **ZERO OS** is a 100% Rust, clean-room microkernel OS (**Blueprint v0.5.2**, **PUBLIC / MIT Open-Core**). See [`docs/MASTER_PLAN_v1.1.md`](docs/MASTER_PLAN_v1.1.md) for the synced Master Plan, clean-room Reference Matrix, and Stage 7a/7b/8 roadmap. Core architecture and the **Stage 8 Compatibility Layer** strategy are **LOCKED**.
 
 ## Local Prerequisites
