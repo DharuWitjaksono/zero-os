@@ -57,5 +57,16 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Stage 6 — PS/2 IRQ1 (`0x21`) Ring Buffer (`desktop`) | Added symmetric `swapgs` + 16B-aligned `zero_keyboard_irq_stub` (`port 0x60` → lock-free 16B atomic `KBD_RING`), `enable_keyboard_irq()` (`PIC1_DATA = 0xFC`), and `pop_scancode()` strictly under `#[cfg(feature = "desktop")]` (`minimal` untouched) | **VALIDATED on QEMU** (`557afd8`, run `50791680094`, `completed / success`) |
 | Stage 6 — Bare-Metal MSI Closeout (`8259A` + `#GP` Diag + `IA32_STAR` + `IRQ1`) | Added 8259A spurious `IRQ7` (`0x27`)/`IRQ15` (`0x2F`) & unused PIC (`0x20..=0x2F`) IDT gates (`7449e60`, run `50841279407`); `#GP` GOP dump (`sgdt`, `gdt5..=6`, `cr3`, `frsp`, 5-qword `iretq` frame) + `08a..08d` breadcrumbs (`874a7c2`, run `50846328280`); fixed `IA32_STAR[63:48]` `0x0020 → 0x0023` (`SS = 0x2B`, `CS = 0x33`) with host regression assertions (`1907aea`, run `50851599875`); wired bare-metal PS/2 `IRQ1` (`0x21`) OOBE step-advancing loop + `checked_add` `#GP` dump guards (`f4867c3`, run `50888061105`, 7/7) | **VALIDATED / CLOSED on bare-metal MSI (`minimal` + interactive `desktop`)** (`f4867c3`, tag `v0.6.0-baremetal`) — `09 MINIMAL OK` + `08d IRQ` (`from_cpl3 >= 1` asserted) + `AURORA v1.3` shell & live PS/2 `IRQ1` OOBE bar movement verified on LG TV via `IMG_7870.MOV` (`17.76s`, `1280x720`, USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`). *Honest caveats: `04d TMR` exact bare-metal tick count `UNKNOWN` (no serial port; skip guard remains); `06 AHCI` bare-metal `SKIPPED` (locked read-only to protect Windows on Adata SU650 256GB)* |
 
+## Bare-Metal Evidence (`v0.6.0-baremetal`)
+
+All screenshots below are tight-cropped from real captures on **MSI B450M-A PRO MAX II + AMD Ryzen 5 3600 + LG TV (HDMI)**. Full video evidence (`IMG_7870.MOV` / compressed `.mp4`) is intentionally kept out of git history.
+
+| Evidence | Commit | Verification |
+| --- | --- | --- |
+| ![#GP diagnostic dump](docs/evidence/01-gp-diag-874a7c2.jpg) | `874a7c2` | `#GP(0x28)` diagnostic dump proving `ics=0x33` (RPL=3) vs `iss=0x28` (RPL=0) from `IA32_STAR[63:48]=0x0020` |
+| ![09 MINIMAL OK](docs/evidence/04-minimal-ok-1907aea.jpg) | `1907aea` | `09 MINIMAL OK` after fixing `IA32_STAR[63:48]` to `0x0023` (`SS=0x2B`, `CS=0x33`) |
+| ![Desktop OOBE left](docs/evidence/02-desktop-oobe-left.jpg) | `f4867c3` | Interactive `desktop` boot (`t=0.5s`): Warm Neutral + B1 Strip + OOBE bar 1 (left) |
+| ![Desktop OOBE right](docs/evidence/03-desktop-oobe-right.jpg) | `f4867c3` | Live PS/2 `IRQ1` (`0x21`) keypress (`t=4.0s`): OOBE active bar moved right |
+
 ## License
 MIT — see [`LICENSE`](LICENSE).
