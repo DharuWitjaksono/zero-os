@@ -287,6 +287,10 @@ name = "vmm"
 version = "0.1.0"
 
 [[package]]
+name = "zero-abi"
+version = "0.1.0"
+
+[[package]]
 name = "zero-compositor"
 version = "0.1.0"
 

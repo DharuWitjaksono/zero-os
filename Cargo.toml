@@ -19,6 +19,7 @@ members = [
     "crates/virtio-net",
     "crates/zero-compositor",
     "crates/zero-shell",
+    "crates/zero-abi",
     "boot/uefi-loader",
     "kernel/zero-kernel",
 ]
