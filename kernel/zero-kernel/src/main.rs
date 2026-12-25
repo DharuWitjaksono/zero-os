@@ -663,7 +663,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         mark_runtime_mmio_uncached(lapic_addr, PAGE_SIZE, 0);
     }
     if ioapic_addr != 0 {
-        mark_runtime_mmio_uncached(ioapic_addr, PAGE_SIZE, 0);
+        mark_runtime_mmio_uncached(u64::from(ioapic_addr), PAGE_SIZE, 0);
     }
     if ecam != 0 {
         mark_runtime_mmio_uncached(ecam, 1 << 20, 0);
