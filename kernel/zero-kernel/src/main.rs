@@ -1141,7 +1141,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             let ok = fb::paint_desktop_shell();
             let _ = writeln!(
                 serial::SerialPort,
-                "DESKTOP: compositor=ok shell={} palette=aurora_v05 ok",
+                "DESKTOP: compositor=ok shell={} palette=aurora_v06 ok",
                 if ok { "ok" } else { "skip" }
             );
         }
