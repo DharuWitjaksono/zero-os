@@ -323,6 +323,11 @@ pub fn paint_oobe_panel(oobe: &zero_shell::oobe::OobeState) -> bool {
     true
 }
 
+#[cfg(all(
+    not(feature = "test-panic"),
+    feature = "desktop",
+    not(feature = "qemu-debug-exit")
+))]
 fn draw_oobe_option(x: u32, y: u32, focused: bool, label: &[u8], color: u32) {
     if focused {
         draw_char(x, y, b'>', 1, color);
@@ -347,6 +352,11 @@ fn draw_char(x0: u32, y0: u32, ch: u8, scale: u32, color: u32) {
     }
 }
 
+#[cfg(all(
+    not(feature = "test-panic"),
+    feature = "desktop",
+    not(feature = "qemu-debug-exit")
+))]
 fn draw_text(mut x: u32, y: u32, text: &[u8], color: u32) {
     for byte in text {
         draw_char(x, y, *byte, 1, color);
