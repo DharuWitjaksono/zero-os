@@ -28,14 +28,15 @@ Koreksi wajib terhadap PDF lama (single source of truth = status live repo):
   * Stage 7b: Native Apps & Desktop UX (zero-filer, zero-term, zero-monitor, zero-settings)
   * Stage 8: Windows Compatibility Layer (black-box reference: LiberNT)
 
-## 2. Status Gate & Kejujuran Validasi (Per 22 Des 2026)
+## 2. Status Gate & Kejujuran Validasi (Per 25 Des 2026)
 
-Status Stage 1-6: VALIDATED / CLOSED di f4867c3
+Status Stage 1–5: **VALIDATED pada gate yang disebutkan**; Stage 6 baru menutup smoke/boot gate, bukan seluruh UX desktop.
 - CI Run 50888061105: completed / success (rust-checks + 6/6 matrix -smp 1/2/4 x 1024M/2048M).
 - Bare-metal minimal (874a7c2 diag -> 1907aea fix): `09 MINIMAL OK` hijau di MSI B450M-A PRO MAX II + Ryzen 5 3600 + LG TV (fix spurious IRQ7/IRQ15 di `7449e60`, diagnostik `#GP` di `874a7c2`, dan fix `IA32_STAR[63:48] 0x0020 -> 0x0023` di `1907aea`, CI `50851599875`).
-- Bare-metal desktop & IRQ1 (1907aea -> f4867c3): USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`, visual & PS/2 IRQ1 (0x21) terverifikasi lewat frame analysis IMG_7870.MOV (17.76s, 1280x720).
+- Bare-metal desktop & IRQ1 (1907aea -> f4867c3): USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`, visual & PS/2 IRQ1 (0x21) terverifikasi lewat frame analysis IMG_7870.MOV (17.76s, 1280x720). Ini membuktikan smoke boot dan navigasi OOBE, bukan seluruh acceptance UI.
 
-Status UNVALIDATED / UNKNOWN (tetap dicatat jujur):
+Status OPEN / UNVALIDATED / UNKNOWN (tetap dicatat jujur):
+- Stage 6 full desktop UX: opsi OOBE runtime, rendering/aksesibilitas lengkap, `TC-01..07`, `AX-01..03`, dan boot USB bare-metal masih perlu gate khusus.
 - 06 AHCI bare-metal: SKIPPED (dikunci READ-ONLY demi keamanan Windows di Adata SU650 256GB).
 - 04d TMR exact tick count bare-metal: UNKNOWN (tidak ada port serial fisik di PC MSI).
 

@@ -191,10 +191,13 @@ zero_timer_irq_stub:
     jz 1f
     swapgs
 1:
-    // Align RSP to 16 bytes for System V AMD64 ABI (72 + 8 = 80).
-    sub rsp, 8
+    // Preserve the interrupt stack, then align the call stack per System V AMD64 ABI.
+    mov rax, rsp
+    and rsp, -16
+    sub rsp, 16
+    mov [rsp], rax
     call zero_timer_irq_handler
-    add rsp, 8
+    mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
     jz 2f
     swapgs
@@ -225,9 +228,12 @@ zero_tlb_ipi_stub:
     jz 1f
     swapgs
 1:
-    sub rsp, 8
+    mov rax, rsp
+    and rsp, -16
+    sub rsp, 16
+    mov [rsp], rax
     call zero_tlb_ipi_handler
-    add rsp, 8
+    mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
     jz 2f
     swapgs
@@ -262,9 +268,12 @@ zero_lapic_timer_stub:
 1:
     xor edi, edi
 2:
-    sub rsp, 8
+    mov rax, rsp
+    and rsp, -16
+    sub rsp, 16
+    mov [rsp], rax
     call zero_lapic_timer_handler
-    add rsp, 8
+    mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
     jz 3f
     swapgs

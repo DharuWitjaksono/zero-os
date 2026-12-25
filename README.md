@@ -61,6 +61,8 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Stage 7a — `zero-abi` Versioned Contract Crate | Added `crates/zero-abi` (`#[repr(C)]` versioned contract crate, `+309` lines across 4 files; kernel/bootloader/CI untouched) | **VALIDATED (CI)** (`c04e267`, run `50945079049`, `completed / success`, `4m25s`) |
 | Design & CI Hygiene (`AURORA v0.5` + `v3.1`) | Updated `DESIGN.md` to **AURORA v0.5 Visual Lock** (50% Apple × 50% HarmonyOS, 3-layer firewall, Windows 11 `OUT OF PILLAR`, supersedes `v1.3` palette; `2f26874`); added `workflow_dispatch:`/`concurrency:` to `ci.yml` and shared `AGENTS.md` (`591fc06`) | **SYNCED** (CI running on push) |
 
+**Stage 6 status scope:** The rows above record completed smoke/boot gates, not full Stage 6 closure. Full desktop UX and runtime/hardware acceptance (`TC-01..07`, `AX-01..03`, and USB boot) remain open. `DESIGN.md` is the current AURORA v0.5 authority; historical v1.3 palette and smoke evidence describe the older `v0.6.0-baremetal` build.
+
 ## Bare-Metal Evidence (`v0.6.0-baremetal`)
 
 All screenshots below are tight-cropped from real captures on **MSI B450M-A PRO MAX II + AMD Ryzen 5 3600 + LG TV (HDMI)**. Full video evidence (`IMG_7870.MOV` / compressed `.mp4`) is intentionally kept out of git history.

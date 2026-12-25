@@ -8,7 +8,7 @@ Organized by domain-scoped subsystem stages. **Blueprint v0.5.2** (100% Rust, cl
 | Stage 2 | `stage-02-memory-sched.md` | **VALIDATED** (run `50608128534`) |
 | Stage 3 | `stage-03-ipc-capability.md` | **VALIDATED** (run `50611060540`) |
 | Stage 4 | `stage-04-storage-fs.md` | **VALIDATED (RO)** (runs `50611828602`–`50642746526`) |
-| Stage 5 | `stage-05-network-drivers.md` | Planned |
-| Stage 6 | `stage-06-display-shell-oobe.md` | Planned |
+| Stage 5 | `stage-05-network-drivers.md` | **VALIDATED (Ring 0 / QEMU)** — bare-metal NIC, DNS/TLS, and IOMMU isolation remain open |
+| Stage 6 | `stage-06-display-shell-oobe.md` | **In Progress** — smoke boot validated; full runtime UX and acceptance gates remain open |
 | Stage 7 | `stage-07-native-apps.md` | Planned |
 | Stage 8 | `stage-08-win-compat-locked.md` | Planned (**LOCKED**) |

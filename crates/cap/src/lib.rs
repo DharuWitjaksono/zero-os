@@ -100,6 +100,7 @@ impl Handle {
 #[derive(Clone, Copy)]
 struct HandleEntry {
     occupied: bool,
+    retired: bool,
     generation: u16,
     object_id: KernelObjectId,
     kind: ObjectKind,
@@ -110,6 +111,7 @@ impl HandleEntry {
     const fn empty() -> Self {
         Self {
             occupied: false,
+            retired: false,
             generation: 1,
             object_id: KernelObjectId(0),
             kind: ObjectKind::Channel,
@@ -164,11 +166,15 @@ impl<const MAX_HANDLES: usize> CapTable<MAX_HANDLES> {
         let slot = self
             .entries
             .iter()
-            .position(|e| !e.occupied)
+            .position(|e| !e.occupied && !e.retired)
             .ok_or(CapError::TableFull)?;
+        if slot > u16::MAX as usize {
+            return Err(CapError::TableFull);
+        }
         let generation = self.entries[slot].generation;
         self.entries[slot] = HandleEntry {
             occupied: true,
+            retired: false,
             generation,
             object_id,
             kind,
@@ -237,7 +243,7 @@ impl<const MAX_HANDLES: usize> CapTable<MAX_HANDLES> {
     ///
     /// # Verification Contract
     /// - `requires`: `handle` is live with matching generation.
-    /// - `ensures`: slot is marked empty, generation advances (skipping 0), and
+    /// - `ensures`: slot is marked empty, generation advances or the exhausted slot is retired, and
     ///   `live_count` decrements by 1.
     /// - `error`: returns `InvalidHandle` or `StaleHandle`.
     pub fn close(&mut self, handle: Handle) -> Result<(), CapError> {
@@ -249,8 +255,11 @@ impl<const MAX_HANDLES: usize> CapTable<MAX_HANDLES> {
             return Err(CapError::StaleHandle);
         }
         entry.occupied = false;
-        let next_gen = entry.generation.wrapping_add(1);
-        entry.generation = if next_gen == 0 { 1 } else { next_gen };
+        if entry.generation == u16::MAX {
+            entry.retired = true;
+        } else {
+            entry.generation += 1;
+        }
         self.live -= 1;
         Ok(())
     }
@@ -341,6 +350,25 @@ mod tests {
         assert_eq!(
             table.resolve(Handle::new(5, 1), Rights::READ),
             Err(CapError::InvalidHandle)
+        );
+    }
+
+    #[test]
+    fn exhausted_generation_retires_slot_instead_of_reviving_old_handles() {
+        let mut table = CapTable::<1>::new();
+        table.entries[0].generation = u16::MAX;
+        let last = table
+            .insert(KernelObjectId(9), ObjectKind::Event, Rights::READ)
+            .unwrap();
+        assert_eq!(last.generation(), u16::MAX);
+        table.close(last).unwrap();
+        assert_eq!(
+            table.resolve(last, Rights::READ),
+            Err(CapError::StaleHandle)
+        );
+        assert_eq!(
+            table.insert(KernelObjectId(10), ObjectKind::Event, Rights::READ),
+            Err(CapError::TableFull)
         );
     }
 }
