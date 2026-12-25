@@ -63,6 +63,8 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Anti-Cheat Guard (`scripts/anti-cheat-check.sh`) | Added fail-closed `anti-cheat-check.sh` (`staged`/`ci`), local `.git/hooks/pre-commit`, and `Anti-cheat guard` CI step (`fetch-depth: 0`); negative test rejected warning-suppression attribute with `exit 1` | **ACTIVE & PUSHED** (`8e21042`) — *blocks lint-suppression attributes, `or-true` masking, `--no-verify` bypasses* |
 | Blueprint `v2.1` & `AURORA v0.6` Doc Sync | Added [`docs/MASTER_PLAN_v2.1.md`](docs/MASTER_PLAN_v2.1.md) (Model B HBAS `R0–R4`, unified `T1–T12`, live-vs-PDF reconciliation, `HipcHeader` `CONTESTED`) and upgraded [`DESIGN.md`](DESIGN.md) to **AURORA v0.6** (Dynamic Pill/Stash, Keyboard-First/IME, Watchdog `< 1 MB`, `ALLOWED`/`EXCEPTION`/`FORBIDDEN`, 4 target resolutions, 6-row UI QA checklist) & [`AGENTS.md`](AGENTS.md) | **SPEC UPDATED — NOT YET VALIDATED** (`crates/zero-abi/src/lib.rs` intentionally untouched) |
 
+**Stage 6 status scope:** The rows above record completed smoke/boot gates, not full Stage 6 closure. Full desktop UX and runtime/hardware acceptance (`TC-01..07`, `AX-01..03`, and USB boot) remain open. `DESIGN.md` is the current AURORA v0.6 authority; historical v1.3 palette and smoke evidence describe the older `v0.6.0-baremetal` build.
+
 ## Bare-Metal Evidence (`v0.6.0-baremetal`)
 
 All screenshots below are tight-cropped from real captures on **MSI B450M-A PRO MAX II + AMD Ryzen 5 3600 + LG TV (HDMI)**. Full video evidence (`IMG_7870.MOV` / compressed `.mp4`) is intentionally kept out of git history.

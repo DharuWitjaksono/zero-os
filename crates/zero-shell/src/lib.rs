@@ -26,6 +26,48 @@ pub struct ShellTheme {
     pub anchor_border: Color,
 }
 
+impl ShellTheme {
+    /// AURORA v0.5 Light palette from `DESIGN.md` Section 2.2.
+    pub const fn aurora_light() -> Self {
+        Self {
+            desktop_bg: Color(0x00F4_F6FA),
+            strip_bg: Color(0x00E2_E8F0),
+            ws_inactive: Color(0x0052_6075),
+            ws_active: Color(0x000F_766E),
+            ws_selected: Color(0x001E_293B),
+            ws_focus_ring: Color(0x000F_172A),
+            anchor_bg: Color(0x00FF_FFFF),
+            anchor_border: Color(0x0052_6075),
+        }
+    }
+
+    pub const fn aurora_dark() -> Self {
+        Self {
+            desktop_bg: Color(0x000B_0E18),
+            strip_bg: Color(0x0018_1E34),
+            ws_inactive: Color(0x002A_3452),
+            ws_active: Color(0x0058_C4FF),
+            ws_selected: Color(0x0021_2A48),
+            ws_focus_ring: Color(0x00F0_F5FF),
+            anchor_bg: Color(0x0018_1E34),
+            anchor_border: Color(0x008C_9ABA),
+        }
+    }
+
+    pub const fn high_contrast() -> Self {
+        Self {
+            desktop_bg: Color(0x0000_0000),
+            strip_bg: Color(0x0000_0000),
+            ws_inactive: Color(0x001A_1A1A),
+            ws_active: Color(0x00FF_FF00),
+            ws_selected: Color(0x0000_FFFF),
+            ws_focus_ring: Color(0x00FF_FFFF),
+            anchor_bg: Color(0x0000_0000),
+            anchor_border: Color(0x00FF_FFFF),
+        }
+    }
+}
+
 /// Display bounds in global logical coordinates (negative origins are valid for secondary monitors).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DisplayRect {
@@ -224,16 +266,32 @@ mod tests {
     }
 
     fn test_theme() -> ShellTheme {
-        ShellTheme {
-            desktop_bg: Color(0x0010_1418),
-            strip_bg: Color(0x001E_242B),
-            ws_inactive: Color(0x002B_333C),
-            ws_active: Color(0x003B_82F6),
-            ws_selected: Color(0x0064_748B),
-            ws_focus_ring: Color(0x00F8_FAFC),
-            anchor_bg: Color(0x0022_2830),
-            anchor_border: Color(0x0094_A3B8),
-        }
+        ShellTheme::aurora_light()
+    }
+
+    #[test]
+    fn aurora_light_tokens_match_design_lock() {
+        let theme = ShellTheme::aurora_light();
+        assert_eq!(theme.desktop_bg, Color(0x00F4_F6FA));
+        assert_eq!(theme.strip_bg, Color(0x00E2_E8F0));
+        assert_eq!(theme.ws_inactive, Color(0x0052_6075));
+        assert_eq!(theme.ws_active, Color(0x000F_766E));
+        assert_eq!(theme.ws_selected, Color(0x001E_293B));
+        assert_eq!(theme.ws_focus_ring, Color(0x000F_172A));
+        assert_eq!(theme.anchor_bg, Color(0x00FF_FFFF));
+        assert_eq!(theme.anchor_border, Color(0x0052_6075));
+        assert_eq!(theme.desktop_bg.as_u32() & 0xFF00_0000, 0);
+    }
+
+    #[test]
+    fn appearance_themes_have_distinct_canvas_and_focus_tokens() {
+        let light = ShellTheme::aurora_light();
+        let dark = ShellTheme::aurora_dark();
+        let high_contrast = ShellTheme::high_contrast();
+        assert_ne!(light.desktop_bg, dark.desktop_bg);
+        assert_ne!(dark.desktop_bg, high_contrast.desktop_bg);
+        assert_ne!(light.ws_focus_ring, dark.ws_focus_ring);
+        assert_ne!(dark.ws_focus_ring, high_contrast.ws_focus_ring);
     }
 
     #[test]

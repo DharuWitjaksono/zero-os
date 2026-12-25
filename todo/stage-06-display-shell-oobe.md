@@ -1,6 +1,6 @@
 # Stage 6 — Display, Shell & OOBE
 
-Status: **In Progress** (palette family **LOCKED** in `DESIGN.md` with `PROVISIONAL` hexes; GOP smoke boot & `zero-shell` `#![no_std]` models validated in CI; runtime UI wiring, hardware/runtime acceptance cases, and bare-metal USB boot gate pending).
+Status: **In Progress** (runtime now accepts OOBE option/profile input and completion; AURORA v0.5 tokens are wired into the live shell; keyboard wakeup and IRQ stack fixes are implemented. These changes still require CI/QEMU verification. Full desktop UX, `TC-01..07`, `AX-01..03`, and bare-metal USB acceptance remain open.)
 
 ## Design References
 - **Workspace Overview (Section 14, v1.3 — `PROPOSED`):** [`docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md`](../docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md)

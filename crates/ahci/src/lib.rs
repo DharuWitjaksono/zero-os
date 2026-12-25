@@ -43,6 +43,7 @@ pub enum AhciError {
     TaskFileError(u8),
     InvalidSignature,
     InvalidBpb,
+    UnsupportedSectorSize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -361,8 +362,11 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         return Err(AhciError::InvalidSignature);
     }
     let bytes_per_sector = read_le16(sector, 11);
-    if !matches!(bytes_per_sector, 512 | 1024 | 2048 | 4096) {
+    if bytes_per_sector == 0 {
         return Err(AhciError::InvalidBpb);
+    }
+    if bytes_per_sector != 512 {
+        return Err(AhciError::UnsupportedSectorSize);
     }
     let sectors_per_cluster = sector[13];
     if sectors_per_cluster == 0 || !sectors_per_cluster.is_power_of_two() {
@@ -469,6 +473,13 @@ mod tests {
 
         sector[13] = 3; // not power of two
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+
+        sector[13] = 8;
+        sector[11..13].copy_from_slice(&4096u16.to_le_bytes());
+        assert_eq!(
+            parse_fat_bpb(&sector),
+            Err(AhciError::UnsupportedSectorSize)
+        );
     }
 
     #[test]

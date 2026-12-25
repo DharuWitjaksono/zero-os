@@ -138,10 +138,11 @@ impl OobeConfig {
         }
     }
 
-    /// Set a local account/profile name (truncated to `MAX_PROFILE_NAME_LEN` UTF-8-safe bytes).
-    /// Returns `false` if `name` is empty or exceeds `MAX_PROFILE_NAME_LEN`.
+    /// Set a local account/profile name up to `MAX_PROFILE_NAME_LEN` valid UTF-8 bytes.
+    /// Returns `false` if `name` is empty/whitespace-padded, contains controls, is invalid UTF-8,
+    /// or is too long.
     pub fn set_profile_name(&mut self, name: &[u8]) -> bool {
-        if name.is_empty() || name.len() > MAX_PROFILE_NAME_LEN {
+        if !valid_profile_name(name) {
             return false;
         }
         self.profile_name = [0; MAX_PROFILE_NAME_LEN];
@@ -159,7 +160,17 @@ impl OobeConfig {
     }
 }
 
-/// High-level navigation input supported by OOBE (`Tab`/`Shift+Tab`/`Enter`/`Escape`).
+fn valid_profile_name(name: &[u8]) -> bool {
+    if name.is_empty() || name.len() > MAX_PROFILE_NAME_LEN {
+        return false;
+    }
+    let Ok(text) = core::str::from_utf8(name) else {
+        return false;
+    };
+    !text.trim().is_empty() && text == text.trim() && !text.chars().any(char::is_control)
+}
+
+/// Keyboard input supported by OOBE for navigation, editing, and option changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OobeKey {
     Tab,
@@ -167,6 +178,10 @@ pub enum OobeKey {
     Enter,
     Space,
     Escape,
+    Character(u8),
+    Backspace,
+    ArrowUp,
+    ArrowDown,
 }
 
 /// Outcomes produced when handling keyboard navigation in OOBE.
@@ -176,6 +191,8 @@ pub enum OobeTransition {
     StepChanged { step: OobeStep },
     Completed,
     Cancelled,
+    ProfileChanged,
+    ConfigChanged,
     NoOp,
 }
 
@@ -239,15 +256,123 @@ impl OobeState {
     }
 
     /// Finalize OOBE and launch Workspace 1.
-    /// Allowed only on `LocalProfileNetwork` with a non-empty local profile name.
+    /// Allowed only on the focused launch control with a valid local profile name.
     pub fn complete(&mut self) -> bool {
         if self.completed || self.cancelled {
             return false;
         }
-        if self.step != OobeStep::LocalProfileNetwork || self.config.profile_name_len == 0 {
+        if self.step != OobeStep::LocalProfileNetwork
+            || self.focus_index != 2
+            || self.config.profile_name_len > MAX_PROFILE_NAME_LEN
+            || !valid_profile_name(self.config.profile_name_bytes())
+        {
             return false;
         }
         self.completed = true;
+        true
+    }
+
+    fn append_profile_byte(&mut self, byte: u8) -> bool {
+        if self.step != OobeStep::LocalProfileNetwork
+            || self.focus_index != 0
+            || !(byte.is_ascii_alphanumeric() || byte == b' ')
+            || self.config.profile_name_len == MAX_PROFILE_NAME_LEN
+            || (byte == b' '
+                && (self.config.profile_name_len == 0
+                    || self.config.profile_name[self.config.profile_name_len - 1] == b' '))
+        {
+            return false;
+        }
+        self.config.profile_name[self.config.profile_name_len] = byte;
+        self.config.profile_name_len += 1;
+        true
+    }
+
+    fn remove_profile_byte(&mut self) -> bool {
+        if self.step != OobeStep::LocalProfileNetwork
+            || self.focus_index != 0
+            || self.config.profile_name_len == 0
+        {
+            return false;
+        }
+        self.config.profile_name_len -= 1;
+        self.config.profile_name[self.config.profile_name_len] = 0;
+        true
+    }
+
+    fn adjust_focused_option(&mut self, increment: bool) -> bool {
+        match (self.step, self.focus_index) {
+            (OobeStep::WelcomeAppearance, 0) => {
+                self.config.locale = match self.config.locale {
+                    Locale::EnUs => Locale::IdId,
+                    Locale::IdId => Locale::EnUs,
+                };
+            }
+            (OobeStep::WelcomeAppearance, 1) => {
+                self.config.appearance = match (self.config.appearance, increment) {
+                    (AppearanceMode::Light, true) | (AppearanceMode::HighContrast, false) => {
+                        AppearanceMode::Dark
+                    }
+                    (AppearanceMode::Dark, true) => AppearanceMode::HighContrast,
+                    (AppearanceMode::Dark, false) => AppearanceMode::Light,
+                    (AppearanceMode::HighContrast, true) => AppearanceMode::Light,
+                    (AppearanceMode::Light, false) => AppearanceMode::HighContrast,
+                };
+            }
+            (OobeStep::WelcomeAppearance, 2) => {
+                self.config.reduced_motion = !self.config.reduced_motion;
+            }
+            (OobeStep::DisplayScaling, 0) => {
+                self.config.scale = match self.config.scale {
+                    DisplayScale::Scale100 => DisplayScale::Scale150,
+                    DisplayScale::Scale150 => DisplayScale::Scale100,
+                };
+            }
+            (OobeStep::DisplayScaling, 1) => {
+                self.config.orientation = match self.config.orientation {
+                    DisplayOrientation::Landscape => DisplayOrientation::Portrait,
+                    DisplayOrientation::Portrait => DisplayOrientation::Landscape,
+                };
+            }
+            (OobeStep::DisplayScaling, 2) => {
+                self.config.context_anchor_clamped = !self.config.context_anchor_clamped;
+            }
+            (OobeStep::InputAccessibility, 0) => {
+                self.config.keyboard_layout = match self.config.keyboard_layout {
+                    KeyboardLayout::Us => KeyboardLayout::Id,
+                    KeyboardLayout::Id => KeyboardLayout::Us,
+                };
+            }
+            (OobeStep::InputAccessibility, 1) => {
+                if increment {
+                    self.config.long_press_ms = if self.config.long_press_ms == 300 {
+                        500
+                    } else {
+                        300
+                    };
+                    self.config.touch_slop_px = if self.config.touch_slop_px == 8 {
+                        16
+                    } else {
+                        8
+                    };
+                } else {
+                    self.config.long_press_ms = if self.config.long_press_ms == 500 {
+                        300
+                    } else {
+                        500
+                    };
+                    self.config.touch_slop_px = if self.config.touch_slop_px == 16 {
+                        8
+                    } else {
+                        16
+                    };
+                }
+            }
+            (OobeStep::InputAccessibility, 2) => {
+                self.config.screen_reader_announcements = !self.config.screen_reader_announcements;
+            }
+            _ => return false,
+        }
         true
     }
 
@@ -271,11 +396,63 @@ impl OobeState {
                     focus_index: self.focus_index,
                 }
             }
-            OobeKey::Enter | OobeKey::Space => {
+            OobeKey::Enter => {
                 if self.advance() {
                     OobeTransition::StepChanged { step: self.step }
+                } else if self.focus_index < 2 {
+                    self.focus_index += 1;
+                    OobeTransition::FocusMoved {
+                        focus_index: self.focus_index,
+                    }
                 } else if self.complete() {
                     OobeTransition::Completed
+                } else {
+                    OobeTransition::NoOp
+                }
+            }
+            OobeKey::Space
+                if self.step == OobeStep::LocalProfileNetwork && self.focus_index == 0 =>
+            {
+                if self.append_profile_byte(b' ') {
+                    OobeTransition::ProfileChanged
+                } else {
+                    OobeTransition::NoOp
+                }
+            }
+            OobeKey::Space
+                if self.step == OobeStep::LocalProfileNetwork && self.focus_index == 2 =>
+            {
+                if self.complete() {
+                    OobeTransition::Completed
+                } else {
+                    OobeTransition::NoOp
+                }
+            }
+            OobeKey::Space => {
+                if self.adjust_focused_option(true) {
+                    OobeTransition::ConfigChanged
+                } else {
+                    OobeTransition::NoOp
+                }
+            }
+            OobeKey::Character(byte) => {
+                if self.append_profile_byte(byte) {
+                    OobeTransition::ProfileChanged
+                } else {
+                    OobeTransition::NoOp
+                }
+            }
+            OobeKey::Backspace => {
+                if self.remove_profile_byte() {
+                    OobeTransition::ProfileChanged
+                } else {
+                    OobeTransition::NoOp
+                }
+            }
+            OobeKey::ArrowUp | OobeKey::ArrowDown => {
+                let increment = key == OobeKey::ArrowDown;
+                if self.adjust_focused_option(increment) {
+                    OobeTransition::ConfigChanged
                 } else {
                     OobeTransition::NoOp
                 }
@@ -361,7 +538,7 @@ mod tests {
             }
         );
         assert_eq!(
-            oobe.handle_key(OobeKey::Space),
+            oobe.handle_key(OobeKey::Enter),
             OobeTransition::StepChanged {
                 step: OobeStep::InputAccessibility
             }
@@ -373,14 +550,20 @@ mod tests {
             }
         );
 
-        // Cannot complete without a local profile name.
-        assert_eq!(oobe.handle_key(OobeKey::Enter), OobeTransition::NoOp);
+        // The last step first moves focus from profile input through network status to launch.
+        assert_eq!(
+            oobe.handle_key(OobeKey::Enter),
+            OobeTransition::FocusMoved { focus_index: 1 }
+        );
         assert!(!oobe.completed);
 
+        oobe.handle_key(OobeKey::ShiftTab);
         assert!(oobe.config.set_profile_name(b"dharu"));
         assert_eq!(oobe.config.profile_name_bytes(), b"dharu");
         oobe.config.network_status = NetworkCheckStatus::Offline;
         // Offline local profile is allowed (no cloud lock-in).
+        oobe.handle_key(OobeKey::Tab);
+        oobe.handle_key(OobeKey::Tab);
         assert_eq!(oobe.handle_key(OobeKey::Enter), OobeTransition::Completed);
         assert!(oobe.completed);
     }
@@ -400,6 +583,25 @@ mod tests {
             oobe.handle_key(OobeKey::Tab),
             OobeTransition::FocusMoved { focus_index: 1 }
         );
+    }
+
+    #[test]
+    fn space_activates_focused_options_without_skipping_steps() {
+        let mut oobe = OobeState::new();
+        assert_eq!(
+            oobe.handle_key(OobeKey::Space),
+            OobeTransition::ConfigChanged
+        );
+        assert_eq!(oobe.step, OobeStep::WelcomeAppearance);
+        assert_eq!(oobe.config.locale, Locale::IdId);
+
+        oobe.handle_key(OobeKey::Tab);
+        assert_eq!(
+            oobe.handle_key(OobeKey::Space),
+            OobeTransition::ConfigChanged
+        );
+        assert_eq!(oobe.step, OobeStep::WelcomeAppearance);
+        assert_eq!(oobe.config.appearance, AppearanceMode::Dark);
     }
 
     #[test]
@@ -427,7 +629,101 @@ mod tests {
         assert_eq!(cfg.long_press_ms, OOBE_PROVISIONAL_LONG_PRESS_MS);
         assert_eq!(cfg.touch_slop_px, OOBE_PROVISIONAL_TOUCH_SLOP_PX);
         assert!(!cfg.set_profile_name(b""));
+        assert!(!cfg.set_profile_name(b"   "));
+        assert!(!cfg.set_profile_name(b" dharu"));
+        assert!(!cfg.set_profile_name(b"dharu "));
         assert!(!cfg.set_profile_name(&[b'a'; MAX_PROFILE_NAME_LEN + 1]));
+        assert!(!cfg.set_profile_name(&[0xFF]));
+    }
+
+    #[test]
+    fn completion_rejects_invalid_directly_mutated_profile_name() {
+        let mut oobe = OobeState::new();
+        oobe.step = OobeStep::LocalProfileNetwork;
+        oobe.config.profile_name[..3].copy_from_slice(b"   ");
+        oobe.config.profile_name_len = 3;
+        oobe.focus_index = 2;
+        assert_eq!(oobe.handle_key(OobeKey::Enter), OobeTransition::NoOp);
+        assert!(!oobe.completed);
+    }
+
+    #[test]
+    fn live_keys_enter_edit_and_complete_local_profile() {
+        let mut oobe = OobeState::new();
+        for expected in [
+            OobeStep::DisplayScaling,
+            OobeStep::InputAccessibility,
+            OobeStep::LocalProfileNetwork,
+        ] {
+            assert_eq!(
+                oobe.handle_key(OobeKey::Enter),
+                OobeTransition::StepChanged { step: expected }
+            );
+        }
+        assert_eq!(
+            oobe.handle_key(OobeKey::Enter),
+            OobeTransition::FocusMoved { focus_index: 1 }
+        );
+        oobe.handle_key(OobeKey::ShiftTab);
+        assert_eq!(
+            oobe.handle_key(OobeKey::Character(b'a')),
+            OobeTransition::ProfileChanged
+        );
+        assert_eq!(
+            oobe.handle_key(OobeKey::Character(b' ')),
+            OobeTransition::ProfileChanged
+        );
+        assert_eq!(
+            oobe.handle_key(OobeKey::Character(b'b')),
+            OobeTransition::ProfileChanged
+        );
+        assert_eq!(oobe.config.profile_name_bytes(), b"a b");
+        assert_eq!(
+            oobe.handle_key(OobeKey::Backspace),
+            OobeTransition::ProfileChanged
+        );
+        assert_eq!(oobe.config.profile_name_bytes(), b"a ");
+        assert_eq!(
+            oobe.handle_key(OobeKey::Backspace),
+            OobeTransition::ProfileChanged
+        );
+        assert_eq!(oobe.config.profile_name_bytes(), b"a");
+        oobe.handle_key(OobeKey::Tab);
+        oobe.handle_key(OobeKey::Tab);
+        assert_eq!(oobe.handle_key(OobeKey::Enter), OobeTransition::Completed);
+    }
+
+    #[test]
+    fn profile_input_rejects_empty_spaces_and_overflow() {
+        let mut oobe = OobeState {
+            step: OobeStep::LocalProfileNetwork,
+            ..OobeState::new()
+        };
+        oobe.handle_key(OobeKey::Character(b' '));
+        assert_eq!(oobe.config.profile_name_len, 0);
+        for _ in 0..MAX_PROFILE_NAME_LEN {
+            oobe.handle_key(OobeKey::Character(b'x'));
+        }
+        oobe.handle_key(OobeKey::Character(b'y'));
+        assert_eq!(oobe.config.profile_name_len, MAX_PROFILE_NAME_LEN);
+    }
+
+    #[test]
+    fn arrow_keys_adjust_the_focused_accessibility_option() {
+        let mut oobe = OobeState::new();
+        oobe.handle_key(OobeKey::Tab);
+        assert_eq!(oobe.focus_index, 1);
+        assert_eq!(oobe.config.appearance, AppearanceMode::Light);
+        assert_eq!(
+            oobe.handle_key(OobeKey::ArrowDown),
+            OobeTransition::ConfigChanged
+        );
+        assert_eq!(oobe.config.appearance, AppearanceMode::Dark);
+        assert_eq!(
+            oobe.handle_key(OobeKey::ArrowUp),
+            OobeTransition::ConfigChanged
+        );
+        assert_eq!(oobe.config.appearance, AppearanceMode::Light);
     }
 
     #[test]
@@ -449,16 +745,7 @@ mod tests {
             }
         }
 
-        let theme = ShellTheme {
-            desktop_bg: zero_compositor::Color(0x00F4_EFEA),
-            strip_bg: zero_compositor::Color(0x00E8_E0D6),
-            ws_inactive: zero_compositor::Color(0x00DD_D3C7),
-            ws_active: zero_compositor::Color(0x00B8_5A3A),
-            ws_selected: zero_compositor::Color(0x005E_7A65),
-            ws_focus_ring: zero_compositor::Color(0x002B_211A),
-            anchor_bg: zero_compositor::Color(0x00FA_F7F3),
-            anchor_border: zero_compositor::Color(0x009E_8F80),
-        };
+        let theme = ShellTheme::aurora_light();
         let mut sink = CountSink {
             w: 1280,
             h: 800,

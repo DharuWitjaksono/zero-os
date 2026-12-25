@@ -170,8 +170,7 @@ impl VirtioNetDmaBuffers {
 
 #[inline]
 pub const fn is_virtio_net_id(vendor_id: u16, device_id: u16) -> bool {
-    vendor_id == VIRTIO_VENDOR_ID
-        && (device_id == VIRTIO_NET_DEVICE_ID_LEGACY || device_id == VIRTIO_NET_DEVICE_ID_MODERN)
+    vendor_id == VIRTIO_VENDOR_ID && device_id == VIRTIO_NET_DEVICE_ID_LEGACY
 }
 
 /// Build a 42-byte Ethernet + IPv4 ARP request frame.
@@ -774,6 +773,7 @@ pub struct VirtioNetDevice {
     bufs: *mut VirtioNetDmaBuffers,
     rx_seen_used: u16,
     tx_seen_used: u16,
+    tx_failed: bool,
     rx_scratch: [u8; 1600],
     tx_scratch: [u8; 1600],
 }
@@ -799,6 +799,7 @@ pub struct VirtioTxToken<'a> {
     tx_q: *mut LegacyVirtQueue,
     bufs: *mut VirtioNetDmaBuffers,
     tx_seen_used: &'a mut u16,
+    tx_failed: &'a mut bool,
     tx_scratch: &'a mut [u8; 1600],
 }
 
@@ -810,6 +811,9 @@ impl smoltcp::phy::TxToken for VirtioTxToken<'_> {
     {
         let clamped = len.min(self.tx_scratch.len());
         let res = f(&mut self.tx_scratch[..clamped]);
+        if *self.tx_failed {
+            return res;
+        }
         unsafe {
             let tx_buf_ptr = addr_of_mut!((*self.bufs).tx_buf[0]);
             let mut k = 0usize;
@@ -828,15 +832,20 @@ impl smoltcp::phy::TxToken for VirtioTxToken<'_> {
             post_desc(self.tx_q, 0, tx_buf_ptr as u64, total_len, 0);
             outw(self.io_base + REG_QUEUE_NOTIFY, 1);
 
+            let mut completed = false;
             let mut spins = 0u32;
             while spins < POLL_LIMIT {
                 if read_volatile(addr_of!((*self.tx_q).used_idx)) != *self.tx_seen_used {
                     fence(Ordering::Acquire);
                     *self.tx_seen_used = self.tx_seen_used.wrapping_add(1);
+                    completed = true;
                     break;
                 }
                 core::hint::spin_loop();
                 spins += 1;
+            }
+            if !completed {
+                *self.tx_failed = true;
             }
         }
         res
@@ -903,17 +912,22 @@ impl smoltcp::phy::Device for VirtioNetDevice {
                 tx_q: self.tx_q,
                 bufs: self.bufs,
                 tx_seen_used: &mut self.tx_seen_used,
+                tx_failed: &mut self.tx_failed,
                 tx_scratch: &mut self.tx_scratch,
             },
         ))
     }
 
     fn transmit(&mut self, _timestamp: smoltcp::time::Instant) -> Option<Self::TxToken<'_>> {
+        if self.tx_failed {
+            return None;
+        }
         Some(VirtioTxToken {
             io_base: self.io_base,
             tx_q: self.tx_q,
             bufs: self.bufs,
             tx_seen_used: &mut self.tx_seen_used,
+            tx_failed: &mut self.tx_failed,
             tx_scratch: &mut self.tx_scratch,
         })
     }
@@ -1006,6 +1020,7 @@ pub unsafe fn probe_smoltcp_icmp_legacy_io(
         bufs,
         rx_seen_used: 0,
         tx_seen_used: 0,
+        tx_failed: false,
         rx_scratch: [0u8; 1600],
         tx_scratch: [0u8; 1600],
     };
@@ -1047,6 +1062,9 @@ pub unsafe fn probe_smoltcp_icmp_legacy_io(
     while tick < 5_000 {
         let now = smoltcp::time::Instant::from_millis(now_ms);
         let _ = iface.poll(now, &mut dev, &mut sockets);
+        if dev.tx_failed {
+            return Err(VirtioNetError::TxTimeout);
+        }
 
         let sock = sockets.get_mut::<smoltcp::socket::icmp::Socket>(handle);
         if !sent && sock.can_send() {
@@ -1166,6 +1184,7 @@ pub unsafe fn probe_smoltcp_dhcp_legacy_io(
         bufs,
         rx_seen_used: 0,
         tx_seen_used: 0,
+        tx_failed: false,
         rx_scratch: [0u8; 1600],
         tx_scratch: [0u8; 1600],
     };
@@ -1186,6 +1205,9 @@ pub unsafe fn probe_smoltcp_dhcp_legacy_io(
     while tick < 5_000 {
         let now = smoltcp::time::Instant::from_millis(now_ms);
         let _ = iface.poll(now, &mut dev, &mut sockets);
+        if dev.tx_failed {
+            return Err(VirtioNetError::TxTimeout);
+        }
 
         if let Some(smoltcp::socket::dhcpv4::Event::Configured(config)) = sockets
             .get_mut::<smoltcp::socket::dhcpv4::Socket>(handle)
@@ -1291,6 +1313,7 @@ pub unsafe fn probe_smoltcp_tcp_echo_legacy_io(
         bufs,
         rx_seen_used: 0,
         tx_seen_used: 0,
+        tx_failed: false,
         rx_scratch: [0u8; 1600],
         tx_scratch: [0u8; 1600],
     };
@@ -1337,6 +1360,9 @@ pub unsafe fn probe_smoltcp_tcp_echo_legacy_io(
     while tick < 5_000 {
         let now = smoltcp::time::Instant::from_millis(now_ms);
         let _ = iface.poll(now, &mut dev, &mut sockets);
+        if dev.tx_failed {
+            return Err(VirtioNetError::TxTimeout);
+        }
 
         let sock = sockets.get_mut::<smoltcp::socket::tcp::Socket>(handle);
         if !sent && sock.may_send() {
@@ -1352,6 +1378,9 @@ pub unsafe fn probe_smoltcp_tcp_echo_legacy_io(
                 if recv_len == PAYLOAD.len() {
                     sock.close();
                     let _ = iface.poll(now, &mut dev, &mut sockets);
+                    if dev.tx_failed {
+                        return Err(VirtioNetError::TxTimeout);
+                    }
                     if recv_buf == PAYLOAD {
                         return Ok(local_mac);
                     }
@@ -1377,9 +1406,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recognizes_legacy_and_modern_virtio_net_ids() {
+    fn recognizes_only_legacy_virtio_net_driver_id() {
         assert!(is_virtio_net_id(0x1AF4, 0x1000));
-        assert!(is_virtio_net_id(0x1AF4, 0x1041));
+        assert!(!is_virtio_net_id(0x1AF4, 0x1041));
         assert!(!is_virtio_net_id(0x1AF4, 0x1001));
         assert!(!is_virtio_net_id(0x8086, 0x1000));
     }

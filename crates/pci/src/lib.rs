@@ -8,6 +8,12 @@ pub const PCI_PROGIF_NVME: u8 = 0x02;
 pub const PCI_VENDOR_VIRTIO: u16 = 0x1AF4;
 pub const PCI_DEVICE_VIRTIO_NET_LEGACY: u16 = 0x1000;
 pub const PCI_DEVICE_VIRTIO_NET_MODERN: u16 = 0x1041;
+const PCI_COMMAND_IO_SPACE: u16 = 1 << 0;
+const PCI_COMMAND_BUS_MASTER: u16 = 1 << 2;
+
+const fn enable_legacy_bus_master(command: u16) -> u16 {
+    command | PCI_COMMAND_IO_SPACE | PCI_COMMAND_BUS_MASTER
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PciError {
@@ -63,9 +69,7 @@ impl PciFunction {
     }
 
     pub const fn is_virtio_net(&self) -> bool {
-        self.vendor_id == PCI_VENDOR_VIRTIO
-            && (self.device_id == PCI_DEVICE_VIRTIO_NET_LEGACY
-                || self.device_id == PCI_DEVICE_VIRTIO_NET_MODERN)
+        self.vendor_id == PCI_VENDOR_VIRTIO && self.device_id == PCI_DEVICE_VIRTIO_NET_LEGACY
     }
 }
 
@@ -120,7 +124,8 @@ unsafe fn read_cfg_u32(
     Ok(core::ptr::read_volatile(addr))
 }
 
-/// Enable PCI I/O Space (`bit 0`) and Bus Mastering (`bit 2`) for DMA-capable devices.
+/// Enable PCI I/O Space (`bit 0`) and Bus Mastering (`bit 2`) for legacy I/O DMA devices.
+/// Writes only the 16-bit Command register so PCI Status W1C bits are never echoed back.
 ///
 /// # Safety
 /// `ecam_base` must point to a mapped PCIe ECAM MMIO window valid for `(bus, device, function)`.
@@ -134,9 +139,11 @@ pub unsafe fn enable_bus_master(
         return Err(PciError::NullEcamBase);
     }
     let off = ecam_offset(bus, device, function, 0x04)?;
-    let addr = ecam_base.wrapping_add(off as u64) as *mut u32;
-    let cmd = core::ptr::read_volatile(addr);
-    core::ptr::write_volatile(addr, cmd | 0x0005);
+    let addr = ecam_base.wrapping_add(off as u64) as *mut u16;
+    // SAFETY: Caller guarantees this ECAM Command register is mapped and aligned.
+    let command = core::ptr::read_volatile(addr);
+    // SAFETY: A 16-bit write targets only PCI Command; the adjacent Status W1C bits are untouched.
+    core::ptr::write_volatile(addr, enable_legacy_bus_master(command));
     Ok(())
 }
 
@@ -263,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_virtio_net_legacy_and_modern() {
+    fn detects_only_the_legacy_virtio_net_driver_supports() {
         let legacy = PciFunction {
             bus: 0,
             device: 2,
@@ -284,7 +291,7 @@ mod tests {
             bar0: 0xFE00_0000, // MMIO BAR
             ..legacy
         };
-        assert!(modern.is_virtio_net());
+        assert!(!modern.is_virtio_net());
         assert_eq!(modern.bar0_io_base(), None);
 
         let block = PciFunction {
@@ -299,5 +306,13 @@ mod tests {
         // SAFETY: Passing 0 triggers an immediate error before any pointer dereference.
         let res = unsafe { scan_bus0(0) };
         assert_eq!(res, Err(PciError::NullEcamBase));
+    }
+
+    #[test]
+    fn legacy_bus_master_sets_only_the_command_bits_needed_by_io_bar() {
+        let command = PCI_COMMAND_IO_SPACE;
+        let enabled = enable_legacy_bus_master(command);
+        assert_eq!(enabled, 0x0005);
+        assert_eq!(enabled & !0x0005, 0);
     }
 }

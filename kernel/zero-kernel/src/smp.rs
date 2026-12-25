@@ -9,10 +9,10 @@ use sync::Spinlock;
 use crate::{arch_x86, percpu};
 
 pub const TRAMPOLINE_PHYS: u64 = 0x8000;
-const GDT_BASE_PHYS: u64 = 0x80A0;
-const GDTR_PHYS: u64 = 0x80D0;
-const PM32_FAR_PTR_PHYS: u64 = 0x80E0;
-const LM64_FAR_PTR_PHYS: u64 = 0x80E8;
+const GDT_BASE_PHYS: u64 = 0x8200;
+const GDTR_PHYS: u64 = 0x8230;
+const PM32_FAR_PTR_PHYS: u64 = 0x8240;
+const LM64_FAR_PTR_PHYS: u64 = 0x8248;
 
 const MB_PML4_PHYS: u64 = 0x8100;
 const MB_ENTRY_ADDR: u64 = 0x8108;
@@ -56,11 +56,11 @@ global_asm!(
     "mov ds, ax",
     "mov es, ax",
     "mov ss, ax",
-    "lgdt [0x80D0]",
+    "lgdt [0x8230]",
     "mov eax, cr0",
     "or eax, 1",
     "mov cr0, eax",
-    "jmp fword ptr [0x80E0]",
+    "jmp fword ptr [0x8240]",
     ".code32",
     "ap_trampoline_pm32:",
     "mov ax, 0x10",
@@ -76,11 +76,15 @@ global_asm!(
     "rdmsr",
     "or eax, 0x900",
     "wrmsr",
+    "mov ecx, 0x277",
+    "mov eax, 0x00070406",
+    "mov edx, 0x00070406",
+    "wrmsr",
     "mov eax, cr0",
     "and eax, 0xFFFFFFFB",
     "or eax, 0x80010002",
     "mov cr0, eax",
-    "jmp fword ptr [0x80E8]",
+    "jmp fword ptr [0x8248]",
     ".code64",
     "ap_trampoline_lm64:",
     "mov ax, 0x20",
@@ -167,7 +171,7 @@ unsafe fn install_trampoline(pml4_phys: u64) {
     let lm64 = &ap_trampoline_lm64 as *const u8 as usize;
     let end = &ap_trampoline_end as *const u8 as usize;
     let len = end - start;
-    assert!(len <= (GDT_BASE_PHYS - TRAMPOLINE_PHYS) as usize);
+    assert!(len <= (MB_PML4_PHYS - TRAMPOLINE_PHYS) as usize);
     assert!(len < PAGE_SIZE as usize);
 
     // Zero the trampoline page before writing code, GDT, and mailbox fields.
@@ -185,7 +189,7 @@ unsafe fn install_trampoline(pml4_phys: u64) {
         write_volatile((GDT_BASE_PHYS + (i as u64) * 8) as *mut u64, *desc);
     }
 
-    // 6-byte GDTR (limit: u16, base: u32) at 0x80D0 (byte writes avoid unaligned u32 write_volatile).
+    // 6-byte GDTR (limit: u16, base: u32) at 0x8230 (byte writes avoid unaligned u32 write_volatile).
     let limit = (core::mem::size_of_val(&gdt) - 1) as u16;
     let base = GDT_BASE_PHYS as u32;
     let mut gdtr = [0u8; 6];

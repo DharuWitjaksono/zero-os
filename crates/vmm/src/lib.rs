@@ -150,6 +150,10 @@ fn validate_phys_aligned(phys: u64) -> Result<(), VmmError> {
 
 /// Map a 4 KiB page into a 4-level x86-64 page table.
 ///
+/// The function invalidates this virtual address on the current processor when built for the
+/// kernel target. Callers must still issue a TLB shootdown to every other processor sharing the
+/// address space before relying on changed mappings.
+///
 /// # Safety
 /// `pml4_phys` must point to a valid `PageTable` frame, and `phys_to_virt` must
 /// return a valid mutable pointer for any physical frame allocated by
@@ -208,10 +212,16 @@ where
         return Err(VmmError::AlreadyMapped);
     }
     leaf.set(phys, flags | PageFlags::PRESENT);
+    // SAFETY: `map_4k` validated that `virt` is canonical before reaching this point.
+    unsafe { flush_tlb_page(virt) };
     Ok(())
 }
 
 /// Map a 2 MiB huge page into a 4-level x86-64 page table.
+///
+/// The function invalidates this virtual address on the current processor when built for the
+/// kernel target. Callers must still issue a TLB shootdown to every other processor sharing the
+/// address space before relying on changed mappings.
 ///
 /// # Contract
 /// - `requires`: `virt` and `phys` are 2 MiB-aligned (`& 0x1F_FFFF == 0`), `pml4_phys` is 4 KiB-aligned.
@@ -277,7 +287,106 @@ where
         return Err(VmmError::AlreadyMapped);
     }
     leaf.set(phys, flags | PageFlags::PRESENT | PageFlags::HUGE_PAGE);
+    // SAFETY: `map_2m` validated that `virt` is canonical before reaching this point.
+    unsafe { flush_tlb_page(virt) };
     Ok(())
+}
+
+/// Mark one existing 4 KiB mapping as uncached for MMIO.
+///
+/// Existing 2 MiB mappings are split into 4 KiB leaves as needed. The caller must apply the
+/// same memory type to every virtual alias of this physical range and shoot down remote CPUs.
+/// `PWT | PCD` selects PAT entry 3, which the kernel initializes to UC on each processor.
+///
+/// # Safety
+/// `pml4_phys` and `phys_to_virt` must reference valid page tables, and `alloc_frame` must return
+/// a valid, writable, zeroable page-table frame.
+pub unsafe fn mark_mmio_page_uncached<A, T>(
+    pml4_phys: u64,
+    virt: u64,
+    alloc_frame: &mut A,
+    phys_to_virt: &mut T,
+) -> Result<(), VmmError>
+where
+    A: FnMut() -> Option<u64>,
+    T: FnMut(u64) -> *mut PageTable,
+{
+    if !is_canonical_va(virt) {
+        return Err(VmmError::NonCanonicalVirtAddr);
+    }
+    if (virt & PAGE_MASK) != 0 {
+        return Err(VmmError::UnalignedVirtAddr);
+    }
+    validate_phys_aligned(pml4_phys)?;
+
+    let pml4 = &*phys_to_virt(pml4_phys);
+    let pml4e = pml4.entries[pml4_index(virt)];
+    if !pml4e.is_present() {
+        return Err(VmmError::NotMapped);
+    }
+
+    let pdpt = &*phys_to_virt(pml4e.phys_addr());
+    let pdpte = pdpt.entries[pdpt_index(virt)];
+    if !pdpte.is_present() {
+        return Err(VmmError::NotMapped);
+    }
+    if pdpte.is_huge() {
+        return Err(VmmError::HugePageEncountered);
+    }
+
+    let pd = &mut *phys_to_virt(pdpte.phys_addr());
+    let pde = &mut pd.entries[pd_index(virt)];
+    if !pde.is_present() {
+        return Err(VmmError::NotMapped);
+    }
+    if pde.is_huge() {
+        let huge_entry = *pde;
+        let pt_phys = alloc_frame().ok_or(VmmError::OutOfFrames)?;
+        validate_phys_aligned(pt_phys)?;
+        let pt = phys_to_virt(pt_phys);
+        ptr::write_bytes(pt as *mut u8, 0, PAGE_SIZE as usize);
+        let base_phys = huge_entry.phys_addr() & !HUGE_PAGE_2M_MASK;
+        let leaf_flags = huge_entry.flags() & !PageFlags::HUGE_PAGE;
+        let pt_ref = &mut *pt;
+        for idx in 0..ENTRIES_PER_TABLE {
+            pt_ref.entries[idx].set(
+                base_phys + (idx as u64) * PAGE_SIZE,
+                leaf_flags | PageFlags::PRESENT,
+            );
+        }
+        let parent_flags = PageFlags::PRESENT
+            | PageFlags::WRITABLE
+            | (huge_entry.flags() & PageFlags::USER_ACCESSIBLE);
+        pde.set(pt_phys, parent_flags);
+    }
+
+    let pt = &mut *phys_to_virt(pde.phys_addr());
+    let leaf = &mut pt.entries[pt_index(virt)];
+    if !leaf.is_present() {
+        return Err(VmmError::NotMapped);
+    }
+    leaf.set(
+        leaf.phys_addr(),
+        leaf.flags() | PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE,
+    );
+    // SAFETY: `virt` was checked for canonicality above.
+    unsafe { flush_tlb_page(virt) };
+    Ok(())
+}
+
+/// Invalidate one address from the local processor's TLB.
+///
+/// This deliberately does not send an IPI or invalidate another processor's TLB.
+///
+/// # Safety
+/// `virt` must be a canonical virtual address.
+#[inline]
+pub unsafe fn flush_tlb_page(virt: u64) {
+    #[cfg(all(target_arch = "x86_64", target_os = "none"))]
+    // SAFETY: The caller guarantees a canonical address and this operation affects only local TLB state.
+    core::arch::asm!("invlpg [{}]", in(reg) virt, options(nostack, preserves_flags));
+    #[cfg(not(all(target_arch = "x86_64", target_os = "none")))]
+    let _ = virt;
 }
 
 /// Clone kernel-owned PML4 entries into a new zeroed PML4 frame for per-process `CR3` isolation.
@@ -396,6 +505,10 @@ where
 
 /// Unmap a 4 KiB page and return the previously mapped physical address.
 ///
+/// The function invalidates this virtual address on the current processor when built for the
+/// kernel target. Callers must still issue a TLB shootdown to every other processor sharing the
+/// address space before releasing or reusing the unmapped physical frame.
+///
 /// # Safety
 /// `pml4_phys` and `phys_to_virt` must remain valid while modifying the page table.
 pub unsafe fn unmap_4k<T>(pml4_phys: u64, virt: u64, phys_to_virt: &mut T) -> Result<u64, VmmError>
@@ -441,6 +554,8 @@ where
     }
     let old_phys = leaf.phys_addr();
     leaf.clear();
+    // SAFETY: `unmap_4k` validated that `virt` is canonical before reaching this point.
+    unsafe { flush_tlb_page(virt) };
     Ok(old_phys)
 }
 
@@ -591,6 +706,49 @@ mod tests {
                 ),
                 Err(VmmError::AlreadyMapped)
             );
+        }
+    }
+
+    #[test]
+    fn marking_mmio_splits_huge_page_and_preserves_neighbor_mapping() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            if next >= 8 {
+                return None;
+            }
+            let addr = next * PAGE_SIZE;
+            next += 1;
+            Some(addr)
+        };
+        let mut p2v = |p: u64| arena.ptr_of(p);
+        let virt = 0x0020_0000;
+        let phys = 0x0040_0000;
+
+        unsafe {
+            map_2m(
+                0,
+                virt,
+                phys,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            mark_mmio_page_uncached(0, virt + PAGE_SIZE, &mut alloc, &mut p2v).unwrap();
+            let mmio = translate_entry(0, virt + PAGE_SIZE, &mut p2v).unwrap();
+            let neighbor = translate_entry(0, virt + 2 * PAGE_SIZE, &mut p2v).unwrap();
+            assert_eq!(mmio.phys_addr(), phys + PAGE_SIZE);
+            assert_eq!(
+                mmio.flags() & (PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE),
+                PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE
+            );
+            assert_eq!(
+                neighbor.flags() & (PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE),
+                0
+            );
+            assert_ne!(mmio.flags() & PageFlags::NO_EXECUTE, 0);
+            assert_ne!(neighbor.flags() & PageFlags::NO_EXECUTE, 0);
         }
     }
 

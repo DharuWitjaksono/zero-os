@@ -120,7 +120,116 @@ if [[ "${RUN_DESKTOP_SMOKE:-0}" == "1" ]]; then
     cp target/x86_64-unknown-uefi/debug/uefi-loader.efi "${ESP_DESKTOP}/EFI/BOOT/BOOTX64.EFI"
     cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_DESKTOP}/EFI/ZERO/zero-kernel.elf"
 
-    run_qemu_case "boot_desktop" "${ESP_DESKTOP}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "FB: addr=" "DESKTOP: compositor=ok shell=ok palette=warm_neutral ok" "ZERO_BOOT_OK"
+    run_qemu_case "boot_desktop" "${ESP_DESKTOP}" 33 0 "ZERO_UEFI_START" "ZERO_KERNEL_ENTRY" "FB: addr=" "DESKTOP: compositor=ok shell=ok palette=aurora_v05 ok" "ZERO_BOOT_OK"
+fi
+
+if [[ "${RUN_DESKTOP_LIVE:-0}" == "1" ]]; then
+    echo "2c. Build zero-kernel (live desktop OOBE)..."
+    RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlinker/zero-kernel.ld" \
+        cargo build ${LOCK_FLAG} -p zero-kernel --target x86_64-unknown-none --features desktop
+
+    ESP_LIVE="target/rg01-esp-desktop-live"
+    rm -rf "${ESP_LIVE}"
+    mkdir -p "${ESP_LIVE}/EFI/BOOT" "${ESP_LIVE}/EFI/ZERO"
+    cp target/x86_64-unknown-uefi/debug/uefi-loader.efi "${ESP_LIVE}/EFI/BOOT/BOOTX64.EFI"
+    cp target/x86_64-unknown-none/debug/zero-kernel "${ESP_LIVE}/EFI/ZERO/zero-kernel.elf"
+
+    LIVE_LOG="target/rg01-logs/boot_desktop_live.log"
+    LIVE_MONITOR="target/rg01-desktop-live-monitor.sock"
+    : > "${LIVE_LOG}"
+    rm -f "${LIVE_MONITOR}"
+    live_ovmf_vars_args=()
+    live_ovmf_vars_tmp=""
+    if [[ -n "${OVMF_VARS_SRC}" && -f "${OVMF_VARS_SRC}" ]]; then
+        live_ovmf_vars_tmp="target/rg01-vars-desktop-live.fd"
+        cp "${OVMF_VARS_SRC}" "${live_ovmf_vars_tmp}"
+        live_ovmf_vars_args=(-drive "if=pflash,format=raw,file=${live_ovmf_vars_tmp}")
+    fi
+
+    timeout "${QEMU_TIMEOUT}" qemu-system-x86_64 \
+        -machine q35 \
+        -cpu qemu64 \
+        -smp "${QEMU_CPUS}" \
+        -m "${QEMU_MEM}" \
+        -display none \
+        -no-reboot \
+        -netdev user,id=net0,guestfwd=tcp:10.0.2.100:7777-cmd:cat \
+        -device virtio-net-pci,netdev=net0,disable-modern=on,mac=52:54:00:12:34:56 \
+        -serial "file:${LIVE_LOG}" \
+        -monitor "unix:${LIVE_MONITOR},server=on,wait=off" \
+        -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
+        "${live_ovmf_vars_args[@]}" \
+        -drive format=raw,file="fat:rw:${ESP_LIVE}" \
+        > /dev/null 2>&1 &
+    live_qemu_pid=$!
+
+    live_ready=0
+    for _ in $(seq 1 200); do
+        if grep -Fq "OOBE: ready" "${LIVE_LOG}" 2>/dev/null; then
+            live_ready=1
+            break
+        fi
+        if ! kill -0 "${live_qemu_pid}" 2>/dev/null; then
+            break
+        fi
+        sleep 0.1
+    done
+    if [[ "${live_ready}" != "1" ]]; then
+        echo "[FAIL] boot_desktop_live: OOBE did not become ready"
+        cat "${LIVE_LOG}"
+        exit 1
+    fi
+
+    python3 - "${LIVE_MONITOR}" <<'PYEOF'
+import socket
+import sys
+import time
+
+monitor_path = sys.argv[1]
+connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+deadline = time.monotonic() + 10
+while True:
+    try:
+        connection.connect(monitor_path)
+        break
+    except OSError:
+        if time.monotonic() >= deadline:
+            raise
+        time.sleep(0.05)
+
+def send(command):
+    connection.sendall((command + "\n").encode())
+    time.sleep(0.15)
+
+for _ in range(3):
+    send("sendkey ret")
+for key in "test":
+    send("sendkey " + key)
+send("sendkey tab")
+send("sendkey tab")
+send("sendkey ret")
+time.sleep(0.5)
+send("quit")
+connection.close()
+PYEOF
+
+    set +e
+    wait "${live_qemu_pid}"
+    live_qemu_rc=$?
+    set -e
+    if [[ "${live_qemu_rc}" -ne 0 ]]; then
+        echo "[FAIL] boot_desktop_live: QEMU exit=${live_qemu_rc}"
+        cat "${LIVE_LOG}"
+        exit 1
+    fi
+    for marker in "OOBE: ready" "OOBE: completed profile_len=4" "DESKTOP: shell=ready appearance=Light workspace=1"; do
+        if ! grep -Fq "${marker}" "${LIVE_LOG}"; then
+            echo "[FAIL] boot_desktop_live: missing expected marker '${marker}'"
+            cat "${LIVE_LOG}"
+            exit 1
+        fi
+    done
+    echo "[PASS] boot_desktop_live: OOBE profile completed and Workspace 1 launched."
 fi
 
 echo "3. Build zero-kernel (test-panic + qemu-debug-exit)..."

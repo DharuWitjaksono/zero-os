@@ -37,6 +37,8 @@ static PMM: Spinlock<BitmapPmm<16_384>> = Spinlock::new(BitmapPmm::new());
 const HIGHER_HALF_OFFSET: u64 = 0xFFFF_8000_0000_0000;
 const DIRECT_MAP_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
 const MSR_IA32_EFER: u32 = 0xC000_0080;
+const MSR_IA32_PAT: u32 = 0x277;
+const IA32_PAT_DEFAULT: u64 = 0x0007_0406_0007_0406;
 const EFER_NXE: u64 = 1 << 11;
 const CR0_WP: u64 = 1 << 16;
 
@@ -104,6 +106,88 @@ unsafe fn wrmsr(msr: u32, val: u64) {
         in("edx") hi,
         options(nomem, nostack, preserves_flags)
     );
+}
+
+/// # Safety
+/// `pml4_phys`, `alloc_frame`, and `phys_to_virt` must reference the active kernel page tables and
+/// a working physical-frame allocator for the duration of the remap.
+unsafe fn mark_mmio_range_uncached<A, T>(
+    pml4_phys: u64,
+    phys_start: u64,
+    byte_len: u64,
+    alloc_frame: &mut A,
+    phys_to_virt: &mut T,
+) -> Result<(), vmm::VmmError>
+where
+    A: FnMut() -> Option<u64>,
+    T: FnMut(u64) -> *mut PageTable,
+{
+    let phys_end = phys_start
+        .checked_add(byte_len)
+        .ok_or(vmm::VmmError::InvalidPhysAddr)?;
+    if byte_len == 0 || phys_end > DIRECT_MAP_BYTES {
+        return Err(vmm::VmmError::InvalidPhysAddr);
+    }
+
+    let mut page = phys_start & !(PAGE_SIZE - 1);
+    let page_end = phys_end
+        .checked_add(PAGE_SIZE - 1)
+        .ok_or(vmm::VmmError::InvalidPhysAddr)?
+        & !(PAGE_SIZE - 1);
+    while page < page_end {
+        // SAFETY: Caller guarantees this PML4, allocator, and page-table access closure are valid.
+        unsafe {
+            vmm::mark_mmio_page_uncached(pml4_phys, page, alloc_frame, phys_to_virt)?;
+            vmm::mark_mmio_page_uncached(
+                pml4_phys,
+                HIGHER_HALF_OFFSET + page,
+                alloc_frame,
+                phys_to_virt,
+            )?;
+        }
+        page += PAGE_SIZE;
+    }
+    Ok(())
+}
+
+fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize) {
+    let phys_end = phys_start
+        .checked_add(byte_len)
+        .expect("MMIO range overflow");
+    assert!(phys_start != 0 && byte_len != 0 && phys_end <= DIRECT_MAP_BYTES);
+    let first_page = phys_start & !(PAGE_SIZE - 1);
+    let last_page = (phys_end + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+    // SAFETY: This runs after the BSP enables the kernel page tables and reads the active CR3.
+    let pml4_phys = unsafe { read_cr3() & ADDR_MASK };
+    let mut pmm = PMM.lock();
+    let mut alloc_frame = || pmm.alloc_frame();
+    let mut phys_to_virt = |phys: u64| phys as *mut PageTable;
+    // SAFETY: CR3 is the valid kernel PML4, PMM supplies zeroable table frames, and the direct map
+    // covers the complete checked physical range.
+    unsafe {
+        mark_mmio_range_uncached(
+            pml4_phys,
+            phys_start,
+            byte_len,
+            &mut alloc_frame,
+            &mut phys_to_virt,
+        )
+    }
+    .expect("failed to set uncached MMIO page attributes");
+    drop(pmm);
+
+    let mut page = first_page;
+    while page < last_page {
+        for virt in [page, HIGHER_HALF_OFFSET + page] {
+            if remote_aps != 0 {
+                // SAFETY: The MMIO page table changes are already visible to every cloned kernel
+                // PML4; the IPI handler only invalidates this address and acknowledges the shootdown.
+                unsafe { arch_x86::trigger_tlb_shootdown(virt, remote_aps) }
+                    .expect("MMIO TLB shootdown failed");
+            }
+        }
+        page += PAGE_SIZE;
+    }
 }
 
 #[inline]
@@ -327,6 +411,23 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
 
         // Activate the new CR3, then verify higher-half aliasing and leaf permissions.
         write_cr3(pml4_phys);
+        wrmsr(MSR_IA32_PAT, IA32_PAT_DEFAULT);
+        assert_eq!(rdmsr(MSR_IA32_PAT), IA32_PAT_DEFAULT);
+        if boot_info.framebuffer.addr != 0
+            && boot_info.framebuffer.size != 0
+            && boot_info.framebuffer.addr < DIRECT_MAP_BYTES
+        {
+            // SAFETY: The new PML4 is active, the allocator owns its frames, and framebuffer
+            // memory lies in the mapped direct-map window.
+            mark_mmio_range_uncached(
+                pml4_phys,
+                boot_info.framebuffer.addr,
+                boot_info.framebuffer.size,
+                &mut alloc_table,
+                &mut p2v,
+            )
+            .expect("failed to set framebuffer uncached memory type");
+        }
         let active_cr3 = read_cr3() & ADDR_MASK;
         assert_eq!(active_cr3, pml4_phys);
 
@@ -369,6 +470,68 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
             nxe_enabled,
             wp_enabled
         );
+    }
+}
+
+#[cfg(all(feature = "desktop", not(feature = "qemu-debug-exit")))]
+fn run_desktop_shell(
+    mut decoder: zero_shell::input::Set1Decoder,
+    appearance: zero_shell::oobe::AppearanceMode,
+) -> ! {
+    let mut shell = zero_shell::ShellState::new(3);
+    shell.activate_focused();
+    let _ = writeln!(
+        serial::SerialPort,
+        "DESKTOP: shell=ready appearance={appearance:?} workspace={}",
+        shell.active_ws + 1
+    );
+    let _ = fb::paint_shell(&shell, appearance);
+    loop {
+        // SAFETY: The IDT/PIC keyboard handler is installed; interrupts are masked only while
+        // checking the ring so a pending IRQ cannot be lost before `sti; hlt`.
+        unsafe {
+            asm!("cli", options(nomem, nostack));
+        }
+        let scancode = arch_x86::pop_scancode();
+        if scancode.is_none() {
+            // SAFETY: STI's interrupt shadow makes the following HLT atomic with enabling IRQs.
+            unsafe {
+                asm!("sti", "hlt", options(nomem, nostack));
+            }
+            continue;
+        }
+        // SAFETY: The keyboard handler and IDT are initialized before entering this loop.
+        unsafe {
+            asm!("sti", options(nomem, nostack));
+        }
+        if let Some(scancode) = scancode {
+            let Some(key) = decoder.push_byte(scancode) else {
+                continue;
+            };
+            let changed = match key {
+                zero_shell::input::ShellKey::ArrowLeft | zero_shell::input::ShellKey::ShiftTab => {
+                    shell.move_focus(-1);
+                    true
+                }
+                zero_shell::input::ShellKey::ArrowRight | zero_shell::input::ShellKey::Tab => {
+                    shell.move_focus(1);
+                    true
+                }
+                zero_shell::input::ShellKey::Enter | zero_shell::input::ShellKey::Space => {
+                    shell.activate_focused();
+                    true
+                }
+                zero_shell::input::ShellKey::ContextMenu => {
+                    shell.open_context_anchor(0);
+                    true
+                }
+                zero_shell::input::ShellKey::Escape => shell.close_topmost_layer(),
+                _ => false,
+            };
+            if changed {
+                let _ = fb::paint_shell(&shell, appearance);
+            }
+        }
     }
 }
 
@@ -496,6 +659,17 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         acpi_info.has_fadt
     );
 
+    if lapic_addr != 0 {
+        mark_runtime_mmio_uncached(lapic_addr, PAGE_SIZE, 0);
+    }
+    if ioapic_addr != 0 {
+        mark_runtime_mmio_uncached(u64::from(ioapic_addr), PAGE_SIZE, 0);
+    }
+    if ecam != 0 {
+        mark_runtime_mmio_uncached(ecam, 1 << 20, 0);
+    }
+
+    let mut online_aps = 0usize;
     let bsp_apic_id = unsafe {
         fb::checkpoint(2, "03 LAPIC");
         lapic::enable(lapic_addr, 0xFF).expect("LAPIC enable failed");
@@ -516,6 +690,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         let pml4_phys = unsafe { read_cr3() & ADDR_MASK };
         fb::checkpoint(3, "04 SMP");
         let smp_res = unsafe { smp::bring_up_aps(lapic_addr, bsp_apic_id, madt, pml4_phys) };
+        online_aps = smp_res.online_cpus.saturating_sub(1);
         let expected_cnt = (smp_res.expected_cpus as u64) * 1000;
         fb::checkpoint(6, "04a SMP RET");
         let ap_ok = smp_res.online_cpus == smp_res.expected_cpus
@@ -542,11 +717,6 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 &mut p2v,
             )
             .expect("failed to remap AP trampoline RO+NX");
-            core::arch::asm!(
-                "invlpg [{}]",
-                in(reg) smp::TRAMPOLINE_PHYS,
-                options(nostack, preserves_flags)
-            );
             let entry = translate_entry(pml4_phys, smp::TRAMPOLINE_PHYS, &mut p2v)
                 .expect("AP trampoline entry missing");
             assert_eq!(entry.flags() & PageFlags::WRITABLE, 0);
@@ -597,6 +767,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     fb::checkpoint(11, "05 PCI");
     let pci_info = pci_test::run_pci_self_test(ecam);
     if let Some(ahci) = pci_info.ahci {
+        mark_runtime_mmio_uncached(ahci.bar5_mmio_base() as u64, 0x2000, online_aps);
         let _ = writeln!(
             serial::SerialPort,
             "PCI: funcs={} ahci={:02x}:{:02x}.{} vid=0x{:04x} did=0x{:04x} abar=0x{:x} ok",
@@ -970,7 +1141,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             let ok = fb::paint_desktop_shell();
             let _ = writeln!(
                 serial::SerialPort,
-                "DESKTOP: compositor=ok shell={} palette=warm_neutral ok",
+                "DESKTOP: compositor=ok shell={} palette=aurora_v05 ok",
                 if ok { "ok" } else { "skip" }
             );
         }
@@ -986,33 +1157,71 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         {
             let mut oobe = zero_shell::oobe::OobeState::new();
             let mut decoder = zero_shell::input::Set1Decoder::new();
+            serial::print_line("OOBE: ready");
+            let _ = fb::paint_oobe_panel(&oobe);
+            // SAFETY: The keyboard IDT/PIC handler is installed before the live OOBE loop.
             unsafe {
                 core::arch::asm!("sti", options(nomem, nostack));
             }
             loop {
-                if let Some(sc) = arch_x86::pop_scancode() {
+                // SAFETY: The IDT is active; disabling interrupts protects the empty-check/HLT
+                // transition from a lost keyboard wakeup.
+                unsafe {
+                    core::arch::asm!("cli", options(nomem, nostack));
+                }
+                let scancode = arch_x86::pop_scancode();
+                if scancode.is_none() {
+                    // SAFETY: STI's interrupt shadow guarantees the following HLT observes a
+                    // keyboard IRQ that arrives after the queue check.
+                    unsafe {
+                        core::arch::asm!("sti", "hlt", options(nomem, nostack));
+                    }
+                    continue;
+                }
+                // SAFETY: The keyboard handler and IDT are initialized before this loop.
+                unsafe {
+                    core::arch::asm!("sti", options(nomem, nostack));
+                }
+                if let Some(sc) = scancode {
                     if let Some(key) = decoder.push_byte(sc) {
-                        let changed = match key {
-                            zero_shell::input::ShellKey::Enter
-                            | zero_shell::input::ShellKey::Space
-                            | zero_shell::input::ShellKey::ArrowRight
-                            | zero_shell::input::ShellKey::Tab => {
-                                if !oobe.advance() {
-                                    oobe = zero_shell::oobe::OobeState::new();
+                        use zero_shell::oobe::OobeTransition;
+                        let transition = match key {
+                            zero_shell::input::ShellKey::ArrowRight => {
+                                if oobe.advance() {
+                                    OobeTransition::StepChanged { step: oobe.step }
+                                } else {
+                                    OobeTransition::NoOp
                                 }
-                                true
                             }
-                            zero_shell::input::ShellKey::ArrowLeft
-                            | zero_shell::input::ShellKey::ShiftTab => oobe.back(),
-                            _ => false,
+                            zero_shell::input::ShellKey::ArrowLeft => {
+                                if oobe.back() {
+                                    OobeTransition::StepChanged { step: oobe.step }
+                                } else {
+                                    OobeTransition::NoOp
+                                }
+                            }
+                            _ => key
+                                .to_oobe_key()
+                                .map_or(OobeTransition::NoOp, |key| oobe.handle_key(key)),
                         };
-                        if changed {
+                        if transition != OobeTransition::NoOp {
                             let _ = fb::paint_oobe_panel(&oobe);
                         }
-                    }
-                } else {
-                    unsafe {
-                        core::arch::asm!("hlt", options(nomem, nostack));
+                        if matches!(
+                            transition,
+                            OobeTransition::Completed | OobeTransition::Cancelled
+                        ) {
+                            if transition == OobeTransition::Completed {
+                                let _ = writeln!(
+                                    serial::SerialPort,
+                                    "OOBE: completed profile_len={}",
+                                    oobe.config.profile_name_len
+                                );
+                            } else {
+                                serial::print_line("OOBE: cancelled");
+                            }
+                            run_desktop_shell(decoder, oobe.config.appearance);
+                        }
                     }
                 }
             }

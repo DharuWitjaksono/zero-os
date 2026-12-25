@@ -18,6 +18,8 @@ pub enum ShellKey {
     Home,
     End,
     ContextMenu,
+    Character(u8),
+    Backspace,
 }
 
 impl ShellKey {
@@ -29,6 +31,10 @@ impl ShellKey {
             Self::Enter => Some(OobeKey::Enter),
             Self::Space => Some(OobeKey::Space),
             Self::Escape => Some(OobeKey::Escape),
+            Self::Character(byte) => Some(OobeKey::Character(byte)),
+            Self::Backspace => Some(OobeKey::Backspace),
+            Self::ArrowUp => Some(OobeKey::ArrowUp),
+            Self::ArrowDown => Some(OobeKey::ArrowDown),
             _ => None,
         }
     }
@@ -100,6 +106,7 @@ impl Set1Decoder {
         } else {
             match code {
                 0x01 => Some(ShellKey::Escape),
+                0x0E => Some(ShellKey::Backspace),
                 0x0F => {
                     if self.shift_held() {
                         Some(ShellKey::ShiftTab)
@@ -110,10 +117,53 @@ impl Set1Decoder {
                 0x1C => Some(ShellKey::Enter),
                 0x39 => Some(ShellKey::Space),
                 0x44 if self.shift_held() => Some(ShellKey::ContextMenu),
-                _ => None,
+                _ => decode_printable_key(code, self.shift_held()).map(ShellKey::Character),
             }
         }
     }
+}
+
+fn decode_printable_key(code: u8, shifted: bool) -> Option<u8> {
+    let (plain, upper) = match code {
+        0x02 => (b'1', b'!'),
+        0x03 => (b'2', b'@'),
+        0x04 => (b'3', b'#'),
+        0x05 => (b'4', b'$'),
+        0x06 => (b'5', b'%'),
+        0x07 => (b'6', b'^'),
+        0x08 => (b'7', b'&'),
+        0x09 => (b'8', b'*'),
+        0x0A => (b'9', b'('),
+        0x0B => (b'0', b')'),
+        0x10 => (b'q', b'Q'),
+        0x11 => (b'w', b'W'),
+        0x12 => (b'e', b'E'),
+        0x13 => (b'r', b'R'),
+        0x14 => (b't', b'T'),
+        0x15 => (b'y', b'Y'),
+        0x16 => (b'u', b'U'),
+        0x17 => (b'i', b'I'),
+        0x18 => (b'o', b'O'),
+        0x19 => (b'p', b'P'),
+        0x1E => (b'a', b'A'),
+        0x1F => (b's', b'S'),
+        0x20 => (b'd', b'D'),
+        0x21 => (b'f', b'F'),
+        0x22 => (b'g', b'G'),
+        0x23 => (b'h', b'H'),
+        0x24 => (b'j', b'J'),
+        0x25 => (b'k', b'K'),
+        0x26 => (b'l', b'L'),
+        0x2C => (b'z', b'Z'),
+        0x2D => (b'x', b'X'),
+        0x2E => (b'c', b'C'),
+        0x2F => (b'v', b'V'),
+        0x30 => (b'b', b'B'),
+        0x31 => (b'n', b'N'),
+        0x32 => (b'm', b'M'),
+        _ => return None,
+    };
+    Some(if shifted { upper } else { plain })
 }
 
 #[cfg(test)]
@@ -129,6 +179,9 @@ mod tests {
         assert_eq!(dec.push_byte(0x1C), Some(ShellKey::Enter));
         assert_eq!(dec.push_byte(0x39), Some(ShellKey::Space));
         assert_eq!(dec.push_byte(0x01), Some(ShellKey::Escape));
+        assert_eq!(dec.push_byte(0x1E), Some(ShellKey::Character(b'a')));
+        assert_eq!(dec.push_byte(0x0E), Some(ShellKey::Backspace));
+        assert_eq!(dec.push_byte(0x9E), None); // A release
 
         // End-to-end decoder -> OobeState transition check.
         let mut oobe = OobeState::new();
@@ -152,6 +205,10 @@ mod tests {
         assert!(!dec.shift_held());
         assert_eq!(dec.push_byte(0x44), None); // bare F10 ignored
         assert_eq!(dec.push_byte(0x0F), Some(ShellKey::Tab));
+        assert_eq!(dec.push_byte(0x2A), None); // Left Shift down
+        assert_eq!(dec.push_byte(0x1E), Some(ShellKey::Character(b'A')));
+        assert_eq!(dec.push_byte(0xAA), None);
+        assert_eq!(dec.push_byte(0x1E), Some(ShellKey::Character(b'a')));
     }
 
     #[test]
