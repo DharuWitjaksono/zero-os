@@ -27,7 +27,7 @@ pub struct ShellTheme {
 }
 
 impl ShellTheme {
-    /// AURORA v0.5 Light palette from `DESIGN.md` Section 2.2.
+    /// AURORA v0.6 Light palette from `DESIGN.md` Section 2.2.
     pub const fn aurora_light() -> Self {
         Self {
             desktop_bg: Color(0x00F4_F6FA),
@@ -280,7 +280,22 @@ mod tests {
         assert_eq!(theme.ws_focus_ring, Color(0x000F_172A));
         assert_eq!(theme.anchor_bg, Color(0x00FF_FFFF));
         assert_eq!(theme.anchor_border, Color(0x0052_6075));
-        assert_eq!(theme.desktop_bg.as_u32() & 0xFF00_0000, 0);
+        for c in [
+            theme.desktop_bg,
+            theme.strip_bg,
+            theme.ws_inactive,
+            theme.ws_active,
+            theme.ws_selected,
+            theme.ws_focus_ring,
+            theme.anchor_bg,
+            theme.anchor_border,
+        ] {
+            assert_eq!(c.as_u32() & 0xFF00_0000, 0);
+        }
+        assert_ne!(theme.ws_active, theme.ws_selected);
+        assert_ne!(theme.ws_active, theme.ws_inactive);
+        assert_ne!(theme.ws_selected, theme.ws_inactive);
+        assert_ne!(theme.ws_focus_ring, theme.ws_active);
     }
 
     #[test]
