@@ -129,7 +129,7 @@ impl ShmPage {
         offset: usize,
         len: usize,
     ) -> Result<(usize, usize), ShmError> {
-        if offset % SECTOR_SIZE_512 != 0 {
+        if !offset.is_multiple_of(SECTOR_SIZE_512) {
             return Err(ShmError::InvalidOffset);
         }
         let end = offset.checked_add(len).ok_or(ShmError::LengthOverflow)?;

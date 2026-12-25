@@ -202,7 +202,7 @@ impl ShmHeader {
         if self.byte_len == 0 {
             return Err(AbiError::ZeroLength);
         }
-        if (self.byte_len as usize) % SHM_PAGE_SIZE != 0 {
+        if !(self.byte_len as usize).is_multiple_of(SHM_PAGE_SIZE) {
             return Err(AbiError::InvalidAlignment);
         }
         Ok(())
