@@ -1,5 +1,6 @@
 //! Logic-level model primitives and host unit tests for AURORA v1.3
-//! Workspace Overview acceptance matrix cases (`KB-01..08`, `MM-01..04`, `DPI-01..04`).
+//! Workspace Overview acceptance matrix cases (`KB-01..08`, `TC-01..07`,
+//! `AX-01..03`, `MM-01..04`, `DPI-01..04`).
 //!
 //! Hardware/runtime behaviors (native keyboard delivery, touch arbitration,
 //! screen-reader output, real display hotplug, and GPU rasterization) remain
@@ -10,6 +11,65 @@ use zero_compositor::Rect;
 
 pub const MAX_DISPLAYS: usize = 4;
 pub const MAX_WINDOWS: usize = 16;
+/// Provisional long-press recognition threshold (spec Section 3.2).
+pub const TOUCH_LONG_PRESS_MS: u32 = 300;
+/// Provisional touch-slop movement threshold after long-press (spec Section 3.2).
+pub const TOUCH_SLOP_PX: u32 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchOutcome {
+    Ignored,
+    MenuOpened,
+    ScrollWon,
+    DragStarted(u32),
+    DropCancelled(u32),
+    DropCommitted { window_id: u32, dest_ws: usize },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchDragState {
+    pub window_id: u32,
+    pub source_workspace: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessibleRole {
+    WorkspaceItem,
+    WindowPreview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceA11ySnapshot {
+    pub role: AccessibleRole,
+    pub workspace_id: usize,
+    pub selected: bool,
+    pub window_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowA11ySnapshot {
+    pub role: AccessibleRole,
+    pub window_id: u32,
+    pub workspace_id: usize,
+    pub display_id: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoliteAnnouncement {
+    MoveSucceeded {
+        window_id: u32,
+        from_ws: usize,
+        to_ws: usize,
+        from_count: usize,
+        to_count: usize,
+        undo_available: bool,
+    },
+    MoveFailed {
+        window_id: u32,
+        from_ws: usize,
+        attempted_ws: usize,
+    },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReflowAxis {
@@ -89,6 +149,9 @@ pub struct OverviewModel {
     pub move_submenu_open: bool,
     pub focus: Option<FocusTarget>,
     pub return_focus: Option<FocusTarget>,
+    pub active_window: Option<u32>,
+    pub touch_drag: Option<TouchDragState>,
+    pub last_announcement: Option<PoliteAnnouncement>,
     pub displays: [Option<DisplayInfo>; MAX_DISPLAYS],
     pub windows: [Option<WindowEntry>; MAX_WINDOWS],
 }
@@ -102,6 +165,9 @@ impl OverviewModel {
             move_submenu_open: false,
             focus: None,
             return_focus: None,
+            active_window: None,
+            touch_drag: None,
+            last_announcement: None,
             displays: [None; MAX_DISPLAYS],
             windows: [None; MAX_WINDOWS],
         }
@@ -183,24 +249,165 @@ impl OverviewModel {
         false
     }
 
-    /// KB-08: commit `Move to Workspace` (source workspace excluded).
+    /// KB-08 / AX-03: commit `Move to Workspace` (source workspace excluded) and
+    /// record an authoritative polite status announcement without stealing focus.
     pub fn move_window_to_workspace(&mut self, win_id: u32, dest_ws: usize) -> bool {
+        let mut from_ws: Option<usize> = None;
         let mut i = 0;
         while i < MAX_WINDOWS {
             if let Some(win) = self.windows[i].as_mut() {
                 if win.id == win_id {
+                    from_ws = Some(win.workspace);
                     if win.workspace == dest_ws {
+                        self.last_announcement = Some(PoliteAnnouncement::MoveFailed {
+                            window_id: win_id,
+                            from_ws: win.workspace,
+                            attempted_ws: dest_ws,
+                        });
                         return false;
                     }
                     win.workspace = dest_ws;
                     self.move_submenu_open = false;
                     self.anchor_open = false;
-                    return true;
+                    break;
                 }
             }
             i += 1;
         }
-        false
+        if let Some(src_ws) = from_ws {
+            let from_count = self.workspace_window_count(src_ws);
+            let to_count = self.workspace_window_count(dest_ws);
+            self.last_announcement = Some(PoliteAnnouncement::MoveSucceeded {
+                window_id: win_id,
+                from_ws: src_ws,
+                to_ws: dest_ws,
+                from_count,
+                to_count,
+                undo_available: true,
+            });
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Count windows currently assigned to `workspace`.
+    pub fn workspace_window_count(&self, workspace: usize) -> usize {
+        let mut count = 0;
+        let mut i = 0;
+        while i < MAX_WINDOWS {
+            if let Some(win) = self.windows[i] {
+                if win.workspace == workspace {
+                    count += 1;
+                }
+            }
+            i += 1;
+        }
+        count
+    }
+
+    /// TC-01: tap a workspace tab to switch globally across all displays.
+    pub fn touch_tap_workspace(&mut self, dest_ws: usize) -> bool {
+        self.active_workspace = dest_ws;
+        self.anchor_open = false;
+        self.move_submenu_open = false;
+        self.touch_drag = None;
+        self.focus = Some(FocusTarget::WorkspaceStrip(dest_ws));
+        true
+    }
+
+    /// TC-02: tap a window preview to activate it and leave Overview.
+    pub fn touch_tap_window(&mut self, win_id: u32) -> bool {
+        if self.find_window(win_id).is_none() {
+            return false;
+        }
+        self.active_window = Some(win_id);
+        self.overview_open = false;
+        self.anchor_open = false;
+        self.move_submenu_open = false;
+        self.touch_drag = None;
+        self.focus = Some(FocusTarget::WindowPreview(win_id));
+        true
+    }
+
+    /// TC-03 / TC-04 / TC-05: arbitrate touch long-press, scroll, and drag start.
+    /// Nested controls (e.g. more-actions button) must never start a drag.
+    pub fn touch_gesture_on_preview(
+        &mut self,
+        win_id: u32,
+        elapsed_ms: u32,
+        move_px: u32,
+        from_nested_control: bool,
+    ) -> TouchOutcome {
+        let win = match self.find_window(win_id) {
+            Some(w) if self.overview_open => w,
+            _ => return TouchOutcome::Ignored,
+        };
+        if elapsed_ms < TOUCH_LONG_PRESS_MS {
+            if move_px >= TOUCH_SLOP_PX {
+                return TouchOutcome::ScrollWon;
+            }
+            return TouchOutcome::Ignored;
+        }
+        if move_px >= TOUCH_SLOP_PX {
+            if from_nested_control {
+                return TouchOutcome::Ignored;
+            }
+            self.anchor_open = false;
+            self.move_submenu_open = false;
+            self.touch_drag = Some(TouchDragState {
+                window_id: win_id,
+                source_workspace: win.workspace,
+            });
+            return TouchOutcome::DragStarted(win_id);
+        }
+        self.focus = Some(FocusTarget::WindowPreview(win_id));
+        self.anchor_open = true;
+        self.move_submenu_open = false;
+        TouchOutcome::MenuOpened
+    }
+
+    /// TC-06: finish an active touch drag; releasing outside a valid target
+    /// restores the source without mutating window ownership.
+    pub fn touch_end_drag(&mut self, dest_ws: Option<usize>) -> TouchOutcome {
+        let drag = match self.touch_drag.take() {
+            Some(d) => d,
+            None => return TouchOutcome::Ignored,
+        };
+        match dest_ws {
+            Some(target) if target != drag.source_workspace => {
+                if self.move_window_to_workspace(drag.window_id, target) {
+                    TouchOutcome::DropCommitted {
+                        window_id: drag.window_id,
+                        dest_ws: target,
+                    }
+                } else {
+                    TouchOutcome::DropCancelled(drag.window_id)
+                }
+            }
+            _ => TouchOutcome::DropCancelled(drag.window_id),
+        }
+    }
+
+    /// AX-01: accessible metadata snapshot for a workspace strip item.
+    pub fn a11y_workspace(&self, workspace_id: usize) -> WorkspaceA11ySnapshot {
+        WorkspaceA11ySnapshot {
+            role: AccessibleRole::WorkspaceItem,
+            workspace_id,
+            selected: self.active_workspace == workspace_id,
+            window_count: self.workspace_window_count(workspace_id),
+        }
+    }
+
+    /// AX-02: accessible metadata snapshot for a window preview item.
+    pub fn a11y_window(&self, win_id: u32) -> Option<WindowA11ySnapshot> {
+        let win = self.find_window(win_id)?;
+        Some(WindowA11ySnapshot {
+            role: AccessibleRole::WindowPreview,
+            window_id: win.id,
+            workspace_id: win.workspace,
+            display_id: win.display_id,
+        })
     }
 
     /// MM-02: move window to another connected display while preserving workspace ownership.
@@ -468,5 +675,115 @@ mod tests {
         // DPI-04: portrait vs landscape reflow axis.
         assert_eq!(d100.reflow_axis(), ReflowAxis::Horizontal);
         assert_eq!(portrait.reflow_axis(), ReflowAxis::Vertical);
+    }
+
+    #[test]
+    fn tc_01_02_03_04_05_06_07_touch_contract() {
+        let mut m = dual_display_model();
+        m.open_overview(Some(10));
+
+        // TC-01: tap workspace switches globally across all displays.
+        assert!(m.touch_tap_workspace(2));
+        assert_eq!(m.active_workspace, 2);
+        assert_eq!(m.focus, Some(FocusTarget::WorkspaceStrip(2)));
+
+        // TC-02: tap window preview activates window and leaves Overview.
+        m.open_overview(None);
+        assert!(!m.touch_tap_window(999)); // nonexistent window rejected
+        assert!(m.touch_tap_window(10));
+        assert_eq!(m.active_window, Some(10));
+        assert!(!m.overview_open);
+
+        // TC-03: long-press opens Context Anchor (no hover dependency).
+        m.open_overview(None);
+        assert_eq!(
+            m.touch_gesture_on_preview(10, TOUCH_LONG_PRESS_MS, 0, false),
+            TouchOutcome::MenuOpened
+        );
+        assert!(m.anchor_open);
+
+        // TC-04: scroll before long-press threshold wins; no accidental menu.
+        assert!(m.press_escape());
+        assert_eq!(
+            m.touch_gesture_on_preview(10, TOUCH_LONG_PRESS_MS - 1, TOUCH_SLOP_PX, false),
+            TouchOutcome::ScrollWon
+        );
+        assert!(!m.anchor_open);
+
+        // TC-05: long-press then drag starts after touch slop; nested control blocked.
+        assert_eq!(
+            m.touch_gesture_on_preview(10, TOUCH_LONG_PRESS_MS, TOUCH_SLOP_PX, true),
+            TouchOutcome::Ignored
+        );
+        assert!(m.touch_drag.is_none());
+        assert_eq!(
+            m.touch_gesture_on_preview(10, TOUCH_LONG_PRESS_MS, TOUCH_SLOP_PX, false),
+            TouchOutcome::DragStarted(10)
+        );
+
+        // TC-06: release outside valid target cancels and leaves state untouched.
+        assert_eq!(m.touch_end_drag(None), TouchOutcome::DropCancelled(10));
+        assert_eq!(m.find_window(10).unwrap().workspace, 1);
+
+        // TC-07: menu alternative completes move without dragging.
+        assert_eq!(
+            m.touch_gesture_on_preview(10, TOUCH_LONG_PRESS_MS, 0, false),
+            TouchOutcome::MenuOpened
+        );
+        assert!(m.open_move_submenu());
+        assert!(m.move_window_to_workspace(10, 2));
+        assert_eq!(m.find_window(10).unwrap().workspace, 2);
+        assert!(!m.anchor_open && !m.move_submenu_open);
+    }
+
+    #[test]
+    fn ax_01_02_03_a11y_semantics_and_no_focus_theft() {
+        let mut m = dual_display_model();
+        m.open_overview(Some(10));
+
+        // AX-01: workspace item exposes role, selected state, and authoritative count.
+        let ws1 = m.a11y_workspace(1);
+        assert_eq!(ws1.role, AccessibleRole::WorkspaceItem);
+        assert!(ws1.selected);
+        assert_eq!(ws1.window_count, 2);
+        let ws2 = m.a11y_workspace(2);
+        assert!(!ws2.selected);
+        assert_eq!(ws2.window_count, 0);
+
+        // AX-02: window preview exposes role, id, workspace, and display identity.
+        let w20 = m.a11y_window(20).unwrap();
+        assert_eq!(w20.role, AccessibleRole::WindowPreview);
+        assert_eq!(w20.window_id, 20);
+        assert_eq!(w20.workspace_id, 1);
+        assert_eq!(w20.display_id, 1);
+        assert!(m.a11y_window(999).is_none());
+
+        // AX-03: polite announcement only after commit/failure, never steals focus.
+        let focus_before = m.focus;
+        assert!(m.last_announcement.is_none());
+        assert!(!m.move_window_to_workspace(10, 1));
+        assert_eq!(
+            m.last_announcement,
+            Some(PoliteAnnouncement::MoveFailed {
+                window_id: 10,
+                from_ws: 1,
+                attempted_ws: 1,
+            })
+        );
+        assert_eq!(m.focus, focus_before);
+
+        assert!(m.move_window_to_workspace(10, 2));
+        assert_eq!(
+            m.last_announcement,
+            Some(PoliteAnnouncement::MoveSucceeded {
+                window_id: 10,
+                from_ws: 1,
+                to_ws: 2,
+                from_count: 1,
+                to_count: 1,
+                undo_available: true,
+            })
+        );
+        assert_eq!(m.focus, focus_before);
     }
 }
