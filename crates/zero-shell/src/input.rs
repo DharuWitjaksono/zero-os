@@ -205,6 +205,7 @@ mod tests {
         assert!(!dec.shift_held());
         assert_eq!(dec.push_byte(0x44), None); // bare F10 ignored
         assert_eq!(dec.push_byte(0x0F), Some(ShellKey::Tab));
+        assert_eq!(dec.push_byte(0x2A), None); // Left Shift down
         assert_eq!(dec.push_byte(0x1E), Some(ShellKey::Character(b'A')));
         assert_eq!(dec.push_byte(0xAA), None);
         assert_eq!(dec.push_byte(0x1E), Some(ShellKey::Character(b'a')));

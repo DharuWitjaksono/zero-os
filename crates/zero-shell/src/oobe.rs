@@ -538,7 +538,7 @@ mod tests {
             }
         );
         assert_eq!(
-            oobe.handle_key(OobeKey::Space),
+            oobe.handle_key(OobeKey::Enter),
             OobeTransition::StepChanged {
                 step: OobeStep::InputAccessibility
             }
@@ -683,6 +683,11 @@ mod tests {
             OobeTransition::ProfileChanged
         );
         assert_eq!(oobe.config.profile_name_bytes(), b"a ");
+        assert_eq!(
+            oobe.handle_key(OobeKey::Backspace),
+            OobeTransition::ProfileChanged
+        );
+        assert_eq!(oobe.config.profile_name_bytes(), b"a");
         oobe.handle_key(OobeKey::Tab);
         oobe.handle_key(OobeKey::Tab);
         assert_eq!(oobe.handle_key(OobeKey::Enter), OobeTransition::Completed);
