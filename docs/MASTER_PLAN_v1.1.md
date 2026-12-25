@@ -17,27 +17,31 @@ Koreksi wajib terhadap PDF lama (single source of truth = status live repo):
 - Versi & Gate: "v0.4.2 / RG-01 NOT VALIDATED" (usang) -> Stage 1-6 VALIDATED / CLOSED di commit f4867c3 (CI 50888061105, 7/7 job hijau).
 - Anti-False-Green CI: hapus "-display none || true" dari Master Plan v1.0 hal. 5. Semua test QEMU wajib pakai assertion marker ketat / isa-debug-exit.
 - Visibilitas Repo: "repo privat" (Master Plan v1.0 hal. 3 & 6) -> PUBLIC / MIT (Open-Core).
-- Palet Desktop: palet AURORA (#172235 / #F4F6FA / #3979C9 / #8B7AD1) -> palet live fb.rs / zero-shell/src/oobe.rs:
-  * Warm Neutral: 0x00F4_EFEA
-  * Top Workspace Strip B1: 0x00E8_E0D6
-  * Terracotta Accent: 0x00B8_5A3A
-  * Dark Focus Ring: 0x002B_211A
+- Palet Desktop (rekonsiliasi visual lock):
+  * Historis `v0.6.0-baremetal` (`fb.rs` / `crates/zero-shell/src/oobe.rs` test theme / `scripts/qemu-boot-test.sh` marker `palette=warm_neutral ok`): masih merender token `AURORA v1.3` (`0x00F4_EFEA` / `0x00E8_E0D6` / `0x00B8_5A3A` / `0x002B_211A`).
+  * **Design Authority aktif** ([`../DESIGN.md`](../DESIGN.md), commit `2f26874`): **AURORA v0.5 Visual Lock** (50% Apple × 50% HarmonyOS; Light `#F4F6FA` / `#E2E8F0` / `#0F766E` / `#1E293B` / `#0F172A`, Dark `#0B0E18` / `#181E34` / `#58C4FF`, Windows 11 `OUT OF PILLAR`) — **supersedes** `v1.3`. Migrasi pixel runtime `fb.rs` ke `v0.5` masih `PENDING`.
 - Boot Contract: "BootInfo v2" -> BootInfo v3 (`BOOT_INFO_VERSION: u32 = 3`).
 - Penomoran Stage 7: "Stage 7 = Native App Ecosystem" dipecah jadi:
   * Stage 7a: System Foundation (zero-abi, sm lifecycle, lift caps, AMD-Vi IOMMU)
   * Stage 7b: Native Apps & Desktop UX (zero-filer, zero-term, zero-monitor, zero-settings)
   * Stage 8: Windows Compatibility Layer (black-box reference: LiberNT)
 
-## 2. Status Gate & Kejujuran Validasi (Per 22 Des 2026)
+## 2. Status Gate & Kejujuran Validasi (Per 25 Des 2026)
 
-Status Stage 1-6: VALIDATED / CLOSED di f4867c3
-- CI Run 50888061105: completed / success (rust-checks + 6/6 matrix -smp 1/2/4 x 1024M/2048M).
-- Bare-metal minimal (874a7c2 diag -> 1907aea fix): `09 MINIMAL OK` hijau di MSI B450M-A PRO MAX II + Ryzen 5 3600 + LG TV (fix spurious IRQ7/IRQ15 di `7449e60`, diagnostik `#GP` di `874a7c2`, dan fix `IA32_STAR[63:48] 0x0020 -> 0x0023` di `1907aea`, CI `50851599875`).
-- Bare-metal desktop & IRQ1 (1907aea -> f4867c3): USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`, visual & PS/2 IRQ1 (0x21) terverifikasi lewat frame analysis IMG_7870.MOV (17.76s, 1280x720).
+Status Stage 1–6: **VALIDATED / CLOSED (smoke & Ring 0/QEMU)** di `f4867c3` (tag `v0.6.0-baremetal`)
+- CI Run `50888061105`: `completed / success` (`rust-checks` + 6/6 matrix `-smp 1/2/4` × `1024M/2048M`).
+- Bare-metal `minimal` (`874a7c2` diag → `1907aea` fix): `09 MINIMAL OK` hijau di MSI B450M-A PRO MAX II + Ryzen 5 3600 + LG TV (fix spurious IRQ7/IRQ15 di `7449e60`, diagnostik `#GP` di `874a7c2`, dan fix `IA32_STAR[63:48] 0x0020 -> 0x0023` di `1907aea`, CI `50851599875`).
+- Bare-metal `desktop` & IRQ1 (`1907aea` → `f4867c3`): USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`, visual & PS/2 IRQ1 (`0x21`) OOBE bar movement terverifikasi lewat frame analysis `IMG_7870.MOV` (`17.76s`, `1280x720`).
+- Stage 7a awal (`c04e267`, CI `50945079049`, `completed / success`): crate standalone `crates/zero-abi` (`#[repr(C)]`, `#![forbid(unsafe_code)]`, 5/5 host test; **belum di-wire** ke `zero-kernel` / `hipc` / `shm`).
+- Sinkronisasi desain & CI hygiene (`2f26874` `DESIGN.md` AURORA v0.5, `591fc06` `ci.yml` + `AGENTS.md`, `84eb647` README): CI `51167803025` `completed / success` (7/7).
+- Total unit test host saat ini: **84** `#[test]` across 18 workspace crate (`crates/boot-info` belum punya unit test).
 
-Status UNVALIDATED / UNKNOWN (tetap dicatat jujur):
-- 06 AHCI bare-metal: SKIPPED (dikunci READ-ONLY demi keamanan Windows di Adata SU650 256GB).
-- 04d TMR exact tick count bare-metal: UNKNOWN (tidak ada port serial fisik di PC MSI).
+Status UNVALIDATED / UNKNOWN / OPEN (tetap dicatat jujur):
+- **AMD-Vi / Intel VT-d IOMMU:** `NOT IMPLEMENTED` (hard gate Stage 7a; `ahci` & `virtio-net` masih di Ring 0 dengan DMA identity-map `< 4 GiB`).
+- **Stage 6 full desktop UX:** font rasterizer, window manager penuh, migrasi runtime `fb.rs` ke `v0.5`, `< 50 MB RAM` measurement, dan acceptance matrix runtime `TC-01..07` / `AX-01..03` / hotplug / DPI fisik masih `OPEN` / `NOT TESTED`.
+- `06 AHCI` bare-metal: `SKIPPED` (dikunci READ-ONLY demi keamanan Windows di Adata SU650 256GB).
+- `04d TMR` exact tick count bare-metal: `UNKNOWN` (tidak ada port serial fisik di PC MSI).
+- Cross-vendor Intel (Lenovo 300e Gen 1): `NOT TESTED`.
 
 ## 3. Target Hardware & Safety Lock
 
@@ -75,16 +79,16 @@ Aturan keras:
 
 ## 5. Urutan Eksekusi Berikutnya (Strict Dependency Order)
 
-Tahap 0 — Penutupan Doc Stage 6 (1 commit kecil):
-1. Commit `docs/MASTER_PLAN_v1.1.md` (dokumen ini).
-2. Update `README.md` (`f4867c3`, `IRQ1` PASS, `PUBLIC / MIT Open-Core`, status jujur `06 AHCI` & `04d TMR`).
-3. Tag rilis `v0.6.0-baremetal` (arsip video bukti via GitHub Releases / `.mp4` terkompresi, bukan `git push` file >100 MB).
+Tahap 0 — Penutupan Doc Stage 6 (**SELESAI** di `141ddc4` / `8c65f82` / tag `v0.6.0-baremetal`):
+1. [x] Commit `docs/MASTER_PLAN_v1.1.md` (`141ddc4`).
+2. [x] Update `README.md` (`f4867c3`, `IRQ1` PASS, `PUBLIC / MIT Open-Core`, status jujur `06 AHCI` & `04d TMR`).
+3. [x] Tag rilis `v0.6.0-baremetal` (screenshot bukti terkompresi di `docs/evidence/`, video bukti tidak masuk git).
 
-Tahap 1 — Stage 7a (System Foundation):
-1. `zero-abi`: satu crate kontrak `#[repr(C)]` dengan `protocol_version: u16` (nomor syscall, error code, header `hipc`/`shm`, fail-closed mismatch, 100% host-testable).
-2. `sm` lifecycle: manifest, heartbeat, capability revocation, respawn service.
-3. Lift hardware caps: `MAX_CPUS = 16` (buka 12T Ryzen 5 3600) & `DIRECT_MAP_BYTES > 4 GiB` (buka 16 GB DDR4).
-4. AMD-Vi IOMMU (ACPI IVRS): hard gate WAJIB sebelum memindahkan driver DMA mana pun ke Ring 3.
+Tahap 1 — Stage 7a (System Foundation — **IN PROGRESS**):
+1. [x] `zero-abi` crate standalone (`c04e267`, CI `50945079049`, `#[repr(C)]`, `protocol_version: u16`, `#![forbid(unsafe_code)]`, 5/5 host test). *[PENDING]* Wiring `zero-abi` ke `zero-kernel` / `hipc` / `shm`.
+2. [ ] `sm` lifecycle: manifest, heartbeat, capability revocation, respawn service.
+3. [ ] Lift hardware caps: `MAX_CPUS = 16` (saat ini `8`, buka 12T Ryzen 5 3600) & `DIRECT_MAP_BYTES > 4 GiB` + `BitmapPmm` (saat ini `4 GiB`, buka 16 GB DDR4) + `acpi::MAX_LOCAL_APICS`.
+4. [ ] AMD-Vi IOMMU (ACPI `IVRS`): **hard gate WAJIB** sebelum memindahkan driver DMA (`ahci`, `nvme`, `virtio-net`) mana pun ke Ring 3.
 
 Tahap 2 — Stage 7b (Native Apps & Desktop Policy [DEFER sampai 7a beres]):
 1. App native: `zero-filer`, `zero-term`, `zero-monitor`, `zero-settings`.

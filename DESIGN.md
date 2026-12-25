@@ -1,4 +1,4 @@
-﻿# ZERO OS - DESIGN.md (AURORA v0.5 Visual Lock)
+# ZERO OS - DESIGN.md (AURORA v0.5 Visual Lock)
 
 **Status:** **LOCKED (Visual System, 50:50 DNA & 3-Layer Firewall)** — SVG master assets, font rasterizer, and final squircle/easing formulas remain `PENDING` / `[DEFER]`.
 **Authority:** `AURORA_OS_Visual_Blueprint_v0.5.pdf` (Desember 2026) — **supersedes** the `AURORA v1.3` 3-pillar draft (Warm Neutral / Terracotta / Sage) documented in `docs/design/aurora-v1.3/`.
@@ -26,11 +26,11 @@
 ## 2. Unified Color Tokens (`zero_compositor::Color`)
 
 Reconciles `AURORA_OS_Visual_Blueprint_v0.5.pdf` (p. 17, **Light**) with `E:\WinRust\common\src\style.rs` `Style::Aurora` (**Dark**).
-Superseded `v1.3` tokens (Warm Neutral / Terracotta / Sage: `#F4EFEA`, `#B85A3A`, `#5E7A65`, `#1E1B18`) are **no longer active**.
+Superseded `v1.3` tokens (Warm Neutral / Terracotta / Sage: `#F4EFEA`, `#B85A3A`, `#5E7A65`, `#1E1B18`) are **no longer active as the design lock**. *Runtime sync note:* `kernel/zero-kernel/src/fb.rs` (`default_shell_theme()`), the unit-test theme in `crates/zero-shell/src/oobe.rs`, and the `palette=warm_neutral ok` serial assertion in `scripts/qemu-boot-test.sh` still render the historical `v0.6.0-baremetal` (`v1.3`) values pending a dedicated runtime palette-migration PR.
 
 ### 2.1 Bit Layout Note (GOP Framebuffer Contract)
 - `zero_compositor::Color(u32)` stores pixels as **`0x00RRGGBB`** (`(r << 16) | (g << 8) | b`).
-- Before binding `zero_compositor::PixelSink` directly to UEFI GOP `fb.rs`, verify the runtime `PixelFormat` (`PixelRedGreenBlueReserved8BitPerColor` vs `PixelBlueGreenRedReserved8BitPerColor`) and swizzle B/R channels if BGRX is reported.
+- Runtime `PixelFormat` verification and swizzling are **implemented** (`900380d`, `BOOT_INFO_VERSION = 3`): `uefi-loader` populates `PixelFormat` (`Unknown` / `Bgrx` / `Rgbx`), `fb::init` fails closed on `Unknown`, and `encode_pixel` swizzles R/B channels when `Rgbx` is reported.
 
 ### 2.2 Light (`v0.5` PDF), Dark (`WinRust Style::Aurora`) & High-Contrast
 

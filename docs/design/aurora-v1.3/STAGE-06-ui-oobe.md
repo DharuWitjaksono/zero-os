@@ -1,7 +1,7 @@
 # Stage 6 — UI, OOBE, Quick Settings, Snap Layouts & Shortcut Map
 
-**Status:** **LOCKED (Scope & Shortcut Policy)** — runtime implementation in Rust `NOT STARTED` beyond `zero-compositor`/`zero-shell` primitives.  
-**Design Authority:** [`DESIGN.md`](../../../DESIGN.md) (Visual Lock: Warm Neutral / Terracotta / Sage) and [`AURORA_Workspace_Overview_Interaction_Spec_v1.3.md`](./AURORA_Workspace_Overview_Interaction_Spec_v1.3.md).
+**Status:** **LOCKED (Scope & Shortcut Policy)** — `#![no_std]` models (`oobe.rs`, `layout.rs`, `acceptance.rs`, `input.rs`), GOP `PixelFormat` swizzle (`900380d`), PS/2 `IRQ1` ring buffer, and `v0.6.0-baremetal` MSI smoke boot (`f4867c3`) are validated; full runtime UI (font rasterizer, window manager, `v0.5` pixel migration, `< 50 MB RAM` measurement, `TC-01..07`, `AX-01..03`) remains `PENDING` / `NOT TESTED`.  
+**Design Authority:** [`DESIGN.md`](../../../DESIGN.md) (**AURORA v0.5 Visual Lock**, superseding the historical `v1.3` Warm Neutral / Terracotta / Sage palette; live `fb.rs` pixels still pending migration). Interaction, layout, and shortcut policies remain sourced from [`AURORA_Workspace_Overview_Interaction_Spec_v1.3.md`](./AURORA_Workspace_Overview_Interaction_Spec_v1.3.md).
 
 ---
 
@@ -49,8 +49,8 @@ Window placement presets operating strictly inside the owning display's logical 
 
 *Note:* Future configurable Move Window chords remain optional user-defined bindings only after Sections 02/03/10 runtime input delivery is validated.
 
-## 6. Acceptance Gate (Before Leaving Stage 6)
+## 6. Acceptance Gate (Status per `v0.6.0-baremetal`)
 
-1. Execute the **26-case Workspace Overview acceptance matrix** (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust `zero-compositor` + `zero-shell` build.
-2. Verify exact `PixelFormat` (RGBX vs BGRX) when wiring `zero_compositor::PixelSink` to GOP `fb.rs`.
-3. Pass the **bare-metal USB boot gate** on real hardware before marking Stage 6 complete.
+1. [ ] Execute the **26-case Workspace Overview acceptance matrix** (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust `zero-compositor` + `zero-shell` build. *(Host model tests pass for `KB-01..08`, `MM-01..04`, `DPI-01..04` in `d6bfe65` + `6da0e3e`; `TC-01..07`, `AX-01..03`, and real runtime/hardware cases remain `NOT TESTED`.)*
+2. [x] Verify exact `PixelFormat` (RGBX vs BGRX) when wiring `zero_compositor::PixelSink` to GOP `fb.rs` (`900380d`, `BOOT_INFO_VERSION = 3`, fail-closed on `Unknown`).
+3. [x] Pass the **bare-metal USB smoke boot gate** on MSI B450M-A PRO MAX II + Ryzen 5 3600 (`f4867c3`, `v0.6.0-baremetal` — `minimal` + interactive PS/2 `IRQ1` OOBE bar smoke). *Full desktop UX (font rasterizer, window manager, `v0.5` pixel migration, `< 50 MB RAM` measurement, cross-vendor Intel test) remains open.*

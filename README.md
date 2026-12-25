@@ -2,7 +2,10 @@
 
 [![RG-01 Boot & CI](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml)
 
-**ZERO OS** is a 100% Rust, clean-room microkernel OS (**Blueprint v0.5.2**, **PUBLIC / MIT Open-Core**). See [`docs/MASTER_PLAN_v1.1.md`](docs/MASTER_PLAN_v1.1.md) for the synced Master Plan, clean-room Reference Matrix, and Stage 7a/7b/8 roadmap. Core architecture and the **Stage 8 Compatibility Layer** strategy are **LOCKED**.
+**ZERO OS** is a 100% Rust, clean-room microkernel OS (**Blueprint v0.5.2** architecture, **PUBLIC / MIT Open-Core**). Core architecture and the **Stage 8 Compatibility Layer** strategy are **LOCKED**. Document authority:
+- **Architecture:** Blueprint v0.5.2 (clean-room capability microkernel, `#![no_std]` Rust)
+- **Roadmap & Reference Matrix:** [`docs/MASTER_PLAN_v1.1.md`](docs/MASTER_PLAN_v1.1.md) (synced Stage 1–6 / 7a / 7b / 8 status)
+- **Visual System Lock:** [`DESIGN.md`](DESIGN.md) (**AURORA v0.5** — supersedes `v1.3` palette; live `fb.rs` pixels still pending migration)
 
 ## Local Prerequisites
 - Rust toolchain (`rustup` picks up `rust-toolchain.toml`, pinned to `1.83.0`)
@@ -16,10 +19,19 @@ cargo clippy --locked --workspace --exclude uefi-loader --exclude zero-kernel --
 cargo clippy --locked -p uefi-loader --target x86_64-unknown-uefi -- -D warnings
 cargo clippy --locked -p zero-kernel --target x86_64-unknown-none -- -D warnings
 cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,test-panic" -- -D warnings
-QEMU_CPUS=1 QEMU_MEM=1024M bash ./scripts/qemu-boot-test.sh
+cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,desktop" -- -D warnings
+QEMU_CPUS=1 QEMU_MEM=1024M RUN_DESKTOP_SMOKE=1 bash ./scripts/qemu-boot-test.sh
 ```
 
 Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny check licenses sources`).
+
+## Supported Boot Platforms & Current Boundaries
+- **Firmware & architecture:** `x86_64` **UEFI only** (`boot/uefi-loader` using `uefi = "=0.32.0"` for `x86_64-unknown-uefi`, handing off to `x86_64-unknown-none` `zero-kernel`). Legacy BIOS fallback and ARM64 are **not supported**.
+- **Tested targets:** QEMU `q35` + OVMF 4MB (`-smp 1/2/4` × `1024M/2048M` CI matrix), plus bare-metal **MSI B450M-A PRO MAX II + AMD Ryzen 5 3600 + LG TV (HDMI)** (`v0.6.0-baremetal` smoke capture). Secondary Intel cross-vendor candidate (**Lenovo 300e Gen 1**) remains `NOT TESTED`.
+- **Current hardware caps:** `percpu::MAX_CPUS = 8`, `acpi::MAX_LOCAL_APICS = 8`, `DIRECT_MAP_BYTES = 4 GiB`, and `BitmapPmm<16_384>` (`4 GiB` max coverage).
+- **Driver / DMA isolation boundary:** `ahci` (read-only) and `virtio-net` (`smoltcp =0.12.0`) currently run in **Ring 0** with `< 4 GiB` identity-mapped DMA. **AMD-Vi / Intel VT-d IOMMU is not implemented yet** and is a hard gate in Stage 7a before moving any DMA driver into Ring 3.
+- **UI stack note:** `zero-compositor` and `zero-shell` are pure `#![no_std]`, zero-heap Rust (no `egui`). `v0.6.0-baremetal` proves interactive PS/2 `IRQ1` OOBE progress-bar movement, while full desktop UX (font rasterizer, window manager, `TC-01..07`, `AX-01..03`, `< 50 MB RAM` measurement) remains open.
+- **Unit tests & panic handler:** 84 host `#[test]` cases across 18 workspace crates (CI-run on `ubuntu-24.04`; `crates/boot-info` has no unit tests yet), plus kernel `#[panic_handler]` verified via the `panic_test` QEMU scenario (`isa-debug-exit` rc `35`).
 
 ## Stage Status (CI-Verified)
 
@@ -57,9 +69,9 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 | Stage 6 — `KB-05` Spatial Preview Grid Model (`zero-shell`) | Added `ArrowDirection` and `OverviewModel::move_preview_focus()` (Manhattan nearest-neighbor in active workspace) completing 8/8 `KB-01..08`, 4/4 `MM-01..04`, and 4/4 `DPI-01..04` host model tests (17/17 `zero-shell` tests); `TC-01..07`, `AX-01..03`, and runtime/hardware cases remain `NOT TESTED` | **VALIDATED (CI)** (`6da0e3e`, run `50765507425`, `completed / success`) |
 | Stage 6 — PS/2 Scancode Set 1 Decoder (`zero-shell`) | Added `#![no_std]` zero-heap `crates/zero-shell/src/input.rs` (`ShellKey`, `Set1Decoder` with Shift & `0xE0` extended prefix, `Shift+F10` / Menu key, `to_oobe_key()`; 20/20 `zero-shell` tests) | **VALIDATED (CI)** (`4c8b199`, run `50774395006`, `completed / success`) |
 | Stage 6 — PS/2 IRQ1 (`0x21`) Ring Buffer (`desktop`) | Added symmetric `swapgs` + 16B-aligned `zero_keyboard_irq_stub` (`port 0x60` → lock-free 16B atomic `KBD_RING`), `enable_keyboard_irq()` (`PIC1_DATA = 0xFC`), and `pop_scancode()` strictly under `#[cfg(feature = "desktop")]` (`minimal` untouched) | **VALIDATED on QEMU** (`557afd8`, run `50791680094`, `completed / success`) |
-| Stage 6 — Bare-Metal MSI Closeout (`8259A` + `#GP` Diag + `IA32_STAR` + `IRQ1`) | Added 8259A spurious `IRQ7` (`0x27`)/`IRQ15` (`0x2F`) & unused PIC (`0x20..=0x2F`) IDT gates (`7449e60`, run `50841279407`); `#GP` GOP dump (`sgdt`, `gdt5..=6`, `cr3`, `frsp`, 5-qword `iretq` frame) + `08a..08d` breadcrumbs (`874a7c2`, run `50846328280`); fixed `IA32_STAR[63:48]` `0x0020 → 0x0023` (`SS = 0x2B`, `CS = 0x33`) with host regression assertions (`1907aea`, run `50851599875`); wired bare-metal PS/2 `IRQ1` (`0x21`) OOBE step-advancing loop + `checked_add` `#GP` dump guards (`f4867c3`, run `50888061105`, 7/7) | **VALIDATED / CLOSED on bare-metal MSI (`minimal` + interactive `desktop`)** (`f4867c3`, tag `v0.6.0-baremetal`) — `09 MINIMAL OK` + `08d IRQ` (`from_cpl3 >= 1` asserted) + `AURORA v1.3` shell & live PS/2 `IRQ1` OOBE bar movement verified on LG TV via `IMG_7870.MOV` (`17.76s`, `1280x720`, USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`). *Honest caveats: `04d TMR` exact bare-metal tick count `UNKNOWN` (no serial port; skip guard remains); `06 AHCI` bare-metal `SKIPPED` (locked read-only to protect Windows on Adata SU650 256GB)* |
-| Stage 7a — `zero-abi` Versioned Contract Crate | Added `crates/zero-abi` (`#[repr(C)]` versioned contract crate, `+309` lines across 4 files; kernel/bootloader/CI untouched) | **VALIDATED (CI)** (`c04e267`, run `50945079049`, `completed / success`, `4m25s`) |
-| Design & CI Hygiene (`AURORA v0.5` + `v3.1`) | Updated `DESIGN.md` to **AURORA v0.5 Visual Lock** (50% Apple × 50% HarmonyOS, 3-layer firewall, Windows 11 `OUT OF PILLAR`, supersedes `v1.3` palette; `2f26874`); added `workflow_dispatch:`/`concurrency:` to `ci.yml` and shared `AGENTS.md` (`591fc06`) | **SYNCED** (CI running on push) |
+| Stage 6 — Bare-Metal MSI Closeout (`8259A` + `#GP` Diag + `IA32_STAR` + `IRQ1`) | Added 8259A spurious `IRQ7` (`0x27`)/`IRQ15` (`0x2F`) & unused PIC (`0x20..=0x2F`) IDT gates (`7449e60`, run `50841279407`); `#GP` GOP dump (`sgdt`, `gdt5..=6`, `cr3`, `frsp`, 5-qword `iretq` frame) + `08a..08d` breadcrumbs (`874a7c2`, run `50846328280`); fixed `IA32_STAR[63:48]` `0x0020 → 0x0023` (`SS = 0x2B`, `CS = 0x33`) with host regression assertions (`1907aea`, run `50851599875`); wired bare-metal PS/2 `IRQ1` (`0x21`) OOBE step-advancing loop + `checked_add` `#GP` dump guards (`f4867c3`, run `50888061105`, 7/7) | **VALIDATED / CLOSED (smoke gate) on bare-metal MSI (`minimal` + interactive `desktop` OOBE bar)** (`f4867c3`, tag `v0.6.0-baremetal`) — `09 MINIMAL OK` + `08d IRQ` (`from_cpl3 >= 1` asserted) + historical `AURORA v1.3` shell & live PS/2 `IRQ1` OOBE bar movement verified on LG TV via `IMG_7870.MOV` (`17.76s`, `1280x720`, USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`). *Honest caveats: full desktop UX (font rasterizer, window manager, `TC-01..07`, `AX-01..03`, `< 50 MB RAM` measurement) & runtime `v0.5` palette migration remain open; `04d TMR` exact bare-metal tick count `UNKNOWN` (no serial port; skip guard remains); `06 AHCI` bare-metal `SKIPPED` (locked read-only to protect Windows on Adata SU650 256GB)* |
+| Stage 7a — `zero-abi` Versioned Contract Crate | Added standalone `crates/zero-abi` (`#[repr(C)]` versioned contract crate, `#![forbid(unsafe_code)]`, 5/5 host tests, `+309` lines across 4 files; not yet wired into `zero-kernel` / `hipc` / `shm`) | **VALIDATED (CI)** (`c04e267`, run `50945079049`, `completed / success`, `4m25s`) |
+| Design & CI Hygiene (`AURORA v0.5` + `v3.1`) | Updated `DESIGN.md` to **AURORA v0.5 Visual Lock** (50% Apple × 50% HarmonyOS, 3-layer firewall, Windows 11 `OUT OF PILLAR`, supersedes `v1.3` palette; `2f26874`); added `workflow_dispatch:`/`concurrency:` to `ci.yml` and shared `AGENTS.md` (`591fc06`); synced README (`84eb647`) | **VALIDATED (CI)** (`84eb647`, run `51167803025`, 7/7 `completed / success`) |
 
 ## Bare-Metal Evidence (`v0.6.0-baremetal`)
 
