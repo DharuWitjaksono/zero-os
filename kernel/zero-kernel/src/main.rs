@@ -17,6 +17,7 @@ mod serial;
 mod shm_test;
 mod sm_test;
 mod smp;
+mod term_test;
 
 use boot_info::{BootInfo, MemoryRegion};
 use core::arch::asm;
@@ -774,6 +775,14 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             sm_count,
             mon_used_pct,
             mon_ro_reject
+        );
+        let (term_lines, term_cap_ro_reject, term_ctrl_reject) = term_test::run_term_self_test();
+        let _ = writeln!(
+            serial::SerialPort,
+            "TERM: lines={} echo=ok cap_ro_reject={} ctrl_reject={} ok",
+            term_lines,
+            term_cap_ro_reject,
+            term_ctrl_reject
         );
     }
 

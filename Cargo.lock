@@ -324,6 +324,7 @@ dependencies = [
  "zero-compositor",
  "zero-monitor",
  "zero-shell",
+ "zero-term",
 ]
 
 [[package]]
