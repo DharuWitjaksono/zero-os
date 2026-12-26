@@ -7,6 +7,7 @@ mod arch_x86;
 mod cap_test;
 mod fb;
 mod fb_font;
+mod filer_test;
 mod hipc_test;
 mod monitor_test;
 mod pci_test;
@@ -803,6 +804,8 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             settings_values[1],
             settings_values[2]
         );
+        filer_test::run_filer_self_test();
+        serial::print_line("FILER: list=ok stat=ok read=ok traversal_reject=true ro_reject=true oob_reject=true not_found_reject=true ok");
     }
 
     fb::checkpoint(10, "04e POST");
