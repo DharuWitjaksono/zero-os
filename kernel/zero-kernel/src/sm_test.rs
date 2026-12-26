@@ -3,7 +3,6 @@ use sm::{
     LifecycleError, ServiceLifecycle, ServiceManifest, ServiceRegistry, ServiceState, SmError,
 };
 
-
 fn run_lifecycle_self_test() {
     let manifest = ServiceManifest::new("sm:health", 10, 50, 5, 2)
         .expect("SM lifecycle manifest construction failed");
@@ -12,7 +11,10 @@ fn run_lifecycle_self_test() {
         ServiceLifecycle::new(manifest.with_requires_dma(true), false),
         Err(LifecycleError::DmaRequiresIommu)
     );
-    assert!(dma_guard_rejected, "SM lifecycle DMA guard did not fail closed");
+    assert!(
+        dma_guard_rejected,
+        "SM lifecycle DMA guard did not fail closed"
+    );
 
     let mut lifecycle =
         ServiceLifecycle::new(manifest, false).expect("SM lifecycle initialization failed");
@@ -53,10 +55,7 @@ fn run_lifecycle_self_test() {
     lifecycle
         .begin_revoke()
         .expect("SM lifecycle revoke transition failed");
-    assert_eq!(
-        lifecycle.finish_revoke(115),
-        Ok(ServiceState::Backoff)
-    );
+    assert_eq!(lifecycle.finish_revoke(115), Ok(ServiceState::Backoff));
     assert!(matches!(
         lifecycle.try_respawn(119),
         Err(LifecycleError::BackoffNotElapsed {
