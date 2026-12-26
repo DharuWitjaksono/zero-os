@@ -9,6 +9,8 @@
 
 pub mod monitor;
 pub use monitor::{MonitorCmd, MonitorSnapshot, MONITOR_SNAPSHOT_SIZE};
+pub mod settings;
+pub use settings::{Appearance, SettingKey, SettingsCmd, SettingsEntry, SETTINGS_ENTRY_SIZE};
 pub mod term;
 pub use term::{
     validate_line_bytes, TermCmd, TermReply, TermStatus, TERM_MAX_LINE_BYTES, TERM_REPLY_SIZE,

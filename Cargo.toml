@@ -21,6 +21,7 @@ members = [
     "crates/zero-shell",
     "crates/zero-abi",
     "crates/zero-monitor",
+    "crates/zero-settings",
     "crates/zero-term",
     "boot/uefi-loader",
     "kernel/zero-kernel",
