@@ -1,5 +1,5 @@
 use hipc::{
-    decode_from, encode_into, HipcError, TlsIpcBuffer, MAX_HANDLES, MAX_INLINE_DATA, TLS_IPC_SIZE,
+    decode_from, encode_into, AbiError, TlsIpcBuffer, MAX_HANDLES, MAX_INLINE_DATA, TLS_IPC_SIZE,
 };
 
 pub fn run_hipc_self_test() -> (usize, bool) {
@@ -22,12 +22,12 @@ pub fn run_hipc_self_test() -> (usize, bool) {
     let too_big = [0u8; MAX_INLINE_DATA + 1];
     assert_eq!(
         encode_into(&mut buf, 1, 0, &too_big, &[]),
-        Err(HipcError::DataTooLarge)
+        Err(AbiError::DataTooLarge)
     );
     let too_many = [0u32; MAX_HANDLES + 1];
     assert_eq!(
         encode_into(&mut buf, 1, 0, b"x", &too_many),
-        Err(HipcError::TooManyHandles)
+        Err(AbiError::TooManyHandles)
     );
 
     (written, zero_copy)
