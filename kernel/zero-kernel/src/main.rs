@@ -14,6 +14,7 @@ mod percpu;
 mod ring3_test;
 mod sched_test;
 mod serial;
+mod settings_test;
 mod shm_test;
 mod sm_test;
 mod smp;
@@ -783,6 +784,24 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             term_lines,
             term_cap_ro_reject,
             term_ctrl_reject
+        );
+        let (
+            settings_values,
+            settings_roundtrip,
+            settings_ro_reject,
+            settings_bad_val_reject,
+            settings_unknown_key_reject,
+        ) = settings_test::run_settings_self_test();
+        let _ = writeln!(
+            serial::SerialPort,
+            "SETTINGS: roundtrip={} ro_reject={} bad_val_reject={} unknown_key_reject={} appearance={} high_contrast={} reduced_motion={} ok",
+            if settings_roundtrip { "ok" } else { "fail" },
+            settings_ro_reject,
+            settings_bad_val_reject,
+            settings_unknown_key_reject,
+            settings_values[0],
+            settings_values[1],
+            settings_values[2]
         );
     }
 
