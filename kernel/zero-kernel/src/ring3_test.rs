@@ -3,6 +3,7 @@ use arch::{ia32_star_value, USER_CODE_SELECTOR, USER_DATA_SELECTOR};
 use core::arch::{asm, global_asm};
 use core::ptr::addr_of;
 use core::sync::atomic::{AtomicU64, Ordering};
+use zero_abi::SyscallNumber;
 
 const MSR_EFER: u32 = 0xC000_0080;
 const MSR_STAR: u32 = 0xC000_0081;
@@ -69,7 +70,7 @@ zero_syscall_entry:
     mov gs:[24], rsp
     mov rsp, gs:[16]
     // SYS_EXIT (nr = 4): return cleanly to saved kernel frame.
-    cmp rax, 4
+    cmp rax, {SYS_EXIT}
     je 2f
     push rcx
     push r11
@@ -128,7 +129,8 @@ zero_ring3_launch:
 zero_ring3_resume:
     mov rsp, gs:[40]
     jmp gs:[48]
-"#
+"#,
+    SYS_EXIT = const SyscallNumber::Exit as u64,
 );
 
 /// Return `true` only when `[addr, addr + len)` is non-empty, strictly inside the PML4[1]+
@@ -146,19 +148,19 @@ pub const fn validate_user_range(addr: u64, len: u64) -> bool {
 
 #[no_mangle]
 extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64, arg1: u64) -> u64 {
-    match nr {
-        1 => {
+    match SyscallNumber::from_raw(nr) {
+        Some(SyscallNumber::Ping) => {
             if arg0 == 0x5A5A {
                 0xA5A5
             } else {
                 0xFFFF
             }
         }
-        2 => {
+        Some(SyscallNumber::Report) => {
             RING3_SYSCALL_RET.store(arg0, Ordering::Release);
             0
         }
-        3 => {
+        Some(SyscallNumber::ValidateUserPtr) => {
             if validate_user_range(arg0, arg1) {
                 0
             } else {
@@ -166,8 +168,9 @@ extern "sysv64" fn zero_syscall_dispatch(nr: u64, arg0: u64, arg1: u64) -> u64 {
                 SYSCALL_ERR_BAD_PTR
             }
         }
-        5 => arch_x86::ring3_lapic_timer_ticks(),
-        _ => 0xFFFF_FFFF_FFFF_FFFFu64,
+        Some(SyscallNumber::GetRing3IrqCount) => arch_x86::ring3_lapic_timer_ticks(),
+        // Exit is handled directly in assembly before entering this dispatcher.
+        Some(SyscallNumber::Exit) | None => 0xFFFF_FFFF_FFFF_FFFFu64,
     }
 }
 
@@ -221,7 +224,11 @@ pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
         *off += bytes.len();
     };
     let emit_bad_ptr_syscall = |dst: &mut [u8], off: &mut usize, ptr: u64, len: u32| {
-        emit(dst, off, &[0xB8, 0x03, 0x00, 0x00, 0x00]); // mov eax, 3
+        emit(
+            dst,
+            off,
+            &[0xB8, SyscallNumber::ValidateUserPtr as u8, 0x00, 0x00, 0x00],
+        ); // mov eax, SYS_VALIDATE_USER_PTR
         emit(dst, off, &[0x48, 0xBF]); // movabs rdi, imm64
         emit(dst, off, &ptr.to_le_bytes());
         emit(dst, off, &[0xBA]); // mov edx, imm32
@@ -230,12 +237,20 @@ pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
     };
 
     // 1. SYS_PING(0x5A5A) -> rax = 0xA5A5
-    emit(dst, &mut off, &[0xB8, 0x01, 0x00, 0x00, 0x00]); // mov eax, 1
+    emit(
+        dst,
+        &mut off,
+        &[0xB8, SyscallNumber::Ping as u8, 0x00, 0x00, 0x00],
+    ); // mov eax, SYS_PING
     emit(dst, &mut off, &[0xBF, 0x5A, 0x5A, 0x00, 0x00]); // mov edi, 0x5A5A
     emit(dst, &mut off, &[0x0F, 0x05]); // syscall
                                         // 2. SYS_REPORT(rax)
     emit(dst, &mut off, &[0x48, 0x89, 0xC7]); // mov rdi, rax
-    emit(dst, &mut off, &[0xB8, 0x02, 0x00, 0x00, 0x00]); // mov eax, 2
+    emit(
+        dst,
+        &mut off,
+        &[0xB8, SyscallNumber::Report as u8, 0x00, 0x00, 0x00],
+    ); // mov eax, SYS_REPORT
     emit(dst, &mut off, &[0x0F, 0x05]); // syscall
                                         // 3. Real Ring 3 negative pointer checks via SYSCALL (nr = 3)
     emit_bad_ptr_syscall(dst, &mut off, kernel_secret_va, 8);
@@ -272,7 +287,10 @@ pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -
     RING3_PF_EXPECT_VA.store(secret_va(), Ordering::Release);
 
     // Positive user-range sanity check.
-    assert_eq!(zero_syscall_dispatch(3, user_code_va, 16), 0);
+    assert_eq!(
+        zero_syscall_dispatch(SyscallNumber::ValidateUserPtr as u64, user_code_va, 16),
+        0
+    );
 
     zero_ring3_launch(
         user_code_va,
@@ -304,12 +322,20 @@ pub fn write_user_read_and_exit_stub(dst: &mut [u8], target_va: u64) {
     emit(dst, &mut off, &target_va.to_le_bytes());
     // mov rax, [rcx]
     emit(dst, &mut off, &[0x48, 0x8B, 0x01]);
-    // mov rdi, rax; mov eax, 2; syscall (SYS_REPORT)
+    // mov rdi, rax; mov eax, SYS_REPORT; syscall
     emit(dst, &mut off, &[0x48, 0x89, 0xC7]);
-    emit(dst, &mut off, &[0xB8, 0x02, 0x00, 0x00, 0x00]);
+    emit(
+        dst,
+        &mut off,
+        &[0xB8, SyscallNumber::Report as u8, 0x00, 0x00, 0x00],
+    );
     emit(dst, &mut off, &[0x0F, 0x05]);
-    // mov eax, 4; syscall (SYS_EXIT)
-    emit(dst, &mut off, &[0xB8, 0x04, 0x00, 0x00, 0x00]);
+    // mov eax, SYS_EXIT; syscall
+    emit(
+        dst,
+        &mut off,
+        &[0xB8, SyscallNumber::Exit as u8, 0x00, 0x00, 0x00],
+    );
     emit(dst, &mut off, &[0x0F, 0x05]);
     // ud2 (safety trap)
     emit(dst, &mut off, &[0x0F, 0x0B]);
@@ -359,21 +385,54 @@ pub unsafe fn run_ring3_read_probe(
 pub fn write_user_irq_wait_stub(dst: &mut [u8]) {
     assert!(dst.len() >= 48, "user irq wait stub buffer too small");
     const CODE: [u8; 48] = [
-        0x45, 0x31, 0xE4, // xor r12d, r12d
-        0xF3, 0x90, // pause
-        0xB8, 0x05, 0x00, 0x00, 0x00, // mov eax, 5 (SYS_GET_RING3_IRQ_COUNT)
-        0x0F, 0x05, // syscall
-        0x48, 0x85, 0xC0, // test rax, rax
-        0x75, 0x0C, // jnz +12 (to SYS_REPORT)
-        0x41, 0xFF, 0xC4, // inc r12d
-        0x41, 0x81, 0xFC, 0x20, 0xA1, 0x07, 0x00, // cmp r12d, 500_000
-        0x72, 0xE6, // jb -26 (to pause)
-        0x48, 0x89, 0xC7, // mov rdi, rax
-        0xB8, 0x02, 0x00, 0x00, 0x00, // mov eax, 2 (SYS_REPORT)
-        0x0F, 0x05, // syscall
-        0xB8, 0x04, 0x00, 0x00, 0x00, // mov eax, 4 (SYS_EXIT)
-        0x0F, 0x05, // syscall
-        0x0F, 0x0B, // ud2
+        0x45,
+        0x31,
+        0xE4, // xor r12d, r12d
+        0xF3,
+        0x90, // pause
+        0xB8,
+        SyscallNumber::GetRing3IrqCount as u8,
+        0x00,
+        0x00,
+        0x00, // mov eax, SYS_GET_RING3_IRQ_COUNT
+        0x0F,
+        0x05, // syscall
+        0x48,
+        0x85,
+        0xC0, // test rax, rax
+        0x75,
+        0x0C, // jnz +12 (to SYS_REPORT)
+        0x41,
+        0xFF,
+        0xC4, // inc r12d
+        0x41,
+        0x81,
+        0xFC,
+        0x20,
+        0xA1,
+        0x07,
+        0x00, // cmp r12d, 500_000
+        0x72,
+        0xE6, // jb -26 (to pause)
+        0x48,
+        0x89,
+        0xC7, // mov rdi, rax
+        0xB8,
+        SyscallNumber::Report as u8,
+        0x00,
+        0x00,
+        0x00, // mov eax, SYS_REPORT
+        0x0F,
+        0x05, // syscall
+        0xB8,
+        SyscallNumber::Exit as u8,
+        0x00,
+        0x00,
+        0x00, // mov eax, SYS_EXIT
+        0x0F,
+        0x05, // syscall
+        0x0F,
+        0x0B, // ud2
     ];
     dst[..CODE.len()].copy_from_slice(&CODE);
 }

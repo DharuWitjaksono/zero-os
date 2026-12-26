@@ -26,54 +26,7 @@ pub enum ObjectKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KernelObjectId(pub u64);
 
-/// Bitmask capability rights inspired by Horizon OS / Zircon Object-Handle-Rights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rights(u32);
-
-impl Rights {
-    pub const NONE: Self = Self(0);
-    pub const READ: Self = Self(1 << 0);
-    pub const WRITE: Self = Self(1 << 1);
-    pub const DUPLICATE: Self = Self(1 << 2);
-    pub const TRANSFER: Self = Self(1 << 3);
-    pub const SIGNAL: Self = Self(1 << 4);
-    pub const WAIT: Self = Self(1 << 5);
-    pub const ALL: Self = Self(
-        Self::READ.0
-            | Self::WRITE.0
-            | Self::DUPLICATE.0
-            | Self::TRANSFER.0
-            | Self::SIGNAL.0
-            | Self::WAIT.0,
-    );
-
-    pub const fn from_bits(bits: u32) -> Result<Self, CapError> {
-        if (bits & !Self::ALL.0) != 0 {
-            return Err(CapError::InvalidRightsMask);
-        }
-        Ok(Self(bits))
-    }
-
-    pub const fn bits(self) -> u32 {
-        self.0
-    }
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub const fn contains(self, required: Self) -> bool {
-        (self.0 & required.0) == required.0
-    }
-
-    pub const fn is_subset_of(self, superset: Self) -> bool {
-        (self.0 & !superset.0) == 0
-    }
-
-    pub const fn is_valid(self) -> bool {
-        (self.0 & !Self::ALL.0) == 0
-    }
-}
+pub use zero_abi::Rights;
 
 /// Generational opaque handle packed as `(generation << 16) | slot`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,7 +292,10 @@ mod tests {
             table.insert(KernelObjectId(0), ObjectKind::Channel, Rights::READ),
             Err(CapError::InvalidObjectId)
         );
-        assert_eq!(Rights::from_bits(1 << 31), Err(CapError::InvalidRightsMask));
+        assert_eq!(
+            Rights::from_bits(1 << 31),
+            Err(zero_abi::AbiError::InvalidRightsMask)
+        );
         let _ = table
             .insert(KernelObjectId(1), ObjectKind::Service, Rights::READ)
             .unwrap();
