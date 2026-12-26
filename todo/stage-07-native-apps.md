@@ -1,5 +1,8 @@
 # Stage 7 — Native App Ecosystem
-- [ ] `zero-filer`, `zero-term`, `zero-monitor`, `zero-settings` — **NOT STARTED** (audit spesifikasi & dependensi sebelum implementasi; selaras dengan `zero_os_prototype.html`).
+- [x] `zero-monitor` — **VALIDATED (runtime self-test)** (`a1b3066` PR #11 CI `51902095156`; runtime `1280aa7` PR #12 CI `51903172796` 7/7, `MONITOR: cpus=1/1` & `4/4 services=1 used_pct=0 ro_reject=true ok`).
+- [x] `zero-term` — **VALIDATED (capability-gated runtime self-test)** (`60cd15d` PR #13 CI `51905093123`; runtime `76779ef` PR #14 CI `51907419490` 7/7, `TERM: lines=1 echo=ok cap_ro_reject=true ctrl_reject=true ok` di `1cpu-1024M` & `4cpu-2048M`).
+- [ ] `zero-settings` — **NOT STARTED** (urutan #3 di `docs/stage-07d-native-apps-spec.md`).
+- [ ] `zero-filer` (RO) — **NOT STARTED** (urutan #4; `ahci` tetap Ring 0 sampai Stage 9 IOMMU).
 
 ## Architecture Foundations (Stage 7a–7c)
 - [x] Single `#![no_std]` ABI contract crate (`zero-abi`: `#[repr(C)]`, `protocol_version: u16`, `SyscallNumber`, `AbiError`, `#[repr(transparent)] Rights(u32)`, `HipcHeader`, `ShmHeader`, `SHM_PAGE_SIZE`, `SECTOR_SIZE_512`) — **7a VALIDATED** (`1980c0d`, PR #4), **7c VALIDATED** (`bcd8d87`, PR #8, CI run `51895932401`, 7/7).
