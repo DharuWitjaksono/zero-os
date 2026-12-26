@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 cap = { path = "../cap" }
+zero-abi = { path = "../zero-abi" }

@@ -45,6 +45,9 @@ checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 [[package]]
 name = "cap"
 version = "0.1.0"
+dependencies = [
+ "zero-abi",
+]
 
 [[package]]
 name = "cfg-if"
@@ -156,6 +159,7 @@ name = "shm"
 version = "0.1.0"
 dependencies = [
  "cap",
+ "zero-abi",
 ]
 
 [[package]]
@@ -316,6 +320,7 @@ dependencies = [
  "sync",
  "virtio-net",
  "vmm",
+ "zero-abi",
  "zero-compositor",
  "zero-shell",
 ]

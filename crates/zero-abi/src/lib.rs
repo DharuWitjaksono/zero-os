@@ -79,6 +79,7 @@ pub enum AbiError {
     ReservedNonZero = -9,
     BufferTooSmall = -10,
     InvalidObjectId = -11,
+    InvalidRightsMask = -12,
 }
 
 /// Validate that a peer/header `protocol_version` matches `ABI_PROTOCOL_VERSION`.
@@ -88,6 +89,56 @@ pub const fn check_protocol_version(version: u16) -> Result<(), AbiError> {
         Ok(())
     } else {
         Err(AbiError::VersionMismatch)
+    }
+}
+
+/// Bitmask capability rights inspired by Horizon OS / Zircon Object-Handle-Rights.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights(u32);
+
+impl Rights {
+    pub const NONE: Self = Self(0);
+    pub const READ: Self = Self(1 << 0);
+    pub const WRITE: Self = Self(1 << 1);
+    pub const DUPLICATE: Self = Self(1 << 2);
+    pub const TRANSFER: Self = Self(1 << 3);
+    pub const SIGNAL: Self = Self(1 << 4);
+    pub const WAIT: Self = Self(1 << 5);
+    pub const ALL: Self = Self(
+        Self::READ.0
+            | Self::WRITE.0
+            | Self::DUPLICATE.0
+            | Self::TRANSFER.0
+            | Self::SIGNAL.0
+            | Self::WAIT.0,
+    );
+
+    pub const fn from_bits(bits: u32) -> Result<Self, AbiError> {
+        if (bits & !Self::ALL.0) != 0 {
+            return Err(AbiError::InvalidRightsMask);
+        }
+        Ok(Self(bits))
+    }
+
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn contains(self, required: Self) -> bool {
+        (self.0 & required.0) == required.0
+    }
+
+    pub const fn is_subset_of(self, superset: Self) -> bool {
+        (self.0 & !superset.0) == 0
+    }
+
+    pub const fn is_valid(self) -> bool {
+        (self.0 & !Self::ALL.0) == 0
     }
 }
 
@@ -224,6 +275,9 @@ const _: () = {
     assert!(core::mem::offset_of!(HipcHeader, flags) == 13);
     assert!(core::mem::offset_of!(HipcHeader, reserved) == 14);
 
+    assert!(core::mem::size_of::<Rights>() == core::mem::size_of::<u32>());
+    assert!(core::mem::align_of::<Rights>() == core::mem::align_of::<u32>());
+
     assert!(core::mem::size_of::<ShmHeader>() == 24);
     assert!(core::mem::offset_of!(ShmHeader, magic) == 0);
     assert!(core::mem::offset_of!(ShmHeader, protocol_version) == 4);
@@ -321,5 +375,33 @@ mod tests {
 
         let unaligned = ShmHeader::new(7, 512, 0);
         assert_eq!(unaligned.validate(), Err(AbiError::InvalidAlignment));
+    }
+
+    #[test]
+    fn rights_bitmask_layout_and_negative_cases() {
+        assert_eq!(size_of::<Rights>(), size_of::<u32>());
+        assert_eq!(Rights::NONE.bits(), 0);
+        assert_eq!(Rights::READ.bits(), 1 << 0);
+        assert_eq!(Rights::WRITE.bits(), 1 << 1);
+        assert_eq!(Rights::DUPLICATE.bits(), 1 << 2);
+        assert_eq!(Rights::TRANSFER.bits(), 1 << 3);
+        assert_eq!(Rights::SIGNAL.bits(), 1 << 4);
+        assert_eq!(Rights::WAIT.bits(), 1 << 5);
+        assert_eq!(Rights::ALL.bits(), 63);
+
+        for bit in 0..6 {
+            let r = Rights::from_bits(1 << bit).unwrap();
+            assert!(r.is_valid());
+            assert!(Rights::ALL.contains(r));
+            assert!(r.is_subset_of(Rights::ALL));
+        }
+
+        assert_eq!(Rights::from_bits(Rights::ALL.bits()), Ok(Rights::ALL));
+        assert_eq!(Rights::from_bits(1 << 6), Err(AbiError::InvalidRightsMask));
+        assert_eq!(Rights::from_bits(1 << 31), Err(AbiError::InvalidRightsMask));
+        assert_eq!(
+            Rights::from_bits(u32::MAX),
+            Err(AbiError::InvalidRightsMask)
+        );
     }
 }

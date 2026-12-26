@@ -2,8 +2,9 @@
 
 use cap::{CapError, CapTable, Handle, KernelObjectId, ObjectKind, Rights};
 
-pub const SHM_PAGE_SIZE: usize = 4096;
-pub const SECTOR_SIZE_512: usize = 512;
+pub use zero_abi::{
+    AbiError, ShmHeader, ABI_PROTOCOL_VERSION, SECTOR_SIZE_512, SHM_MAGIC, SHM_PAGE_SIZE,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShmError {
@@ -29,6 +30,8 @@ pub struct ShmPage {
     object_id: KernelObjectId,
     bytes: [u8; SHM_PAGE_SIZE],
 }
+
+const _: () = assert!(core::mem::align_of::<ShmPage>() == SHM_PAGE_SIZE);
 
 impl ShmPage {
     pub const fn new(object_id: KernelObjectId) -> Self {
@@ -233,6 +236,29 @@ mod tests {
         assert_eq!(
             page.validate_sector_window(4096, 512),
             Err(ShmError::OutOfBounds)
+        );
+    }
+
+    #[test]
+    fn rejects_zero_object_id_on_read_and_write() {
+        let mut table = CapTable::<2>::new();
+        let mut page = ShmPage::new(KernelObjectId(0));
+        let rw = table
+            .insert(
+                KernelObjectId(1),
+                ObjectKind::Vmo,
+                Rights::READ.union(Rights::WRITE),
+            )
+            .unwrap();
+        let mut out = [0u8; 4];
+
+        assert_eq!(
+            page.write_checked(&table, rw, 0, b"test"),
+            Err(ShmError::InvalidObjectId)
+        );
+        assert_eq!(
+            page.read_checked(&table, rw, 0, &mut out),
+            Err(ShmError::InvalidObjectId)
         );
     }
 }
