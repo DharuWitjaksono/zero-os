@@ -78,6 +78,7 @@ pub enum AbiError {
     ZeroLength = -8,
     ReservedNonZero = -9,
     BufferTooSmall = -10,
+    InvalidObjectId = -11,
 }
 
 /// Validate that a peer/header `protocol_version` matches `ABI_PROTOCOL_VERSION`.
@@ -191,13 +192,16 @@ impl ShmHeader {
         }
     }
 
-    /// Strict fail-closed validation of magic, version, length, and 4 KiB alignment.
+    /// Strict fail-closed validation of magic, version, object id, length, and 4 KiB alignment.
     pub const fn validate(&self) -> Result<(), AbiError> {
         if self.magic != SHM_MAGIC {
             return Err(AbiError::InvalidMagic);
         }
         if self.protocol_version != ABI_PROTOCOL_VERSION {
             return Err(AbiError::VersionMismatch);
+        }
+        if self.object_id == 0 {
+            return Err(AbiError::InvalidObjectId);
         }
         if self.byte_len == 0 {
             return Err(AbiError::ZeroLength);
@@ -208,6 +212,25 @@ impl ShmHeader {
         Ok(())
     }
 }
+
+// Compile-time wire layout assertions: zero implicit padding guaranteed.
+const _: () = {
+    assert!(core::mem::size_of::<HipcHeader>() == HIPC_HEADER_SIZE);
+    assert!(core::mem::offset_of!(HipcHeader, magic) == 0);
+    assert!(core::mem::offset_of!(HipcHeader, cmd_id) == 4);
+    assert!(core::mem::offset_of!(HipcHeader, protocol_version) == 8);
+    assert!(core::mem::offset_of!(HipcHeader, data_len) == 10);
+    assert!(core::mem::offset_of!(HipcHeader, handle_count) == 12);
+    assert!(core::mem::offset_of!(HipcHeader, flags) == 13);
+    assert!(core::mem::offset_of!(HipcHeader, reserved) == 14);
+
+    assert!(core::mem::size_of::<ShmHeader>() == 24);
+    assert!(core::mem::offset_of!(ShmHeader, magic) == 0);
+    assert!(core::mem::offset_of!(ShmHeader, protocol_version) == 4);
+    assert!(core::mem::offset_of!(ShmHeader, flags) == 6);
+    assert!(core::mem::offset_of!(ShmHeader, object_id) == 8);
+    assert!(core::mem::offset_of!(ShmHeader, byte_len) == 16);
+};
 
 #[cfg(test)]
 mod tests {
@@ -289,6 +312,9 @@ mod tests {
         let mut bad_ver = ok;
         bad_ver.protocol_version = 99;
         assert_eq!(bad_ver.validate(), Err(AbiError::VersionMismatch));
+
+        let zero_obj = ShmHeader::new(0, SHM_PAGE_SIZE as u64, 0);
+        assert_eq!(zero_obj.validate(), Err(AbiError::InvalidObjectId));
 
         let zero_len = ShmHeader::new(7, 0, 0);
         assert_eq!(zero_len.validate(), Err(AbiError::ZeroLength));
