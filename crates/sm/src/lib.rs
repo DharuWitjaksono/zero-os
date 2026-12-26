@@ -1,6 +1,10 @@
-#![no_std]
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 use cap::{CapError, CapTable, Handle, KernelObjectId, ObjectKind, Rights};
+
+pub mod lifecycle;
+pub use lifecycle::{LifecycleError, ServiceLifecycle, ServiceManifest, ServiceState};
 
 pub const MAX_SERVICE_NAME: usize = 32;
 
@@ -45,7 +49,7 @@ impl ServiceEntry {
     }
 }
 
-fn validate_name(name: &str) -> Result<&[u8], SmError> {
+pub(crate) fn validate_name(name: &str) -> Result<&[u8], SmError> {
     let bytes = name.as_bytes();
     if bytes.is_empty() {
         return Err(SmError::EmptyName);
