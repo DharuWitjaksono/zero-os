@@ -7,6 +7,9 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod monitor;
+pub use monitor::{MonitorCmd, MonitorSnapshot, MONITOR_SNAPSHOT_SIZE};
+
 /// Current wire/ABI protocol version. Mismatches MUST fail closed.
 pub const ABI_PROTOCOL_VERSION: u16 = 1;
 
@@ -80,6 +83,7 @@ pub enum AbiError {
     BufferTooSmall = -10,
     InvalidObjectId = -11,
     InvalidRightsMask = -12,
+    InvalidValue = -13,
 }
 
 /// Validate that a peer/header `protocol_version` matches `ABI_PROTOCOL_VERSION`.
