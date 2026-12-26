@@ -14,12 +14,12 @@
 | Item | Klaim Snapshot PDF v2.1 | Kondisi Live `E:\zero-os` (`origin/main`) | Status |
 | --- | --- | --- | --- |
 | Stage 6 (`MSI` bare-metal) | `utang MSI terbuka` / `LAPIC_TIMER, 08d IRQ, 06 AHCI` | **CLOSED on bare-metal MSI** (`f4867c3`, tag `v0.6.0-baremetal`, CI run `50888061105`, 7/7); `08d IRQ` (`from_cpl3 >= 1`) & `IRQ1` OOBE verified. Caveat jujur tetap aktif: `04d TMR` exact bare-metal tick count `UNKNOWN` (no serial port), `06 AHCI` bare-metal `SKIPPED` (locked read-only untuk melindungi Windows di `Adata SU650 256GB`). | **LIVE AHEAD OF PDF** |
-| Stage 7a (`zero-abi`) | `Stage 7 parkir` | **VALIDATED** — `zero-abi` ↔ `hipc` terintegrasi di `1980c0d`; Stage 7b **PARTIAL**: kontrak lifecycle host selesai di `f0bd1d9` (PR #5, CI 7/7), runtime `sm_test.rs` belum terintegrasi. | **LIVE AHEAD OF PDF** |
+| Stage 7 (`zero-abi` / `sm` / `cap` / `shm`) | `Stage 7 parkir` | **7a–7c VALIDATED** — 7a `zero-abi` ↔ `hipc` (`1980c0d`, PR #4); 7b `sm` lifecycle host (`f0bd1d9`, PR #5) + runtime `sm_test.rs` (`5197256`, PR #7, run `51887925506`, 7/7); 7c `Rights(u32)`, `SHM` constants/header, `object_id == 0`, `SyscallNumber` (`bcd8d87`, PR #8, run `51895932401`, 7/7). Native apps **NOT STARTED**. | **LIVE AHEAD OF PDF** |
 | Anti-cheat guard | Disebut di T10 (`anti-cheat-check.sh ci`) | **ACTIVE & PUSHED** (`8e21042`, `scripts/anti-cheat-check.sh` + `.git/hooks/pre-commit` + step `Anti-cheat guard` di `.github/workflows/ci.yml`). | **LIVE ACTIVE** |
 | Visual spec | `AURORA OS Visual Blueprint v0.6` | Disinkronkan ke [`DESIGN.md`](../DESIGN.md) (`SPEC UPDATED — NOT YET VALIDATED`). | **SYNCED** |
 | Kontrak `HipcHeader` (16 B) | `magic_ver: u16, opcode: u16, len: u16, flags: u16, cap_slot: u32, sender_id: u32` (hal. 6) | `magic: u32 (0x4350_4948), cmd_id: u32, protocol_version: u16 (1), data_len: u16, handle_count: u8, flags: u8, reserved: u16` (`crates/zero-abi/src/lib.rs`) | **RESOLVED** — layout `zero-abi` diadopsi pada `1980c0d`; layout PDF adalah snapshot historis. |
 
-> **Keputusan kontrak:** layout `HipcHeader` di `crates/zero-abi` adalah otoritatif untuk integrasi `hipc` (`1980c0d`). Stage 7b tetap parsial sampai lifecycle host diintegrasikan ke runtime kernel; `crates/cap` (`Rights(u32)`) dan `crates/shm` masih terbuka.
+> **Keputusan kontrak:** layout `HipcHeader`, `ShmHeader`, `SHM_PAGE_SIZE`/`SECTOR_SIZE_512`, `Rights(u32)` (`#[repr(transparent)]`), dan `SyscallNumber` di `crates/zero-abi` adalah satu sumber kebenaran (`1980c0d`, `5197256`, `bcd8d87`). Native apps belum dimulai; `pcid`, migrasi DMA (menunggu IOMMU Stage 9), `max_restarts → Failed` runtime test, bare-metal USB smoke test Rust `1.101.0`, dan `ahci root_cluster < 2` tetap `[DEFER]`.
 
 ---
 
@@ -54,7 +54,7 @@ Penyelarasan tunggal: **T6** = prototipe shell VM (`virtio-gpu` / GOP); **T9.6**
 | `T4` | Storage & Filesystem | `rust-osdev/acpi`, `rust-fatfs`, RedoxFS | Parser ACPI/AML bersih & layanan storage user-space | **VALIDATED (RO on QEMU)** — bare-metal AHCI `SKIPPED` |
 | `T5` | Network & Drivers | `smoltcp`, `virtio-drivers` | Network stack Rust & driver terisolasi | **VALIDATED (QEMU)** — bare-metal NIC/IOMMU pending |
 | `T6` | Prototipe Display, Shell & OOBE (VM) | `virtio-gpu`, `fontdue`, Smithay | `zero-compositor`, `zero-shell` `< 50 MB` RAM, OOBE 4 langkah | **CLOSED bare-metal MSI (boot/OOBE scope)** (`d20e874`, `v0.6.1-baremetal`); touch, a11y, hotplug, DPI `[DEFER]` |
-| `T7` | Native App Ecosystem & ABI | `zero_os_prototype.html` | `zero-abi` (7a) → wiring kernel/`hipc` (7b) → `zero-filer`, `zero-term`, `zero-monitor`, `zero-settings` | **7a VALIDATED** (`1980c0d`); **7b PARTIAL** (`f0bd1d9`, host contract validated; runtime `sm_test.rs` pending) |
+| `T7` | Native App Ecosystem & ABI | `zero_os_prototype.html` | `zero-abi` (7a) → `sm` lifecycle (7b) → `Rights`/`SHM`/`SyscallNumber` (7c) → `zero-filer`, `zero-term`, `zero-monitor`, `zero-settings` | **7a–7c VALIDATED** (`1980c0d`, `5197256` run `51887925506`, `bcd8d87` run `51895932401`); native apps **NOT STARTED** |
 | `T8` | Windows Compatibility (Terkunci) | LiberNT (black-box), Wine, WDK Docs | Dieksekusi bertahap lewat `12.S8a → S8b → S8c` | `LOCKED` |
 | `T9` | Bare-Metal Driver Stack & IOMMU | Redox OS, QNX, Genode, Tock, Open Nexus OS | VT-d/AMD-Vi aktif sebelum DMA Ring 3, log `-smp 2+`, restart driver | `PLANNED` |
 | `T10` | Security, Sandbox & Clean-Room | seL4, Asterinas, Theseus, OpenHarmony, Open Nexus OS | `cargo-deny`, Miri, fuzz IPC, `TokenID`/`APL`/`ACL`, `anti-cheat-check.sh ci` | **Partial (`anti-cheat-check.sh` active `8e21042`)** |

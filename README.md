@@ -68,8 +68,11 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 
 ## Stage 7 ABI and lifecycle status
 
-- **Stage 7a — VALIDATED:** `zero-abi` ↔ `hipc` integration at `1980c0d`.
-- **Stage 7b — PARTIAL:** host lifecycle contract at `f0bd1d9` (PR #5, CI 7/7); kernel runtime integration in `sm_test.rs` remains pending. `crates/cap` (`Rights(u32)`) and `crates/shm` ABI work remain open.
+- **Stage 7a — VALIDATED:** `zero-abi` ↔ `hipc` integration at `1980c0d` (PR #4).
+- **Stage 7b — VALIDATED (tested scope):** host lifecycle contract at `f0bd1d9` (PR #5) and kernel runtime self-test in `sm_test.rs` at `5197256` (PR #7, `main` CI run `51887925506`, 7/7 `completed / success`, `SM_LIFECYCLE: ... ok`). *Honest caveat: `max_restarts → Failed` runtime path remains `[DEFER]`.*
+- **Stage 7c — VALIDATED:** canonical `Rights(u32)` (`#[repr(transparent)]`, `AbiError::InvalidRightsMask = -12`), `SHM` constants/header re-export, `object_id == 0` regression test, and `SyscallNumber` kernel dispatch/stubs at `bcd8d87` (PR #8, CI run `51895932401`, 7/7 `completed / success`, `4m17s`; literal `serial-logs` verified).
+- **Native Apps (`zero-filer`, `zero-term`, `zero-monitor`, `zero-settings`) — NOT STARTED.**
+- **Locked `[DEFER]` items:** `pcid`, DMA driver migration (`ahci`/`nvme`/`virtio-net` awaiting Stage 9 IOMMU `AMD-Vi`/`Intel VT-d`), `max_restarts → Failed` runtime test, bare-metal USB smoke test on Rust `1.101.0`, and `ahci root_cluster < 2`.
 - DMA drivers remain in Ring 0 until Stage 9 IOMMU validation. ZERO OS and AURORA OS remain separate.
 
 ## Bare-Metal Evidence (`v0.6.0-baremetal`)
