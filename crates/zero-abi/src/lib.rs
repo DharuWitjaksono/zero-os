@@ -9,6 +9,10 @@
 
 pub mod monitor;
 pub use monitor::{MonitorCmd, MonitorSnapshot, MONITOR_SNAPSHOT_SIZE};
+pub mod term;
+pub use term::{
+    validate_line_bytes, TermCmd, TermReply, TermStatus, TERM_MAX_LINE_BYTES, TERM_REPLY_SIZE,
+};
 
 /// Current wire/ABI protocol version. Mismatches MUST fail closed.
 pub const ABI_PROTOCOL_VERSION: u16 = 1;
