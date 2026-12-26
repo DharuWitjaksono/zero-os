@@ -71,7 +71,11 @@ Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny c
 - **Stage 7a — VALIDATED:** `zero-abi` ↔ `hipc` integration at `1980c0d` (PR #4).
 - **Stage 7b — VALIDATED (tested scope):** host lifecycle contract at `f0bd1d9` (PR #5) and kernel runtime self-test in `sm_test.rs` at `5197256` (PR #7, `main` CI run `51887925506`, 7/7 `completed / success`, `SM_LIFECYCLE: ... ok`). *Honest caveat: `max_restarts → Failed` runtime path remains `[DEFER]`.*
 - **Stage 7c — VALIDATED:** canonical `Rights(u32)` (`#[repr(transparent)]`, `AbiError::InvalidRightsMask = -12`), `SHM` constants/header re-export, `object_id == 0` regression test, and `SyscallNumber` kernel dispatch/stubs at `bcd8d87` (PR #8, CI run `51895932401`, 7/7 `completed / success`, `4m17s`; literal `serial-logs` verified).
-- **Native Apps (`zero-filer`, `zero-term`, `zero-monitor`, `zero-settings`) — NOT STARTED.**
+- **Stage 7d — Native Apps (4/4 VALIDATED, runtime self-tests on QEMU `1cpu-1024M` & `4cpu-2048M`):**
+  - `zero-monitor` (`a1b3066` PR #11 / `1280aa7` PR #12, CI `51903172796` 7/7, `MONITOR: ... ok`)
+  - `zero-term` (`60cd15d` PR #13 / `76779ef` PR #14, CI `51907419490` 7/7, `TERM: ... ok`)
+  - `zero-settings` (`ed2a33e` PR #16 / `fa06622` PR #17, CI `51913973715` 7/7, `SETTINGS: ... ok`)
+  - `zero-filer` RO (`5b17dda` PR #19 / `88b5d60` PR #20, CI `51945999542` 7/7, `FILER: list=ok stat=ok read=ok traversal_reject=true ro_reject=true oob_reject=true not_found_reject=true ok`) — *in-memory fixture only; `SHM`/`FAT32`/`AHCI` integration & write ops remain `[DEFER]`.*
 - **Locked `[DEFER]` items:** `pcid`, DMA driver migration (`ahci`/`nvme`/`virtio-net` awaiting Stage 9 IOMMU `AMD-Vi`/`Intel VT-d`), `max_restarts → Failed` runtime test, bare-metal USB smoke test on Rust `1.101.0`, and `ahci root_cluster < 2`.
 - DMA drivers remain in Ring 0 until Stage 9 IOMMU validation. ZERO OS and AURORA OS remain separate.
 
