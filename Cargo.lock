@@ -340,3 +340,11 @@ version = "0.1.0"
 dependencies = [
  "zero-compositor",
 ]
+
+[[package]]
+name = "zero-term"
+version = "0.1.0"
+dependencies = [
+ "hipc",
+ "zero-abi",
+]
