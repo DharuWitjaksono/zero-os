@@ -348,7 +348,12 @@ where
         let base_phys = huge_entry.phys_addr() & !HUGE_PAGE_2M_MASK;
         let leaf_flags = huge_entry.flags() & !PageFlags::HUGE_PAGE;
         let pt_ref = &mut *pt;
-        for (idx, entry) in pt_ref.entries.iter_mut().enumerate().take(ENTRIES_PER_TABLE) {
+        for (idx, entry) in pt_ref
+            .entries
+            .iter_mut()
+            .enumerate()
+            .take(ENTRIES_PER_TABLE)
+        {
             entry.set(
                 base_phys + (idx as u64) * PAGE_SIZE,
                 leaf_flags | PageFlags::PRESENT,
