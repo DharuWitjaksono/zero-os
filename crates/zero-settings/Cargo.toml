@@ -1,0 +1,9 @@
+[package]
+name = "zero-settings"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zero-abi = { path = "../zero-abi" }
+hipc = { path = "../hipc" }
