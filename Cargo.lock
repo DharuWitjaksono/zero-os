@@ -326,6 +326,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zero-monitor"
+version = "0.1.0"
+dependencies = [
+ "hipc",
+ "zero-abi",
+]
+
+[[package]]
 name = "zero-shell"
 version = "0.1.0"
 dependencies = [
