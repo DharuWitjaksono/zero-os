@@ -347,6 +347,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zero-pe"
+version = "0.1.0"
+
+[[package]]
 name = "zero-settings"
 version = "0.1.0"
 dependencies = [
