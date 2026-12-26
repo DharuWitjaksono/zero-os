@@ -7,6 +7,14 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod filer;
+pub use filer::{
+    validate_path_bytes, FilerCmd, FilerDirEntry, FilerListHeader, FilerPathError, FilerStatReply,
+    FILER_DIRENT_SIZE, FILER_LIST_HEADER_SIZE, FILER_LIST_REPLY_MAX_SIZE, FILER_MAX_LIST_ENTRIES,
+    FILER_MAX_NAME_BYTES, FILER_MAX_PATH_BYTES, FILER_MAX_READ_BYTES, FILER_PATH_HEADER_SIZE,
+    FILER_READ_HEADER_SIZE, FILER_READ_REPLY_MAX_SIZE, FILER_STAT_SIZE,
+    FILER_WRITE_RESERVED_CMD_ID,
+};
 pub mod monitor;
 pub use monitor::{MonitorCmd, MonitorSnapshot, MONITOR_SNAPSHOT_SIZE};
 pub mod settings;
