@@ -14,6 +14,7 @@ pub const PE32_PLUS_OPT_MIN_LEN: usize = 112;
 pub const DATA_DIR_ENTRY_LEN: usize = 8;
 pub const DATA_DIR_IMPORT_INDEX: usize = 1;
 pub const SECTION_HEADER_LEN: usize = 40;
+pub const MAX_SECTIONS: usize = 96;
 
 pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 pub const IMAGE_SUBSYSTEM_WINDOWS_CUI: u16 = 3;
@@ -31,6 +32,7 @@ pub enum PeError {
     UnsupportedSubsystem(u16),
     DataDirectoryOutOfBounds,
     ArithmeticOverflow,
+    TooManySections,
     SectionTableOutOfBounds,
     SectionRawDataOutOfBounds,
     SectionOverlap,
@@ -124,6 +126,9 @@ impl<'a> Pe32PlusHeader<'a> {
             return Err(PeError::UnsupportedMachine(machine));
         }
         let number_of_sections = read_u16_le(buf, coff_off + 2)?;
+        if (number_of_sections as usize) > MAX_SECTIONS {
+            return Err(PeError::TooManySections);
+        }
         let size_of_optional_header = read_u16_le(buf, coff_off + 16)? as usize;
         let characteristics = read_u16_le(buf, coff_off + 18)?;
 
@@ -424,21 +429,46 @@ mod tests {
     }
 
     #[test]
-    fn reject_empty_and_truncated_headers() {
+    fn reject_empty_and_truncated_dos_header() {
         assert_eq!(Pe32PlusHeader::parse(&[]), Err(PeError::BufferTooShort));
         let buf = build_valid_pe(&[(text_section(), 0)]);
         assert_eq!(
             Pe32PlusHeader::parse(&buf[..DOS_MIN_LEN - 1]),
             Err(PeError::BufferTooShort)
         );
+    }
+
+    #[test]
+    fn reject_truncated_pe_signature_and_coff_header() {
+        let buf = build_valid_pe(&[(text_section(), 0)]);
         assert_eq!(
-            Pe32PlusHeader::parse(&buf[..OPT_OFF]),
+            Pe32PlusHeader::parse(&buf[..LFANEW + 3]),
             Err(PeError::BufferTooShort)
         );
         assert_eq!(
-            Pe32PlusHeader::parse(&buf[..SEC_OFF]),
+            Pe32PlusHeader::parse(&buf[..COFF_OFF + COFF_HEADER_LEN - 1]),
+            Err(PeError::BufferTooShort)
+        );
+    }
+
+    #[test]
+    fn reject_truncated_optional_header_and_section_entry() {
+        let buf = build_valid_pe(&[(text_section(), 0)]);
+        assert_eq!(
+            Pe32PlusHeader::parse(&buf[..OPT_OFF + OPT_SIZE - 1]),
+            Err(PeError::BufferTooShort)
+        );
+        assert_eq!(
+            Pe32PlusHeader::parse(&buf[..SEC_OFF + SECTION_HEADER_LEN - 1]),
             Err(PeError::SectionTableOutOfBounds)
         );
+    }
+
+    #[test]
+    fn reject_too_many_sections() {
+        let mut buf = build_valid_pe(&[(text_section(), 0)]);
+        write_u16(&mut buf, COFF_OFF + 2, (MAX_SECTIONS + 1) as u16);
+        assert_eq!(Pe32PlusHeader::parse(&buf), Err(PeError::TooManySections));
     }
 
     #[test]
