@@ -53,14 +53,8 @@ fn encode_raw_set(req: &mut TlsIpcBuffer, raw_key: u16, value: u8) {
 }
 
 fn encode_raw_get(req: &mut TlsIpcBuffer, raw_key: u16) {
-    encode_into(
-        req,
-        SettingsCmd::Get as u32,
-        0,
-        &raw_key.to_le_bytes(),
-        &[],
-    )
-    .expect("SETTINGS raw Get encode failed");
+    encode_into(req, SettingsCmd::Get as u32, 0, &raw_key.to_le_bytes(), &[])
+        .expect("SETTINGS raw Get encode failed");
 }
 
 pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
@@ -96,7 +90,10 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
         caps.resolve(ro_handle, SETTINGS_WRITE_RIGHTS),
         Err(CapError::AccessDenied)
     );
-    assert!(cap_ro_reject, "SETTINGS CapTable accepted write via RO handle");
+    assert!(
+        cap_ro_reject,
+        "SETTINGS CapTable accepted write via RO handle"
+    );
 
     let mut store = SettingsStore::new();
     let mut req = TlsIpcBuffer::new();
@@ -104,15 +101,33 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
 
     // Verify initial Get behavior through the read-only kernel capability.
     assert_eq!(
-        get_value(&mut req, &mut resp, &mut store, SettingKey::Appearance, ro_rights),
+        get_value(
+            &mut req,
+            &mut resp,
+            &mut store,
+            SettingKey::Appearance,
+            ro_rights
+        ),
         Appearance::Dark as u8
     );
     assert_eq!(
-        get_value(&mut req, &mut resp, &mut store, SettingKey::HighContrast, ro_rights),
+        get_value(
+            &mut req,
+            &mut resp,
+            &mut store,
+            SettingKey::HighContrast,
+            ro_rights
+        ),
         0
     );
     assert_eq!(
-        get_value(&mut req, &mut resp, &mut store, SettingKey::ReducedMotion, ro_rights),
+        get_value(
+            &mut req,
+            &mut resp,
+            &mut store,
+            SettingKey::ReducedMotion,
+            ro_rights
+        ),
         0
     );
 
@@ -126,7 +141,13 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
         rw_rights,
     );
     assert_eq!(
-        get_value(&mut req, &mut resp, &mut store, SettingKey::Appearance, ro_rights),
+        get_value(
+            &mut req,
+            &mut resp,
+            &mut store,
+            SettingKey::Appearance,
+            ro_rights
+        ),
         Appearance::Opaque as u8
     );
 
@@ -139,7 +160,13 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
         rw_rights,
     );
     assert_eq!(
-        get_value(&mut req, &mut resp, &mut store, SettingKey::HighContrast, ro_rights),
+        get_value(
+            &mut req,
+            &mut resp,
+            &mut store,
+            SettingKey::HighContrast,
+            ro_rights
+        ),
         1
     );
 
@@ -152,13 +179,18 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
         rw_rights,
     );
     assert_eq!(
-        get_value(&mut req, &mut resp, &mut store, SettingKey::ReducedMotion, ro_rights),
+        get_value(
+            &mut req,
+            &mut resp,
+            &mut store,
+            SettingKey::ReducedMotion,
+            ro_rights
+        ),
         1
     );
 
     let values_before_rejects = snapshot(&store);
-    let roundtrip = values_before_rejects
-        == [Appearance::Opaque as u8, 1, 1];
+    let roundtrip = values_before_rejects == [Appearance::Opaque as u8, 1, 1];
     assert!(roundtrip, "SETTINGS positive round-trip mismatch");
 
     // A syntactically valid Set must still be denied when the kernel resolves only READ.
@@ -173,7 +205,10 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
         handle_request(&req, &mut resp, ro_rights, &mut store),
         Err(SettingsError::AccessDenied)
     );
-    assert!(ipc_ro_reject, "SETTINGS handler accepted Set with READ-only rights");
+    assert!(
+        ipc_ro_reject,
+        "SETTINGS handler accepted Set with READ-only rights"
+    );
     assert_eq!(
         snapshot(&store),
         values_before_rejects,
@@ -196,7 +231,11 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
             handle_request(&req, &mut resp, rw_rights, &mut store),
             Err(SettingsError::InvalidValue)
         );
-        assert!(rejected, "SETTINGS accepted invalid value for key {}", raw_key);
+        assert!(
+            rejected,
+            "SETTINGS accepted invalid value for key {}",
+            raw_key
+        );
         assert_eq!(
             snapshot(&store),
             before,
@@ -226,5 +265,11 @@ pub fn run_settings_self_test() -> ([u8; 3], bool, bool, bool, bool) {
     let unknown_key_reject = unknown_get_reject && unknown_set_reject;
     assert!(unknown_key_reject);
 
-    (snapshot(&store), roundtrip, ro_reject, bad_val_reject, unknown_key_reject)
+    (
+        snapshot(&store),
+        roundtrip,
+        ro_reject,
+        bad_val_reject,
+        unknown_key_reject,
+    )
 }
