@@ -205,7 +205,10 @@ unsafe fn install_trampoline(pml4_phys: u64) {
     write_far_ptr32(LM64_FAR_PTR_PHYS, lm64_phys, 0x18);
 
     write_volatile(MB_PML4_PHYS as *mut u64, pml4_phys);
-    write_volatile(MB_ENTRY_ADDR as *mut u64, ap_entry as usize as u64);
+    write_volatile(
+        MB_ENTRY_ADDR as *mut u64,
+        ap_entry as *const () as usize as u64,
+    );
 }
 
 /// Bring up all enabled Application Processors listed in `madt` via INIT-SIPI-SIPI
@@ -235,8 +238,7 @@ pub unsafe fn bring_up_aps(
     let mut expected_mask = 1u64; // bit 0 for BSP
 
     let mut next_cpu_id = 1usize;
-    for idx in 0..total_madt {
-        let apic_id = madt.local_apic_ids[idx];
+    for &apic_id in madt.local_apic_ids.iter().take(total_madt) {
         if apic_id == bsp_apic_id {
             continue;
         }

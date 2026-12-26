@@ -66,11 +66,7 @@ impl FatBpbInfo {
         if self.root_entry_count > 0 {
             first_after_fats
         } else {
-            let clus = if self.root_cluster >= 2 {
-                self.root_cluster - 2
-            } else {
-                0
-            };
+            let clus = self.root_cluster.saturating_sub(2);
             first_after_fats + (clus as u64) * (self.sectors_per_cluster as u64)
         }
     }
