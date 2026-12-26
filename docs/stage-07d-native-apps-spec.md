@@ -1,7 +1,7 @@
 # Stage 7d — Native Apps Specification & Dependency Audit
 
-**Status:** `DRAFT SPECIFICATION — NOT YET IMPLEMENTED`
-**Baseline:** `main` at `1f7a2c2` (Stage 7a `1980c0d`, Stage 7b `5197256`, Stage 7c `bcd8d87`, Docs sync `1f7a2c2`).
+**Status:** `PARTIAL — zero-monitor & zero-term VALIDATED; zero-settings & zero-filer NOT STARTED`
+**Baseline:** `main` at `76779ef` (Stage 7a `1980c0d`, 7b `5197256`, 7c `bcd8d87`, 7d spec `f5c7558`, `zero-monitor` `a1b3066`/`1280aa7`, `zero-term` `60cd15d`/`76779ef`).
 **Scope:** Kontrak spesifikasi dan dependensi sebelum implementasi crate native app (`zero-monitor`, `zero-term`, `zero-settings`, `zero-filer`). Tidak mengubah source code maupun item `[DEFER]`.
 
 ---
@@ -26,8 +26,8 @@
 
 | App | Peran Inti | `HIPC` (`0x100`) | `SHM` (`4096 B`) | `Rights` Minimal | `sm` Lifecycle | Status Implementasi |
 | --- | --- | --- | --- | --- | --- | --- |
-| **`zero-monitor`** | Telemetri read-only: CPU online, PMM/RAM, daftar service `sm`, uptime/IRQ count | Query/response read-only | Tidak perlu | `READ` (+ `SIGNAL`/`WAIT` jika event polling) | `requires_dma = false` | **NOT STARTED** |
-| **`zero-term`** | Terminal teks & command parser lokal | Input key/line & output line events | Opsional untuk scrollback besar | `READ \| WRITE` | `requires_dma = false` | **NOT STARTED** |
+| **`zero-monitor`** | Telemetri read-only: CPU online, PMM/RAM, daftar service `sm`, uptime/IRQ count | Query/response read-only | Tidak perlu | `READ` (+ `SIGNAL`/`WAIT` jika event polling) | `requires_dma = false` | **VALIDATED** (`1280aa7`, PR #12) |
+| **`zero-term`** | Terminal teks & command parser lokal | Input key/line & output line events | Opsional untuk scrollback besar | `READ \| WRITE` (dari `CapTable` kernel) | `requires_dma = false` | **VALIDATED** (`76779ef`, PR #14) |
 | **`zero-settings`** | Pengaturan tampilan (`Light`/`Dark`/`Opaque`), a11y, info sistem | Config get/set berbasis key | Tidak perlu | `READ \| WRITE` (terbatas pada namespace config) | `requires_dma = false` | **NOT STARTED** |
 | **`zero-filer`** | Browser file & metadata read-only | Kontrol `list` / `stat` / `open` | Ya (`ShmHeader` + window `SECTOR_SIZE_512`) | `READ` (RO dulu; `WRITE` `[DEFER]`) | `requires_dma = false` (client storage service) | **NOT STARTED** |
 
