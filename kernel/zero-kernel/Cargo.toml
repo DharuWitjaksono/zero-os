@@ -28,5 +28,6 @@ sync = { path = "../../crates/sync" }
 lapic = { path = "../../crates/lapic" }
 virtio-net = { path = "../../crates/virtio-net" }
 zero-abi = { path = "../../crates/zero-abi" }
+zero-monitor = { path = "../../crates/zero-monitor" }
 zero-compositor = { path = "../../crates/zero-compositor", optional = true }
 zero-shell = { path = "../../crates/zero-shell", optional = true }

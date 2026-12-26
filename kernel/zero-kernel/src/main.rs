@@ -8,6 +8,7 @@ mod cap_test;
 mod fb;
 mod fb_font;
 mod hipc_test;
+mod monitor_test;
 mod pci_test;
 mod percpu;
 mod ring3_test;
@@ -751,6 +752,28 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             tlb_acks,
             expected_aps,
             lapic_ticks
+        );
+        let (pmm_usable_pages, pmm_free_pages) = {
+            let pmm = PMM.lock();
+            (pmm.total_usable_frames() as u64, pmm.free_frames() as u64)
+        };
+        let (mon_used_pct, mon_ro_reject) = monitor_test::run_monitor_self_test(
+            smp_res.online_cpus as u32,
+            smp_res.expected_cpus as u32,
+            sm_count as u32,
+            pmm_usable_pages,
+            pmm_free_pages,
+            timer_ticks,
+            lapic_ticks,
+        );
+        let _ = writeln!(
+            serial::SerialPort,
+            "MONITOR: cpus={}/{} services={} used_pct={} ro_reject={} ok",
+            smp_res.online_cpus,
+            smp_res.expected_cpus,
+            sm_count,
+            mon_used_pct,
+            mon_ro_reject
         );
     }
 
