@@ -4,7 +4,7 @@ use zero_filer::{
     decode_list_reply, decode_read_reply, decode_stat_reply, encode_list, encode_read, encode_stat,
     handle_request, FilerCmd, FilerDirEntry, FilerError, FilerPathError, FilerStore, Rights,
     ABI_PROTOCOL_VERSION, FILER_MAX_LIST_ENTRIES, FILER_MAX_PATH_BYTES, FILER_PATH_HEADER_SIZE,
-    FILER_WRITE_RIGHTS, FILER_WRITE_RESERVED_CMD_ID,
+    FILER_WRITE_RESERVED_CMD_ID, FILER_WRITE_RIGHTS,
 };
 
 const FILER_CAP_OBJECT_ID: u64 = 0x7D04;
@@ -49,14 +49,19 @@ pub fn run_filer_self_test() {
     handle_request(&request, &mut response, caller_rights, &store)
         .expect("FILER List handler failed");
     let mut entries = [FilerDirEntry::empty(); FILER_MAX_LIST_ENTRIES];
-    let entry_count =
-        decode_list_reply(&response, &mut entries).expect("FILER List decode failed");
-    assert_eq!(entry_count, 2, "FILER List returned an unexpected entry count");
+    let entry_count = decode_list_reply(&response, &mut entries).expect("FILER List decode failed");
+    assert_eq!(
+        entry_count, 2,
+        "FILER List returned an unexpected entry count"
+    );
     assert_eq!(entries[0].name(), b"README.TXT");
     assert_eq!(entries[1].name(), b"DOCS");
     assert!(!entries[0].is_dir());
     assert!(entries[1].is_dir());
-    assert!(entries.iter().take(entry_count).all(FilerDirEntry::readonly));
+    assert!(entries
+        .iter()
+        .take(entry_count)
+        .all(FilerDirEntry::readonly));
 
     // Positive Stat: the immutable fixture metadata is present and read-only.
     encode_stat(&mut request, b"README.TXT", caller_rights).expect("FILER Stat encode failed");
@@ -79,8 +84,7 @@ pub fn run_filer_self_test() {
     handle_request(&request, &mut response, caller_rights, &store)
         .expect("FILER Read handler failed");
     let mut file_bytes = [0u8; 64];
-    let read_len =
-        decode_read_reply(&response, &mut file_bytes).expect("FILER Read decode failed");
+    let read_len = decode_read_reply(&response, &mut file_bytes).expect("FILER Read decode failed");
     assert_eq!(&file_bytes[..read_len], FIXTURE_FILE);
 
     // Negative traversal test bypasses the client encoder and exercises kernel-side validation.
@@ -127,7 +131,10 @@ pub fn run_filer_self_test() {
         handle_request(&request, &mut response, caller_rights, &store),
         Err(FilerError::AccessDenied)
     );
-    assert!(ro_reject, "FILER accepted a write request with a READ-only capability");
+    assert!(
+        ro_reject,
+        "FILER accepted a write request with a READ-only capability"
+    );
     assert_eq!(
         response.bytes, response_before,
         "FILER write rejection wrote a partial or empty response"
@@ -145,8 +152,8 @@ pub fn run_filer_self_test() {
     handle_request(&request, &mut response, caller_rights, &store)
         .expect("FILER post-rejection Read handler failed");
     let mut after_reject = [0u8; 64];
-    let after_reject_len =
-        decode_read_reply(&response, &mut after_reject).expect("FILER post-rejection decode failed");
+    let after_reject_len = decode_read_reply(&response, &mut after_reject)
+        .expect("FILER post-rejection decode failed");
     assert_eq!(&after_reject[..after_reject_len], FIXTURE_FILE);
 
     // Negative out-of-bounds test. Rejections must not produce a zero-length success response.
@@ -179,7 +186,10 @@ pub fn run_filer_self_test() {
         handle_request(&request, &mut response, caller_rights, &store),
         Err(FilerError::NotFound)
     );
-    assert!(not_found_reject, "FILER returned success for a missing path");
+    assert!(
+        not_found_reject,
+        "FILER returned success for a missing path"
+    );
     assert_eq!(
         response.bytes, response_before,
         "FILER not-found rejection wrote a partial or empty response"
