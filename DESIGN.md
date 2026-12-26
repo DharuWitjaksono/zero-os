@@ -5,6 +5,8 @@
 **Target Implementation:** `zero-compositor` (`0x00RRGGBB` opaque pixel contract) + `zero-shell` (`ShellTheme`) in `no_std` Rust.
 **Target Budget:** `< 50 MB RAM` for the `desktop` profile (`minimal` excludes compositor/shell).
 
+**Validation scope (Stage 6):** Bare-metal MSI `minimal` + `desktop-live` boot, live PS/2 OOBE and workspace switching **VALIDATED** at `d20e874` (`v0.6.1-baremetal`). Physical touch, accessibility/screen reader, hotplug and DPI remain `[DEFER]` / not tested. This does not validate the full visual specification or daily-driver UX. See README for evidence and caveats.
+
 ---
 
 ## 1. Identity Lock (50:50 DNA) & 3-Layer Firewall
