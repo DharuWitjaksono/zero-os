@@ -14,10 +14,10 @@ mod percpu;
 mod ring3_test;
 mod sched_test;
 mod serial;
+mod settings_test;
 mod shm_test;
 mod sm_test;
 mod smp;
-mod settings_test;
 mod term_test;
 
 use boot_info::{BootInfo, MemoryRegion};
