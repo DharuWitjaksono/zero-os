@@ -402,12 +402,27 @@ mod tests {
         assert_eq!(validate_path_bytes(b"/"), Ok(()));
         assert_eq!(validate_path_bytes(b"docs/readme.txt"), Ok(()));
         assert_eq!(validate_path_bytes(b""), Err(FilerPathError::Empty));
-        assert_eq!(validate_path_bytes(b"../secret"), Err(FilerPathError::Traversal));
-        assert_eq!(validate_path_bytes(b"docs/../secret"), Err(FilerPathError::Traversal));
+        assert_eq!(
+            validate_path_bytes(b"../secret"),
+            Err(FilerPathError::Traversal)
+        );
+        assert_eq!(
+            validate_path_bytes(b"docs/../secret"),
+            Err(FilerPathError::Traversal)
+        );
         assert_eq!(validate_path_bytes(b"a\0b"), Err(FilerPathError::NulByte));
-        assert_eq!(validate_path_bytes(b"/etc/passwd"), Err(FilerPathError::AbsolutePath));
-        assert_eq!(validate_path_bytes(b"a//b"), Err(FilerPathError::InvalidComponent));
-        assert_eq!(validate_path_bytes(b"a/./b"), Err(FilerPathError::InvalidComponent));
+        assert_eq!(
+            validate_path_bytes(b"/etc/passwd"),
+            Err(FilerPathError::AbsolutePath)
+        );
+        assert_eq!(
+            validate_path_bytes(b"a//b"),
+            Err(FilerPathError::InvalidComponent)
+        );
+        assert_eq!(
+            validate_path_bytes(b"a/./b"),
+            Err(FilerPathError::InvalidComponent)
+        );
         assert_eq!(
             validate_path_bytes(&[b'a'; FILER_MAX_PATH_BYTES + 1]),
             Err(FilerPathError::TooLong)
@@ -418,7 +433,10 @@ mod tests {
     fn fixed_wire_records_roundtrip_and_reject_corruption() {
         let mut header_bytes = [0u8; FILER_LIST_HEADER_SIZE];
         FilerListHeader::new(2).encode(&mut header_bytes).unwrap();
-        assert_eq!(FilerListHeader::decode(&header_bytes).unwrap().entry_count, 2);
+        assert_eq!(
+            FilerListHeader::decode(&header_bytes).unwrap().entry_count,
+            2
+        );
 
         let entry = FilerDirEntry::new(b"README.TXT", 17, false).unwrap();
         let mut entry_bytes = [0u8; FILER_DIRENT_SIZE];
@@ -430,7 +448,10 @@ mod tests {
         assert!(decoded.readonly());
 
         entry_bytes[39] = 1;
-        assert_eq!(FilerDirEntry::decode(&entry_bytes), Err(AbiError::ReservedNonZero));
+        assert_eq!(
+            FilerDirEntry::decode(&entry_bytes),
+            Err(AbiError::ReservedNonZero)
+        );
 
         let stat = FilerStatReply::new(17, false);
         let mut stat_bytes = [0u8; FILER_STAT_SIZE];

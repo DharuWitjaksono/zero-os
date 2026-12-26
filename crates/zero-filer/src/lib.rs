@@ -8,13 +8,13 @@
 #![forbid(unsafe_code)]
 
 use hipc::{decode_from, encode_into, TlsIpcBuffer};
+use zero_abi::validate_path_bytes;
 pub use zero_abi::{
     AbiError, FilerCmd, FilerDirEntry, FilerListHeader, FilerPathError, FilerStatReply, Rights,
     ABI_PROTOCOL_VERSION, FILER_DIRENT_SIZE, FILER_LIST_HEADER_SIZE, FILER_MAX_LIST_ENTRIES,
     FILER_MAX_NAME_BYTES, FILER_MAX_PATH_BYTES, FILER_MAX_READ_BYTES, FILER_PATH_HEADER_SIZE,
     FILER_READ_HEADER_SIZE, FILER_STAT_SIZE, FILER_WRITE_RESERVED_CMD_ID,
 };
-use zero_abi::validate_path_bytes;
 
 pub const FILER_READ_RIGHTS: Rights = Rights::READ;
 pub const FILER_WRITE_RIGHTS: Rights = Rights::READ.union(Rights::WRITE);
@@ -101,11 +101,7 @@ impl FilerStore {
             .ok_or(FilerError::NotFound)
     }
 
-    fn list(
-        &self,
-        path: &[u8],
-        out: &mut [FilerDirEntry],
-    ) -> Result<usize, FilerError> {
+    fn list(&self, path: &[u8], out: &mut [FilerDirEntry]) -> Result<usize, FilerError> {
         let directory = self.lookup(path)?;
         if !directory.is_dir {
             return Err(FilerError::NotDirectory);
@@ -127,7 +123,11 @@ impl FilerStore {
         let mut written = 0usize;
         for node in self.nodes {
             if let Some(name) = immediate_child_name(path, node.path.as_bytes()) {
-                let size = if node.is_dir { 0 } else { node.data.len() as u64 };
+                let size = if node.is_dir {
+                    0
+                } else {
+                    node.data.len() as u64
+                };
                 out[written] = FilerDirEntry::new(name, size, node.is_dir)?;
                 written += 1;
             }
@@ -137,7 +137,11 @@ impl FilerStore {
 
     fn stat(&self, path: &[u8]) -> Result<FilerStatReply, FilerError> {
         let node = self.lookup(path)?;
-        let size = if node.is_dir { 0 } else { node.data.len() as u64 };
+        let size = if node.is_dir {
+            0
+        } else {
+            node.data.len() as u64
+        };
         Ok(FilerStatReply::new(size, node.is_dir))
     }
 
@@ -210,7 +214,13 @@ fn encode_path_request(
     payload[0..2].copy_from_slice(&ABI_PROTOCOL_VERSION.to_le_bytes());
     payload[2..4].copy_from_slice(&(path.len() as u16).to_le_bytes());
     payload[4..payload_len].copy_from_slice(path);
-    Ok(encode_into(buf, cmd as u32, 0, &payload[..payload_len], &[])?)
+    Ok(encode_into(
+        buf,
+        cmd as u32,
+        0,
+        &payload[..payload_len],
+        &[],
+    )?)
 }
 
 pub fn encode_list(
@@ -386,10 +396,7 @@ pub fn decode_stat_reply(buf: &TlsIpcBuffer) -> Result<FilerStatReply, FilerErro
     Ok(FilerStatReply::decode(msg.data)?)
 }
 
-pub fn decode_read_reply(
-    buf: &TlsIpcBuffer,
-    out: &mut [u8],
-) -> Result<usize, FilerError> {
+pub fn decode_read_reply(buf: &TlsIpcBuffer, out: &mut [u8]) -> Result<usize, FilerError> {
     let msg = decode_response(buf, FilerCmd::Read)?;
     if msg.data.len() < 4 {
         return Err(FilerError::PayloadLengthMismatch {
@@ -437,8 +444,7 @@ pub fn handle_request(
         return Err(FilerError::UnsupportedWrite);
     }
 
-    let cmd =
-        FilerCmd::from_raw(msg.cmd_id).ok_or(FilerError::UnexpectedCommand(msg.cmd_id))?;
+    let cmd = FilerCmd::from_raw(msg.cmd_id).ok_or(FilerError::UnexpectedCommand(msg.cmd_id))?;
     check_read_rights(caller_rights)?;
 
     match cmd {
@@ -447,8 +453,7 @@ pub fn handle_request(
             let mut entries = [FilerDirEntry::empty(); FILER_MAX_LIST_ENTRIES];
             let count = store.list(path, &mut entries)?;
             let mut payload = [0u8; FILER_LIST_REPLY_MAX_SIZE];
-            FilerListHeader::new(count as u16)
-                .encode(&mut payload[..FILER_LIST_HEADER_SIZE])?;
+            FilerListHeader::new(count as u16).encode(&mut payload[..FILER_LIST_HEADER_SIZE])?;
             let mut offset = FILER_LIST_HEADER_SIZE;
             for entry in entries.iter().take(count) {
                 entry.encode(&mut payload[offset..offset + FILER_DIRENT_SIZE])?;
@@ -641,7 +646,13 @@ mod tests {
             Err(FilerError::InvalidLength)
         );
         assert_eq!(
-            encode_read(&mut request, b"README.TXT", 0, (FILER_MAX_READ_BYTES + 1) as u16, rights),
+            encode_read(
+                &mut request,
+                b"README.TXT",
+                0,
+                (FILER_MAX_READ_BYTES + 1) as u16,
+                rights
+            ),
             Err(FilerError::InvalidLength)
         );
     }

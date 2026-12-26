@@ -20,7 +20,6 @@ members = [
     "crates/zero-compositor",
     "crates/zero-shell",
     "crates/zero-abi",
-    "crates/zero-filer",
     "crates/zero-monitor",
     "crates/zero-settings",
     "crates/zero-term",
