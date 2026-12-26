@@ -5,7 +5,7 @@
 **ZERO OS** is a 100% Rust, clean-room microkernel OS (**Model B HBAS**, baseline `v0.5.2`, **PUBLIC / MIT Open-Core**). See [`docs/MASTER_PLAN_v2.1.md`](docs/MASTER_PLAN_v2.1.md) for the consolidated Tahap 1–12 Master Blueprint (reconciling live repo progress vs PDF snapshot + `HipcHeader` `CONTESTED` note), [`DESIGN.md`](DESIGN.md) for **AURORA v0.6** (`SPEC UPDATED — NOT YET VALIDATED`), and [`docs/MASTER_PLAN_v1.1.md`](docs/MASTER_PLAN_v1.1.md) for the prior archive. Core architecture and the **Stage 8 Compatibility Layer** strategy (`12.S8a → S8b → S8c`) are **LOCKED**.
 
 ## Local Prerequisites
-- Rust toolchain (`rustup` picks up `rust-toolchain.toml`, pinned to `1.83.0`)
+- Rust toolchain (`rustup` picks up `rust-toolchain.toml`, pinned to `1.101.0`)
 - `qemu-system-x86_64`, `ovmf` (4MB), `zstd`, and `python3`
 
 ## Verification Suite

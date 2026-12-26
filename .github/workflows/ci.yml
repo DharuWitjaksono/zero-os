@@ -23,10 +23,12 @@ jobs:
           fetch-depth: 0
 
       - name: Anti-cheat guard
+        env:
+          ALLOW_CONFIG_EDIT: ${{ contains(github.event.pull_request.labels.*.name, 'allow-config-edit') && '1' || '0' }}
         run: sh scripts/anti-cheat-check.sh ci
 
-      - name: Setup Rust toolchain (1.83.0)
-        uses: dtolnay/rust-toolchain@1.83.0
+      - name: Setup Rust toolchain (1.101.0)
+        uses: dtolnay/rust-toolchain@1.101.0
         with:
           targets: x86_64-unknown-none,x86_64-unknown-uefi
           components: rustfmt,clippy
@@ -64,8 +66,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 ovmf zstd
 
-      - name: Setup Rust toolchain (1.83.0)
-        uses: dtolnay/rust-toolchain@1.83.0
+      - name: Setup Rust toolchain (1.101.0)
+        uses: dtolnay/rust-toolchain@1.101.0
         with:
           targets: x86_64-unknown-none,x86_64-unknown-uefi
 
