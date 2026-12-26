@@ -302,6 +302,15 @@ name = "zero-compositor"
 version = "0.1.0"
 
 [[package]]
+name = "zero-filer"
+version = "0.1.0"
+dependencies = [
+ "cap",
+ "hipc",
+ "zero-abi",
+]
+
+[[package]]
 name = "zero-kernel"
 version = "0.4.0"
 dependencies = [
