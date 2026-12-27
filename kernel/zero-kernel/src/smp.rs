@@ -171,7 +171,7 @@ extern "sysv64" fn ap_entry(cpu_id: u64, apic_id: u64) -> ! {
     assert!(gs_ok, "AP PerCpu GS_BASE init failed");
     // SAFETY: `base` is the validated identity-mapped xAPIC MMIO page.
     unsafe {
-        let _ = lapic::enable(base, 0xFF);
+        lapic::enable(base, 0xFF).expect("AP Local APIC enable failed");
     }
     AP_READY.store(true, Ordering::Release);
     bump_counters(cpu_id as usize);
