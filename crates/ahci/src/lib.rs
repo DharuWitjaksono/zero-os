@@ -347,19 +347,38 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return None;
     }
+    let mut active_lba = None;
     for idx in 0..4 {
         let off = 446 + idx * 16;
         let boot_ind = sector[off];
         if boot_ind != 0x00 && boot_ind != 0x80 {
             return None;
         }
+
         let part_type = sector[off + 4];
         let lba_start = read_le32(sector, off + 8);
-        if boot_ind == 0x80 && part_type != 0 && lba_start != 0 {
-            return Some(lba_start);
+        let sector_count = read_le32(sector, off + 12);
+
+        // An unused entry must be entirely empty; a populated entry needs a valid extent.
+        if part_type == 0 {
+            if boot_ind != 0 || lba_start != 0 || sector_count != 0 {
+                return None;
+            }
+            continue;
+        }
+        if lba_start == 0 || sector_count == 0 {
+            return None;
+        }
+
+        if boot_ind == 0x80 {
+            // The MBR format permits at most one active partition.
+            if active_lba.is_some() {
+                return None;
+            }
+            active_lba = Some(lba_start);
         }
     }
-    None
+    active_lba
 }
 
 /// Parse a FAT16/FAT32 BIOS Parameter Block (BPB) from a 512-byte boot sector.
@@ -397,7 +416,13 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     let total_sectors = if total_16 != 0 { total_16 } else { total_32 };
     let fat_16 = read_le16(sector, 22) as u32;
     let fat_32 = read_le32(sector, 36);
-    let fat_size = if fat_16 != 0 { fat_16 } else { fat_32 };
+    let is_fat32 = root_entry_count == 0;
+    // BPB_RootEntCnt and BPB_FATSz16 distinguish FAT32 from FAT12/16.
+    // Reject hybrid layouts rather than silently selecting a fallback field.
+    if (is_fat32 && fat_16 != 0) || (!is_fat32 && fat_16 == 0) {
+        return Err(AhciError::InvalidBpb);
+    }
+    let fat_size = if is_fat32 { fat_32 } else { fat_16 };
     if total_sectors == 0 || fat_size == 0 {
         return Err(AhciError::InvalidBpb);
     }
@@ -420,20 +445,30 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     if cluster_count < 4085 {
         return Err(AhciError::InvalidBpb);
     }
-
-    let root_cluster = if root_entry_count == 0 {
+    if is_fat32 {
         if cluster_count < 65_525 {
             return Err(AhciError::InvalidBpb);
         }
+    } else if cluster_count >= 65_525 {
+        return Err(AhciError::InvalidBpb);
+    }
+
+    // The FAT must contain an entry for every data cluster plus the two reserved entries.
+    let fat_bytes = (fat_size as u64)
+        .checked_mul(512)
+        .ok_or(AhciError::InvalidBpb)?;
+    let fat_entry_bytes = if is_fat32 { 4 } else { 2 };
+    if fat_bytes / fat_entry_bytes < cluster_count.saturating_add(2) {
+        return Err(AhciError::InvalidBpb);
+    }
+
+    let root_cluster = if is_fat32 {
         let rc = read_le32(sector, 44);
         if rc < 2 || (rc as u64) >= cluster_count.saturating_add(2) {
             return Err(AhciError::InvalidBpb);
         }
         rc
     } else {
-        if cluster_count >= 65_525 {
-            return Err(AhciError::InvalidBpb);
-        }
         0
     };
 
@@ -494,16 +529,23 @@ mod tests {
         sector[511] = 0xAA;
         assert_eq!(parse_mbr_first_partition(&sector), Some(2048));
 
-        // Entry 1 inactive, entry 2 active -> selects entry 2.
+        // Entry 1 inactive, entry 2 active -> selects entry 2 after validating all entries.
         sector[446] = 0x00;
+        sector[446 + 12..446 + 16].copy_from_slice(&2048u32.to_le_bytes());
         let e2 = 446 + 16;
         sector[e2] = 0x80;
         sector[e2 + 4] = 0x0C;
         sector[e2 + 8..e2 + 12].copy_from_slice(&4096u32.to_le_bytes());
+        sector[e2 + 12..e2 + 16].copy_from_slice(&4096u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
 
-        // Invalid boot indicator byte rejects table.
-        sector[446] = 0x01;
+        // Invalid boot indicator in a later entry must reject even after an active entry.
+        sector[446 + 32] = 0x01;
+        assert_eq!(parse_mbr_first_partition(&sector), None);
+        sector[446 + 32] = 0x00;
+
+        // Multiple active partitions are invalid.
+        sector[446] = 0x80;
         assert_eq!(parse_mbr_first_partition(&sector), None);
     }
 
@@ -534,6 +576,16 @@ mod tests {
         sector[44..48].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
         sector[44..48].copy_from_slice(&2u32.to_le_bytes());
+
+        // FAT32 must not advertise the FAT16 size field.
+        sector[22..24].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[22..24].copy_from_slice(&0u16.to_le_bytes());
+
+        // FAT capacity must cover every data cluster plus reserved entries.
+        sector[36..40].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[36..40].copy_from_slice(&1024u32.to_le_bytes());
 
         // Too few clusters for FAT32 rejected.
         sector[32..36].copy_from_slice(&131_072u32.to_le_bytes());
