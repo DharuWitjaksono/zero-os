@@ -1138,6 +1138,60 @@ mod tests {
     }
 
     #[test]
+    fn marking_mmio_rejects_reserved_bits_in_large_page_pde() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            let frame = next * PAGE_SIZE;
+            next += 1;
+            Some(frame)
+        };
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let virt = 0x0020_0000u64;
+
+        unsafe {
+            map_2m(
+                0,
+                virt,
+                0x0040_0000,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+
+            let pml4e = (&*p2v(0)).entries[pml4_index(virt)];
+            let pdpte = (&*p2v(pml4e.phys_addr())).entries[pdpt_index(virt)];
+            let pd = &mut *p2v(pdpte.phys_addr());
+            let pde = &mut pd.entries[pd_index(virt)];
+            pde.0 |= 1 << 13; // Reserved for 2 MiB PDEs; bit 12 alone is PAT.
+            let malformed_entry = pde.0;
+
+            let mut allocation_calls = 0usize;
+            let mut alloc_after_corruption = || {
+                allocation_calls += 1;
+                Some(7 * PAGE_SIZE)
+            };
+            let mut free = |_frame: u64| {};
+            assert_eq!(
+                mark_mmio_page_uncached(
+                    0,
+                    virt + PAGE_SIZE,
+                    &mut alloc_after_corruption,
+                    &mut free,
+                    &mut p2v,
+                ),
+                Err(VmmError::InvalidPhysAddr)
+            );
+            assert_eq!(allocation_calls, 0);
+            let pml4e = (&*p2v(0)).entries[pml4_index(virt)];
+            let pdpte = (&*p2v(pml4e.phys_addr())).entries[pdpt_index(virt)];
+            let pd = &*p2v(pdpte.phys_addr());
+            assert_eq!(pd.entries[pd_index(virt)].0, malformed_entry);
+        }
+    }
+
+    #[test]
     fn marking_mmio_releases_invalid_split_frame_without_mutating_mapping() {
         let mut arena = MockArena::new(8);
         let mut next = 1u64;
