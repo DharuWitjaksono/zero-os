@@ -311,7 +311,10 @@ pub unsafe fn bring_up_aps(
             spins += 1;
         }
         if core::ptr::read_volatile(MB_AP_FEATURE_ERROR as *const u32) != 0 {
-            panic!("AP {} lacks NX support required by BSP page tables", apic_id);
+            panic!(
+                "AP {} lacks NX support required by BSP page tables",
+                apic_id
+            );
         }
         if AP_READY.load(Ordering::Acquire) {
             online_cpus += 1;
