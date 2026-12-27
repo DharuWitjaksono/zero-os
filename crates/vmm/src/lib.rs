@@ -515,15 +515,18 @@ where
 ///
 /// # Safety
 /// `pml4_phys` and `phys_to_virt` must reference valid page tables, and `alloc_frame` must return
-/// a valid, writable, zeroable page-table frame.
-pub unsafe fn mark_mmio_page_uncached<A, T>(
+/// a valid, writable, zeroable page-table frame. The free callback must release frames returned
+/// by the allocator and is called if the allocator violates the alignment/address contract.
+pub unsafe fn mark_mmio_page_uncached<A, F, T>(
     pml4_phys: u64,
     virt: u64,
     alloc_frame: &mut A,
+    free_frame: &mut F,
     phys_to_virt: &mut T,
 ) -> Result<(), VmmError>
 where
     A: FnMut() -> Option<u64>,
+    F: FnMut(u64),
     T: FnMut(u64) -> *mut PageTable,
 {
     if !is_canonical_va(virt) {
@@ -557,7 +560,10 @@ where
     if pde.is_huge() {
         let huge_entry = *pde;
         let pt_phys = alloc_frame().ok_or(VmmError::OutOfFrames)?;
-        validate_phys_aligned(pt_phys)?;
+        if let Err(err) = validate_phys_aligned(pt_phys) {
+            free_frame(pt_phys);
+            return Err(err);
+        }
         let pt = phys_to_virt(pt_phys);
         ptr::write_bytes(pt as *mut u8, 0, PAGE_SIZE as usize);
         let base_phys = huge_entry.phys_addr() & !HUGE_PAGE_2M_MASK;
@@ -955,7 +961,9 @@ mod tests {
                 &mut p2v,
             )
             .unwrap();
-            mark_mmio_page_uncached(0, virt + PAGE_SIZE, &mut alloc, &mut p2v).unwrap();
+            let mut free = |_phys: u64| {};
+            mark_mmio_page_uncached(0, virt + PAGE_SIZE, &mut alloc, &mut free, &mut p2v)
+                .unwrap();
             let mmio = translate_entry(0, virt + PAGE_SIZE, &mut p2v).unwrap();
             let neighbor = translate_entry(0, virt + 2 * PAGE_SIZE, &mut p2v).unwrap();
             assert_eq!(mmio.phys_addr(), phys + PAGE_SIZE);
