@@ -22,7 +22,7 @@ This is a constrained first-executable profile, not a general Windows loader.
 - `ImageBase` **MUST** be aligned to `0x10000` (64 KiB).
 - Compute `image_end = ImageBase.checked_add(SizeOfImage)`. Overflow is a hard failure; wrapping, saturating, or clamping arithmetic is forbidden.
 - The complete half-open range `[ImageBase, image_end)` **MUST** be contained in `[0x0000_0080_0000_0000, 0x0000_8000_0000_0000)`.
-- This is the user PML4 window `PML4[1..256]`; the image **MUST NOT** touch or map `PML4[0]`, reserved for the current kernel/bootstrap mapping.
+- This is the lower-half user PML4 window `PML4[1..256)` (indices 1 through 255; the upper bound 256 is exclusive). The image **MUST NOT** touch or map `PML4[0]`, reserved for the current kernel/bootstrap mapping, or cross the exclusive upper VA boundary.
 - The first Stage 8b fixture uses fixed `ImageBase = 0x0000_0080_0001_0000`.
 - No rebasing or fallback load base is permitted. A different base requires a reviewed specification change.
 
@@ -73,6 +73,19 @@ Rules:
 - Sections without `MEM_READ`, and any permission combination other than the three above, **MUST** be rejected.
 - The loader must not silently weaken or strengthen a section's requested protection.
 - Before claiming hardware W^X enforcement, the loader **MUST** check that `EFER.NXE` is active at runtime. If NXE is unavailable or inactive, the strict loader fails closed and must not claim NX enforcement.
+
+### 2.6 SMEP / SMAP security boundary — [DEFER to Stage 10]
+
+**Decision:** SMEP and SMAP are explicitly outside the Stage 8b-1 / 8b-2 / 8b-3 acceptance scope and are deferred to the Stage 10 Security & Clean-Room Gate. Their availability and activation are **not yet verified**. Stage 8b-3 is a functional Ring 3 loader proof, not a claim that the kernel has completed its hardware supervisor-isolation hardening.
+
+- The current CI QEMU command line selects `-cpu qemu64` and does not explicitly request or log SMEP/SMAP. Therefore this specification makes no claim that either feature is exposed or enabled by the current CI CPU profile.
+- `EFER.NXE` remains mandatory for the Stage 8b-3 W^X claim. NXE does **not** substitute for SMEP or SMAP.
+- Stage 10 must detect CPU support on every logical processor using `CPUID.(EAX=7, ECX=0):EBX[7]` for SMEP and `EBX[20]` for SMAP; configure and read back `CR4.SMEP` (bit 20) and `CR4.SMAP` (bit 21) on the BSP and every AP.
+- Stage 10 must define an explicit minimum-hardware / unsupported-CPU policy. A hardened profile must not silently claim SMEP/SMAP protection when a feature is unavailable or not active.
+- SMAP activation additionally requires audited kernel user-memory access primitives (for example, narrowly scoped `STAC` / `CLAC` accessors or an equivalent reviewed copy-in/copy-out design). All intentional supervisor accesses through user virtual addresses must use that policy; enabling SMAP before this audit is complete is not acceptable.
+- Stage 10 acceptance must include negative runtime evidence: supervisor instruction fetch from a user page is blocked with SMEP active; unauthorized supervisor data access to a user page is blocked with SMAP active; an explicitly authorized user-memory access path succeeds and restores the protected state afterward.
+
+Until that Stage 10 gate is validated, Stage 8b-3 QEMU success must be described as **functional loader validation only**, not full supervisor/user isolation security validation.
 - Protections are applied at 4 KiB granularity. The exact 4 KiB `SectionAlignment` is the layout constraint for distinct section protections.
 
 ### 2.6 Data-directory profile: no imports / no relocations / no TLS
@@ -139,6 +152,25 @@ Loading is transactional. Any failure after allocation begins requires complete 
 
 This rollback is mandatory for a **failed load**. Full normal process teardown and a general process page-table/PML4 reaper may be a separate lifecycle PR after 8b-3; that deferral does not weaken failed-load rollback.
 
+### Required failed-load fault-injection evidence
+
+The transactional rollback requirement must be tested, not inferred from the success path:
+
+- Provide deterministic **test-only** fault injection at the Nth PMM image-frame allocation, Nth intermediate page-table-frame allocation, and Nth page-map operation. The hook must not become a production runtime control.
+- Exercise every allocation / mapping position for the fixture until the non-failing success case is reached, including at least one late failure after earlier image pages have already been mapped.
+- For each injected failure, assert that every user image mapping is absent, every image and intermediate page-table frame allocated by the failed load has been returned, and `pmm.free_frames()` has returned to its pre-load baseline.
+- Verify that no kernel-owned or other-process frame is released, the original load error is preserved, and any rollback error is surfaced distinctly rather than hidden.
+- Emit a dedicated serial evidence marker for the injected rollback case. Run the kernel-level rollback proof in the required QEMU profiles (**1 CPU / 1024M** and **4 CPU / 2048M**); host-model tests alone are insufficient for the kernel reclamation claim.
+
+### Reproducible clean-room PE fixture provenance
+
+The first executable fixture is a **synthetic test artifact**, not a representative binary emitted by a normal Windows application compiler and not evidence of general compiler compatibility.
+
+- Generate it with a deterministic, repository-owned Rust fixture builder / test source. The builder must construct the PE32+ headers and documented section layout and include the minimal x86-64 exit stub (`mov eax, 4; syscall; ud2`) as explicitly reviewed bytes or clean-room assembly.
+- Keep the generator source and exact regeneration command in the repository. Record the pinned toolchain, generator/source SHA-256, generated PE SHA-256, and fixture license/provenance.
+- CI must regenerate the fixture and compare the generated bytes / SHA-256 with the checked-in fixture. Do not download or incorporate a third-party PE executable, proprietary sample, or code derived from a non-clean-room implementation.
+- A later compiler-produced compatibility fixture requires a separately documented compiler version, target triple, flags, source, and output hash; it must not silently replace this synthetic first-loader fixture.
+
 ## 5. PR boundaries and acceptance criteria
 
 ### 8b-1 — strict layout validator
@@ -158,9 +190,9 @@ This rollback is mandatory for a **failed load**. Full normal process teardown a
 ### 8b-3 — PMM/VMM loader and Ring 3 test
 
 - Integrate the validated plan with PMM and `vmm::map_4k`.
-- Enforce runtime NXE availability before claiming W^X.
-- Implement complete failed-load rollback, including intermediate page-table allocations.
-- Execute the first no-imports/no-relocs/no-TLS PE32+ Console fixture in Ring 3.
+- Enforce runtime NXE availability before claiming W^X; SMEP/SMAP remain explicitly [DEFER] to Stage 10 under Section 2.6.
+- Implement complete failed-load rollback, including intermediate page-table allocations, and pass the allocation/mapping Nth-failure fault-injection matrix in Section 4.
+- Execute the repository-generated synthetic no-imports/no-relocs/no-TLS PE32+ Console fixture in Ring 3 with reproducible generator provenance and SHA-256 evidence.
 - Prove the `SyscallNumber::Exit = 4` exit path.
 - Required QEMU cases: **1 CPU / 1024M** and **4 CPU / 2048M**.
 - Preserve Stage 8a parser tests and `pe_test` coverage.
@@ -175,6 +207,7 @@ No PR may silently expand the first executable profile.
 - Win32 GUI and broader Win32 compatibility.
 - `vmm::map_2m` for PE section mapping.
 - Full normal-process page-table/PML4 reaper. It may be a separate lifecycle PR after 8b-3; failed-load rollback remains mandatory in 8b-3.
+- SMEP and SMAP hardware enforcement, per-logical-processor CPUID/CR4 configuration, and audited supervisor user-memory access primitives; explicitly deferred to the Stage 10 Security & Clean-Room Gate (see Section 2.6).
 
 ## 7. Clean-room guardrails
 
