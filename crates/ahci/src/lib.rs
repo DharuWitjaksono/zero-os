@@ -347,28 +347,49 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return None;
     }
+
     let mut active_lba = None;
+    let mut extents = [(0u32, 0u32); 4];
+    let mut extent_count = 0usize;
+
     for idx in 0..4 {
         let off = 446 + idx * 16;
-        let boot_ind = sector[off];
+        let entry = &sector[off..off + 16];
+        let boot_ind = entry[0];
         if boot_ind != 0x00 && boot_ind != 0x80 {
             return None;
         }
 
-        let part_type = sector[off + 4];
+        let part_type = entry[4];
         let lba_start = read_le32(sector, off + 8);
         let sector_count = read_le32(sector, off + 12);
 
-        // An unused entry must be entirely empty; a populated entry needs a valid extent.
+        // A type-zero entry is unused and must be zero in all 16 bytes, including CHS.
         if part_type == 0 {
-            if boot_ind != 0 || lba_start != 0 || sector_count != 0 {
+            if entry.iter().any(|byte| *byte != 0) {
                 return None;
             }
             continue;
         }
+
+        // Reject zero-length partitions and 32-bit LBA end overflow before accepting an extent.
         if lba_start == 0 || sector_count == 0 {
             return None;
         }
+        let end_lba = lba_start.checked_add(sector_count)?;
+        if end_lba <= lba_start {
+            return None;
+        }
+
+        // Primary MBR extents must not overlap one another.
+        if extents[..extent_count]
+            .iter()
+            .any(|(start, end)| lba_start < *end && end_lba > *start)
+        {
+            return None;
+        }
+        extents[extent_count] = (lba_start, end_lba);
+        extent_count += 1;
 
         if boot_ind == 0x80 {
             // The MBR format permits at most one active partition.
@@ -378,6 +399,7 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
             active_lba = Some(lba_start);
         }
     }
+
     active_lba
 }
 
@@ -551,6 +573,27 @@ mod tests {
 
         // Multiple active partitions are invalid.
         sector[446] = 0x80;
+        assert_eq!(parse_mbr_first_partition(&sector), None);
+
+        // An unused entry with non-zero CHS bytes is malformed, not empty.
+        sector[446] = 0x00;
+        sector[446 + 32 + 1] = 1;
+        assert_eq!(parse_mbr_first_partition(&sector), None);
+        sector[446 + 32 + 1] = 0;
+
+        // LBA end overflow and overlapping primary extents must be rejected.
+        sector[446] = 0x80;
+        sector[446 + 4] = 0x0C;
+        sector[446 + 8..446 + 12].copy_from_slice(&u32::MAX.to_le_bytes());
+        sector[446 + 12..446 + 16].copy_from_slice(&2u32.to_le_bytes());
+        assert_eq!(parse_mbr_first_partition(&sector), None);
+
+        sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+        sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
+        let e2 = 446 + 16;
+        sector[e2 + 4] = 0x83;
+        sector[e2 + 8..e2 + 12].copy_from_slice(&4096u32.to_le_bytes());
+        sector[e2 + 12..e2 + 16].copy_from_slice(&4096u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), None);
     }
 
