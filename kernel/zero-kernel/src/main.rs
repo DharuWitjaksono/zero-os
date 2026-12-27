@@ -11,6 +11,7 @@ mod filer_test;
 mod hipc_test;
 mod monitor_test;
 mod pci_test;
+#[cfg(not(feature = "test-panic"))]
 mod pe_loader_test;
 mod pe_test;
 mod percpu;

@@ -467,6 +467,7 @@ pub unsafe fn run_ring3_irq_probe(user_code_va: u64, user_stack_top: u64) -> u64
 /// Caller must ensure `entry_va` points to a mapped executable user page and
 /// `user_stack_top` points to the top of a mapped writable user stack page in the
 /// active `CR3` address space.
+#[cfg(not(feature = "test-panic"))]
 pub unsafe fn run_ring3_pe_entry(entry_va: u64, user_stack_top: u64) {
     let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
     let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
