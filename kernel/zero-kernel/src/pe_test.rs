@@ -77,13 +77,13 @@ const fn build_valid_pe() -> [u8; PE_LEN] {
     bytes
 }
 
-const VALID_PE: [u8; PE_LEN] = build_valid_pe();
-const BAD_DOS_MAGIC: [u8; PE_LEN] = with_u16(VALID_PE, 0, 0xDEAD);
-const BAD_MACHINE: [u8; PE_LEN] = with_u16(VALID_PE, COFF_OFFSET, 0x014C);
-const BAD_SIGNATURE: [u8; PE_LEN] = with_byte(VALID_PE, LFANEW, b'X');
-const BAD_ENTRY_POINT: [u8; PE_LEN] = with_u32(VALID_PE, OPTIONAL_OFFSET + 16, 0x3000);
-const TOO_MANY_SECTIONS: [u8; PE_LEN] =
-    with_u16(VALID_PE, COFF_OFFSET + 2, (MAX_SECTIONS + 1) as u16);
+static VALID_PE: [u8; PE_LEN] = build_valid_pe();
+static BAD_DOS_MAGIC: [u8; PE_LEN] = with_u16(build_valid_pe(), 0, 0xDEAD);
+static BAD_MACHINE: [u8; PE_LEN] = with_u16(build_valid_pe(), COFF_OFFSET, 0x014C);
+static BAD_SIGNATURE: [u8; PE_LEN] = with_byte(build_valid_pe(), LFANEW, b'X');
+static BAD_ENTRY_POINT: [u8; PE_LEN] = with_u32(build_valid_pe(), OPTIONAL_OFFSET + 16, 0x3000);
+static TOO_MANY_SECTIONS: [u8; PE_LEN] =
+    with_u16(build_valid_pe(), COFF_OFFSET + 2, (MAX_SECTIONS + 1) as u16);
 
 pub fn run_pe_self_test() {
     let header = Pe32PlusHeader::parse(&VALID_PE).expect("valid PE32+ fixture must parse");
