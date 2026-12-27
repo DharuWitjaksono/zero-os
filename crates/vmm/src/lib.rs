@@ -1258,15 +1258,8 @@ mod tests {
             map_4k(0, virt_a, phys, PageFlags::WRITABLE, &mut alloc, &mut p2v).unwrap();
             map_4k(0, virt_b, phys, PageFlags::WRITABLE, &mut alloc, &mut p2v).unwrap();
             let mut free = |_frame: u64| {};
-            mark_mmio_page_pair_uncached(
-                0,
-                virt_a,
-                virt_b,
-                &mut alloc,
-                &mut free,
-                &mut p2v,
-            )
-            .unwrap();
+            mark_mmio_page_pair_uncached(0, virt_a, virt_b, &mut alloc, &mut free, &mut p2v)
+                .unwrap();
 
             for virt in [virt_a, virt_b] {
                 let leaf = translate_entry(0, virt, &mut p2v).unwrap();
