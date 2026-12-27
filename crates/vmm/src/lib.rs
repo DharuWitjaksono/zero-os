@@ -1587,19 +1587,16 @@ mod tests {
                 );
                 assert_eq!(
                     map_2m_with_rollback(
-                        0,
-                        0x20_0000,
-                        0x40_0000,
-                        leaf_flags,
-                        &mut alloc,
-                        &mut free,
-                        &mut p2v,
+                        0, 0x20_0000, 0x40_0000, leaf_flags, &mut alloc, &mut free, &mut p2v,
                     ),
                     Err(expected)
                 );
             }
         }
-        assert_eq!(allocation_calls, 0, "permission failure must not allocate tables");
+        assert_eq!(
+            allocation_calls, 0,
+            "permission failure must not allocate tables"
+        );
     }
 
     #[test]
