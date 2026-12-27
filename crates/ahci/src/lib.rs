@@ -488,9 +488,38 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         return Err(AhciError::InvalidBpb);
     }
 
+    if is_fat32 {
+        let ext_flags = read_le16(sector, 40);
+        // BPB_ExtFlags bits 4..6 and 8..15 are reserved. If mirroring is disabled,
+        // the selected active FAT index must be within BPB_NumFATs.
+        if (ext_flags & 0xFF70) != 0
+            || ((ext_flags & 0x0080) != 0 && (ext_flags & 0x000F) >= num_fats as u16)
+            || read_le16(sector, 42) != 0
+            || sector[52..64].iter().any(|byte| *byte != 0)
+        {
+            return Err(AhciError::InvalidBpb);
+        }
+
+        let fs_info = read_le16(sector, 48);
+        let backup_boot = read_le16(sector, 50);
+        if (fs_info != 0xFFFF && (fs_info == 0 || fs_info >= reserved_sectors))
+            || (backup_boot != 0 && backup_boot != 0xFFFF && backup_boot >= reserved_sectors)
+        {
+            return Err(AhciError::InvalidBpb);
+        }
+
+        // FAT32 reserves cluster numbers at and above 0x0FFFFFF7 for metadata/markers.
+        if cluster_count > 0x0FFF_FFF5 {
+            return Err(AhciError::InvalidBpb);
+        }
+    }
+
     let root_cluster = if is_fat32 {
         let rc = read_le32(sector, 44);
-        if rc < 2 || (rc as u64) >= cluster_count.saturating_add(2) {
+        if (rc & 0xF000_0000) != 0
+            || rc < 2
+            || (rc as u64) >= cluster_count.saturating_add(2)
+        {
             return Err(AhciError::InvalidBpb);
         }
         rc
@@ -582,6 +611,7 @@ mod tests {
         sector[446 + 32 + 1] = 0;
 
         // LBA end overflow and overlapping primary extents must be rejected.
+        sector[446 + 16] = 0x00;
         sector[446] = 0x80;
         sector[446 + 4] = 0x0C;
         sector[446 + 8..446 + 12].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -591,6 +621,7 @@ mod tests {
         sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
         sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
         let e2 = 446 + 16;
+        sector[e2] = 0x00;
         sector[e2 + 4] = 0x83;
         sector[e2 + 8..e2 + 12].copy_from_slice(&4096u32.to_le_bytes());
         sector[e2 + 12..e2 + 16].copy_from_slice(&4096u32.to_le_bytes());
@@ -637,6 +668,38 @@ mod tests {
         sector[22..24].copy_from_slice(&1u16.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
         sector[22..24].copy_from_slice(&0u16.to_le_bytes());
+
+        // FAT32 reserved ExtFlags bits and unsupported FS version are rejected.
+        sector[40..42].copy_from_slice(&0x0010u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[40..42].copy_from_slice(&0u16.to_le_bytes());
+        sector[42..44].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[42..44].copy_from_slice(&0u16.to_le_bytes());
+
+        // Disabled mirroring may select only an existing FAT.
+        sector[40..42].copy_from_slice(&0x0081u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[40..42].copy_from_slice(&0u16.to_le_bytes());
+
+        // FAT32 root cluster is a 28-bit cluster number, never a value with reserved high bits.
+        sector[44..48].copy_from_slice(&0xF000_0002u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[44..48].copy_from_slice(&2u32.to_le_bytes());
+
+        // FSInfo and backup boot references must stay inside the reserved region.
+        sector[48..50].copy_from_slice(&32u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[48..50].copy_from_slice(&1u16.to_le_bytes());
+
+        // FAT32 cluster count cannot consume reserved FAT entry values.
+        sector[13] = 1;
+        sector[32..36].copy_from_slice(&0xF000_0000u32.to_le_bytes());
+        sector[36..40].copy_from_slice(&0x0200_0000u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[13] = 8;
+        sector[32..36].copy_from_slice(&530_000u32.to_le_bytes());
+        sector[36..40].copy_from_slice(&1024u32.to_le_bytes());
 
         // FAT capacity must cover every data cluster plus reserved entries.
         sector[36..40].copy_from_slice(&1u32.to_le_bytes());
