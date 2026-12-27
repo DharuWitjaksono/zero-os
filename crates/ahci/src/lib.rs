@@ -456,9 +456,16 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         return Err(AhciError::InvalidBpb);
     }
     let total_sectors = if total_16 != 0 { total_16 } else { total_32 };
+    let media = sector[21];
+    if !matches!(media, 0xF0 | 0xF8..=0xFF) {
+        return Err(AhciError::InvalidBpb);
+    }
     let fat_16 = read_le16(sector, 22) as u32;
     let fat_32 = read_le32(sector, 36);
     let is_fat32 = root_entry_count == 0;
+    if is_fat32 && total_16 != 0 {
+        return Err(AhciError::InvalidBpb);
+    }
     // BPB_RootEntCnt and BPB_FATSz16 distinguish FAT32 from FAT12/16.
     // Reject hybrid layouts rather than silently selecting a fallback field.
     if (is_fat32 && fat_16 != 0) || (!is_fat32 && (fat_16 == 0 || root_entry_count % 16 != 0)) {
@@ -519,7 +526,8 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         let fs_info = read_le16(sector, 48);
         let backup_boot = read_le16(sector, 50);
         if (fs_info != 0xFFFF && (fs_info == 0 || fs_info >= reserved_sectors))
-            || (backup_boot != 0 && backup_boot != 0xFFFF && backup_boot >= reserved_sectors)
+            || (backup_boot != 0 && backup_boot != 6)
+            || (backup_boot != 0 && backup_boot >= reserved_sectors)
         {
             return Err(AhciError::InvalidBpb);
         }
@@ -656,6 +664,7 @@ mod tests {
     fn parse_fat_bpb_valid_and_rejects_invalid() {
         let mut sector = [0u8; 512];
         sector[11..13].copy_from_slice(&512u16.to_le_bytes());
+        sector[21] = 0xF8; // fixed-media descriptor
         sector[13] = 8;
         sector[14..16].copy_from_slice(&32u16.to_le_bytes());
         sector[16] = 2;
@@ -681,6 +690,18 @@ mod tests {
         assert_eq!(info.total_sectors, 530_000);
         assert_eq!(info.fat_size, 1024);
         assert_eq!(info.root_cluster, 2);
+
+        // FAT32 must use TotSec32; TotSec16 is reserved for this variant.
+        sector[19..21].copy_from_slice(&1u16.to_le_bytes());
+        sector[32..36].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[19..21].copy_from_slice(&0u16.to_le_bytes());
+        sector[32..36].copy_from_slice(&530_000u32.to_le_bytes());
+
+        // Media descriptor must be one of the FAT-defined values.
+        sector[21] = 0xF7;
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[21] = 0xF8;
 
         // FAT32 root_cluster < 2 rejected.
         sector[44..48].copy_from_slice(&1u32.to_le_bytes());
@@ -712,6 +733,11 @@ mod tests {
         sector[44..48].copy_from_slice(&0xF000_0002u32.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
         sector[44..48].copy_from_slice(&2u32.to_le_bytes());
+
+        // Backup boot sector is either absent (0) or at the FAT32-defined sector 6.
+        sector[50..52].copy_from_slice(&5u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[50..52].copy_from_slice(&6u16.to_le_bytes());
 
         // FSInfo and backup boot references must stay inside the reserved region.
         sector[48..50].copy_from_slice(&32u16.to_le_bytes());
@@ -764,6 +790,7 @@ mod tests {
         // A structurally consistent FAT16 BPB remains accepted.
         let mut fat16 = [0u8; 512];
         fat16[11..13].copy_from_slice(&512u16.to_le_bytes());
+        fat16[21] = 0xF8; // fixed-media descriptor
         fat16[13] = 1;
         fat16[14..16].copy_from_slice(&1u16.to_le_bytes());
         fat16[16] = 2;
