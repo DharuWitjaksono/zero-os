@@ -158,6 +158,12 @@ fn validate_phys_aligned(phys: u64) -> Result<(), VmmError> {
 /// `pml4_phys` must point to a valid `PageTable` frame, and `phys_to_virt` must
 /// return a valid mutable pointer for any physical frame allocated by
 /// `alloc_frame` or referenced by a page table entry.
+///
+/// # Failure behavior
+/// This legacy API is not transactional: if an error occurs after intermediate tables have been
+/// allocated, those tables remain linked and allocated. Use `map_4k_with_rollback` when the
+/// caller intends to recover from mapping errors; otherwise callers must treat such errors as
+/// fail-stop and must not continue using the partially modified address space.
 pub unsafe fn map_4k<A, T>(
     pml4_phys: u64,
     virt: u64,
@@ -328,6 +334,12 @@ where
 /// # Safety
 /// `pml4_phys` must point to a valid `PageTable` frame, and `phys_to_virt` must
 /// return a valid mutable pointer for every table accessed.
+///
+/// # Failure behavior
+/// This legacy API is not transactional: if an error occurs after intermediate tables have been
+/// allocated, those tables remain linked and allocated. Use `map_2m_with_rollback` when the
+/// caller intends to recover from mapping errors; otherwise callers must treat such errors as
+/// fail-stop and must not continue using the partially modified address space.
 pub unsafe fn map_2m<A, T>(
     pml4_phys: u64,
     virt: u64,
