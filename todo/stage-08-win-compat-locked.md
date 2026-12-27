@@ -10,14 +10,18 @@
 - `zero-pe`: **VALIDATED** in `main @ cf030bd`.
 - Post-merge CI run #184: **7/7 SUCCESS** (run ID `52044625745`).
 
-## Stage 8b — SPEC DRAFT / NO IMPLEMENTATION
+## Stage 8b — PARTIAL (8b-1 HOST-TESTED / 8b-2 OPEN / 8b-3 NOT STARTED)
 
-Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md) — **SPEC DRAFT**; no Stage 8b implementation exists yet. The implementation and following items remain deferred:
+Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md).
+- **8b-1 (strict layout validator):** **HOST-TESTED** — PR #28 merged (`main @ 36065bf`, 20/20 `zero-pe` host unit tests; no PE-loader QEMU/Ring 3 proof).
+- **8b-2 (pure `no_std` mapping plan):** **OPEN** — PR #29.
+- **8b-3 (PMM/VMM loader & Ring 3 test):** **NOT STARTED**.
+
+Remaining items and deferred gates:
 - SMEP/SMAP enforcement and per-CPU CPUID/CR4 validation are explicitly deferred to Stage 10; Stage 8b-3 is functional loader validation only, not the final hardware isolation security gate.
 - Stage 8b-3 must include Nth-allocation / Nth-mapping rollback fault injection and reproducible clean-room synthetic PE fixture provenance (generator + hashes).
-
-- PE loader implementation.
-- Validation of consistency among `SectionAlignment`, `FileAlignment`, `SizeOfImage`, and `SizeOfHeaders` (Stage 8b / loader PR).
+- Section 2.4 hardening clarifications for 8b-3: PE headers unmapped (`VirtualAddress >= align_up(SizeOfHeaders, 4096)`), `PointerToRawData >= SizeOfHeaders` & `% FileAlignment == 0` when `SizeOfRawData > 0`, skip empty sections, and reject `VirtualSize == 0 && SizeOfRawData > 0` fail-closed (F-01).
+- PE loader implementation (8b-3).
 - `proptest` stable.
 - Local `cargo-deny` verification.
 - Bare-metal Rust `1.101.0` re-test.
