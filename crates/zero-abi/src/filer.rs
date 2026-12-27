@@ -266,7 +266,8 @@ impl FilerDirEntry {
     }
 
     pub fn name(&self) -> &[u8] {
-        &self.name[..self.name_len as usize]
+        let len = (self.name_len as usize).min(self.name.len());
+        &self.name[..len]
     }
 
     pub const fn size(&self) -> u64 {

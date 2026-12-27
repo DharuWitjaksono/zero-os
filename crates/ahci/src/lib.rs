@@ -34,10 +34,13 @@ const ATA_CMD_READ_DMA_EXT: u8 = 0x25;
 const FIS_TYPE_REG_H2D: u8 = 0x27;
 const POLL_LIMIT: u32 = 5_000_000;
 
+const MAX_LBA48: u64 = 0x0000_FFFF_FFFF_FFFF;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AhciError {
     NullAbar,
     InvalidPort,
+    InvalidLba,
     NoActivePort,
     Timeout,
     TaskFileError(u8),
@@ -229,6 +232,9 @@ pub unsafe fn read_sector_ro(
     if port >= 32 {
         return Err(AhciError::InvalidPort);
     }
+    if lba > MAX_LBA48 {
+        return Err(AhciError::InvalidLba);
+    }
 
     stop_port_cmd(abar, port)?;
 
@@ -334,25 +340,37 @@ pub unsafe fn read_sector_ro(
 }
 
 /// Extract the first active MBR partition LBA start if `sector` carries a valid `0x55AA` boot sig.
+///
+/// Validates all four 16-byte MBR partition entries (boot indicator must be `0x00` or `0x80`)
+/// and returns the LBA start of the first active (`0x80`) non-empty partition entry.
 pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return None;
     }
-    let part_type = sector[446 + 4];
-    let lba_start = read_le32(sector, 446 + 8);
-    if part_type != 0 && lba_start != 0 {
-        Some(lba_start)
-    } else {
-        None
+    for idx in 0..4 {
+        let off = 446 + idx * 16;
+        let boot_ind = sector[off];
+        if boot_ind != 0x00 && boot_ind != 0x80 {
+            return None;
+        }
+        let part_type = sector[off + 4];
+        let lba_start = read_le32(sector, off + 8);
+        if boot_ind == 0x80 && part_type != 0 && lba_start != 0 {
+            return Some(lba_start);
+        }
     }
+    None
 }
 
 /// Parse a FAT16/FAT32 BIOS Parameter Block (BPB) from a 512-byte boot sector.
 ///
 /// # Verification Contract
 /// - `requires`: `sector` is a 512-byte boot sector read from LBA 0 or a FAT partition VBR.
-/// - `ensures`: returns validated geometry (`bytes_per_sector`, `sectors_per_cluster`, `fat_size`).
-/// - `error`: returns `InvalidSignature` if trailing bytes are not `0x55AA`, or `InvalidBpb`.
+/// - `ensures`: returns validated geometry (`bytes_per_sector`, `sectors_per_cluster`, `fat_size`),
+///   rejects FAT12 (`< 4085` data clusters), validates FAT16/FAT32 cluster thresholds, and verifies
+///   FAT32 `root_cluster` lies in `[2, cluster_count + 2)`.
+/// - `error`: returns `InvalidSignature` if trailing bytes are not `0x55AA`, `UnsupportedSectorSize`,
+///   or `InvalidBpb`.
 pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return Err(AhciError::InvalidSignature);
@@ -380,14 +398,44 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     let fat_16 = read_le16(sector, 22) as u32;
     let fat_32 = read_le32(sector, 36);
     let fat_size = if fat_16 != 0 { fat_16 } else { fat_32 };
-    let root_cluster = if root_entry_count == 0 {
-        read_le32(sector, 44)
-    } else {
-        0
-    };
     if total_sectors == 0 || fat_size == 0 {
         return Err(AhciError::InvalidBpb);
     }
+
+    let fat_area = (num_fats as u64)
+        .checked_mul(fat_size as u64)
+        .ok_or(AhciError::InvalidBpb)?;
+    let root_dir_sectors = ((root_entry_count as u64) * 32).div_ceil(512);
+    let first_data_sector = (reserved_sectors as u64)
+        .checked_add(fat_area)
+        .and_then(|v| v.checked_add(root_dir_sectors))
+        .ok_or(AhciError::InvalidBpb)?;
+    if first_data_sector >= total_sectors as u64 {
+        return Err(AhciError::InvalidBpb);
+    }
+    let data_sectors = (total_sectors as u64) - first_data_sector;
+    let cluster_count = data_sectors / (sectors_per_cluster as u64);
+
+    // Microsoft FAT spec cluster-count thresholds: FAT12 < 4085, FAT16 4085..65525, FAT32 >= 65525.
+    if cluster_count < 4085 {
+        return Err(AhciError::InvalidBpb);
+    }
+
+    let root_cluster = if root_entry_count == 0 {
+        if cluster_count < 65_525 {
+            return Err(AhciError::InvalidBpb);
+        }
+        let rc = read_le32(sector, 44);
+        if rc < 2 || (rc as u64) >= cluster_count.saturating_add(2) {
+            return Err(AhciError::InvalidBpb);
+        }
+        rc
+    } else {
+        if cluster_count >= 65_525 {
+            return Err(AhciError::InvalidBpb);
+        }
+        0
+    };
 
     Ok(FatBpbInfo {
         bytes_per_sector,
@@ -438,12 +486,25 @@ mod tests {
     #[test]
     fn parse_mbr_valid_and_rejects_bad_sig() {
         let mut sector = [0u8; 512];
+        sector[446] = 0x80; // active
         sector[446 + 4] = 0x0C; // FAT32 LBA
         sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), None);
         sector[510] = 0x55;
         sector[511] = 0xAA;
         assert_eq!(parse_mbr_first_partition(&sector), Some(2048));
+
+        // Entry 1 inactive, entry 2 active -> selects entry 2.
+        sector[446] = 0x00;
+        let e2 = 446 + 16;
+        sector[e2] = 0x80;
+        sector[e2 + 4] = 0x0C;
+        sector[e2 + 8..e2 + 12].copy_from_slice(&4096u32.to_le_bytes());
+        assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
+
+        // Invalid boot indicator byte rejects table.
+        sector[446] = 0x01;
+        assert_eq!(parse_mbr_first_partition(&sector), None);
     }
 
     #[test]
@@ -453,8 +514,9 @@ mod tests {
         sector[13] = 8;
         sector[14..16].copy_from_slice(&32u16.to_le_bytes());
         sector[16] = 2;
-        sector[32..36].copy_from_slice(&131_072u32.to_le_bytes());
+        sector[32..36].copy_from_slice(&530_000u32.to_le_bytes()); // >= 65525 clusters
         sector[36..40].copy_from_slice(&1024u32.to_le_bytes());
+        sector[44..48].copy_from_slice(&2u32.to_le_bytes()); // root_cluster = 2
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidSignature));
 
         sector[510] = 0x55;
@@ -464,9 +526,31 @@ mod tests {
         assert_eq!(info.sectors_per_cluster, 8);
         assert_eq!(info.reserved_sectors, 32);
         assert_eq!(info.num_fats, 2);
-        assert_eq!(info.total_sectors, 131_072);
+        assert_eq!(info.total_sectors, 530_000);
         assert_eq!(info.fat_size, 1024);
+        assert_eq!(info.root_cluster, 2);
 
+        // FAT32 root_cluster < 2 rejected.
+        sector[44..48].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[44..48].copy_from_slice(&2u32.to_le_bytes());
+
+        // Too few clusters for FAT32 rejected.
+        sector[32..36].copy_from_slice(&131_072u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+
+        // FAT12 (< 4085 clusters) rejected.
+        sector[17..19].copy_from_slice(&512u16.to_le_bytes());
+        sector[32..36].copy_from_slice(&4096u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+
+        // Reserved + FAT area >= total_sectors rejected.
+        sector[32..36].copy_from_slice(&1024u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+
+        // Restore valid FAT32 to test power-of-two and sector size errors.
+        sector[17..19].copy_from_slice(&0u16.to_le_bytes());
+        sector[32..36].copy_from_slice(&530_000u32.to_le_bytes());
         sector[13] = 3; // not power of two
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
 
@@ -484,7 +568,7 @@ mod tests {
         let mut ws = AhciDmaWorkspace::new();
         // SAFETY: `abar == 0` is rejected before any MMIO access.
         assert_eq!(unsafe { find_sata_port(0) }, Err(AhciError::NullAbar));
-        // SAFETY: `abar == 0` and `port >= 32` are rejected before any MMIO access.
+        // SAFETY: `abar == 0`, `port >= 32`, and `lba > MAX_LBA48` are rejected before any MMIO access.
         assert_eq!(
             unsafe { read_sector_ro(0, 0, 0, &mut out, &mut ws) },
             Err(AhciError::NullAbar)
@@ -492,6 +576,10 @@ mod tests {
         assert_eq!(
             unsafe { read_sector_ro(0x810C_4000, 32, 0, &mut out, &mut ws) },
             Err(AhciError::InvalidPort)
+        );
+        assert_eq!(
+            unsafe { read_sector_ro(0x810C_4000, 0, MAX_LBA48 + 1, &mut out, &mut ws) },
+            Err(AhciError::InvalidLba)
         );
     }
 

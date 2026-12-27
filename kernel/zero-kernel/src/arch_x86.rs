@@ -87,7 +87,11 @@ zero_exc_stub_\vec:
     mov rdi, \vec
     mov rsi, [rsp]
     mov rdx, [rsp + 8]
+    xor ecx, ecx
+    test qword ptr [rsp + 16], 3
+    jz 1f
     mov rcx, [rsp + 32]
+1:
     and rsp, -16
     call zero_exception_handler
 .endm
@@ -99,7 +103,11 @@ zero_exc_stub_\vec:
     mov rdi, \vec
     mov rsi, [rsp]
     mov rdx, [rsp + 8]
+    xor ecx, ecx
+    test qword ptr [rsp + 16], 3
+    jz 1f
     mov rcx, [rsp + 32]
+1:
     and rsp, -16
     call zero_exception_handler
 .endm
@@ -371,9 +379,12 @@ zero_keyboard_irq_stub:
     jz 1f
     swapgs
 1:
-    sub rsp, 8
+    mov rax, rsp
+    and rsp, -16
+    sub rsp, 16
+    mov [rsp], rax
     call zero_keyboard_irq_handler
-    add rsp, 8
+    mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
     jz 2f
     swapgs

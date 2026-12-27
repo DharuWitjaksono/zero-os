@@ -48,10 +48,15 @@ pub struct Elf64Phdr {
     pub p_align: u64,
 }
 
-pub fn read_struct_unaligned<T: Copy>(bytes: &[u8], offset: usize) -> Option<T> {
+/// Read a value of type `T` from `bytes` starting at `offset` using an unaligned read.
+///
+/// # Safety
+/// The caller must guarantee that any byte sequence of length `size_of::<T>()` at
+/// `bytes[offset..offset + size_of::<T>()]` is a valid bit representation for `T`.
+pub unsafe fn read_struct_unaligned<T: Copy>(bytes: &[u8], offset: usize) -> Option<T> {
     let end = offset.checked_add(size_of::<T>())?;
     let slice = bytes.get(offset..end)?;
-    Some(unsafe { (slice.as_ptr() as *const T).read_unaligned() })
+    Some((slice.as_ptr() as *const T).read_unaligned())
 }
 
 fn align_up_page(val: u64) -> Option<u64> {
@@ -59,8 +64,10 @@ fn align_up_page(val: u64) -> Option<u64> {
 }
 
 pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
+    // SAFETY: `Elf64Ehdr` is a `#[repr(C)]` struct containing only plain integer/byte-array
+    // fields, so every bit pattern is valid.
     let ehdr: Elf64Ehdr =
-        read_struct_unaligned(elf_bytes, 0).ok_or("ERR: ELF64 header truncated")?;
+        unsafe { read_struct_unaligned(elf_bytes, 0) }.ok_or("ERR: ELF64 header truncated")?;
 
     if ehdr.e_ident[0..4] != ELF_MAGIC {
         return Err("ERR: Invalid ELF64 magic");
@@ -100,7 +107,10 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
 
     for i in 0..(ehdr.e_phnum as usize) {
         let off = ph_off + i * (ehdr.e_phentsize as usize);
-        let phdr: Elf64Phdr = read_struct_unaligned(elf_bytes, off).ok_or("ERR: Truncated PHDR")?;
+        // SAFETY: `Elf64Phdr` is a `#[repr(C)]` struct containing only plain integer fields,
+        // so every bit pattern is valid.
+        let phdr: Elf64Phdr =
+            unsafe { read_struct_unaligned(elf_bytes, off) }.ok_or("ERR: Truncated PHDR")?;
         if phdr.p_type != PT_LOAD {
             continue;
         }

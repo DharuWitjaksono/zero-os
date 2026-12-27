@@ -202,7 +202,9 @@ fn main() -> Status {
 
     for i in 0..(ehdr.e_phnum as usize) {
         let off = (ehdr.e_phoff as usize) + i * (ehdr.e_phentsize as usize);
-        let phdr: Elf64Phdr = read_struct_unaligned(elf_bytes, off).unwrap();
+        // SAFETY: `Elf64Phdr` is `#[repr(C)]` with only plain integer fields (every bit pattern
+        // is valid), and `validate_elf` already verified program header bounds.
+        let phdr: Elf64Phdr = unsafe { read_struct_unaligned(elf_bytes, off) }.unwrap();
         if phdr.p_type != PT_LOAD {
             continue;
         }

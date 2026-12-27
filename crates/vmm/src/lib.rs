@@ -217,6 +217,100 @@ where
     Ok(())
 }
 
+/// Transactional variant of `map_4k` that rolls back every intermediate page-table
+/// frame allocated during this call if any subsequent step fails.
+///
+/// On error (`OutOfFrames`, `InvalidPhysAddr`, `HugePageEncountered`,
+/// `PrivilegeEscalation`, or `AlreadyMapped`), every parent entry written by this call
+/// is cleared in reverse order and its newly allocated frame is passed to `free_frame`.
+///
+/// # Safety
+/// Same safety requirements as `map_4k`. In addition, `free_frame` must reclaim
+/// physical frames previously returned by `alloc_frame`.
+pub unsafe fn map_4k_with_rollback<A, F, T>(
+    pml4_phys: u64,
+    virt: u64,
+    phys: u64,
+    flags: u64,
+    alloc_frame: &mut A,
+    free_frame: &mut F,
+    phys_to_virt: &mut T,
+) -> Result<(), VmmError>
+where
+    A: FnMut() -> Option<u64>,
+    F: FnMut(u64),
+    T: FnMut(u64) -> *mut PageTable,
+{
+    if !is_canonical_va(virt) {
+        return Err(VmmError::NonCanonicalVirtAddr);
+    }
+    if (virt & PAGE_MASK) != 0 {
+        return Err(VmmError::UnalignedVirtAddr);
+    }
+    validate_phys_aligned(pml4_phys)?;
+    validate_phys_aligned(phys)?;
+
+    let user_flag = flags & PageFlags::USER_ACCESSIBLE;
+    let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
+
+    let indices = [pml4_index(virt), pdpt_index(virt), pd_index(virt)];
+    let mut table_phys = pml4_phys;
+    let mut allocated: [(u64, usize, u64); 3] = [(0, 0, 0); 3];
+    let mut allocated_len = 0usize;
+
+    let rollback =
+        |allocated: &[(u64, usize, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
+            for &(parent_phys, idx, child_phys) in allocated[..len].iter().rev() {
+                let parent = &mut *phys_to_virt(parent_phys);
+                parent.entries[idx].set(0, 0);
+                free_frame(child_phys);
+            }
+        };
+
+    for idx in indices {
+        let table = &mut *phys_to_virt(table_phys);
+        let entry = &mut table.entries[idx];
+        if !entry.is_present() {
+            let Some(next_phys) = alloc_frame() else {
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(VmmError::OutOfFrames);
+            };
+            if let Err(err) = validate_phys_aligned(next_phys) {
+                free_frame(next_phys);
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(err);
+            }
+            let next_ptr = phys_to_virt(next_phys);
+            ptr::write_bytes(next_ptr as *mut u8, 0, PAGE_SIZE as usize);
+            entry.set(next_phys, intermediate_flags);
+            allocated[allocated_len] = (table_phys, idx, next_phys);
+            allocated_len += 1;
+            table_phys = next_phys;
+        } else {
+            if entry.is_huge() {
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(VmmError::HugePageEncountered);
+            }
+            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(VmmError::PrivilegeEscalation);
+            }
+            table_phys = entry.phys_addr();
+        }
+    }
+
+    let pt = &mut *phys_to_virt(table_phys);
+    let leaf = &mut pt.entries[pt_index(virt)];
+    if leaf.is_present() {
+        rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+        return Err(VmmError::AlreadyMapped);
+    }
+    leaf.set(phys, flags | PageFlags::PRESENT);
+    // SAFETY: `map_4k_with_rollback` validated that `virt` is canonical above.
+    unsafe { flush_tlb_page(virt) };
+    Ok(())
+}
+
 /// Map a 2 MiB huge page into a 4-level x86-64 page table.
 ///
 /// The function invalidates this virtual address on the current processor when built for the
@@ -288,6 +382,99 @@ where
     }
     leaf.set(phys, flags | PageFlags::PRESENT | PageFlags::HUGE_PAGE);
     // SAFETY: `map_2m` validated that `virt` is canonical before reaching this point.
+    unsafe { flush_tlb_page(virt) };
+    Ok(())
+}
+
+/// Transactional variant of `map_2m` that rolls back every intermediate page-table
+/// frame allocated during this call if any subsequent step fails.
+///
+/// # Safety
+/// Same safety requirements as `map_2m`. In addition, `free_frame` must reclaim
+/// physical frames previously returned by `alloc_frame`.
+pub unsafe fn map_2m_with_rollback<A, F, T>(
+    pml4_phys: u64,
+    virt: u64,
+    phys: u64,
+    flags: u64,
+    alloc_frame: &mut A,
+    free_frame: &mut F,
+    phys_to_virt: &mut T,
+) -> Result<(), VmmError>
+where
+    A: FnMut() -> Option<u64>,
+    F: FnMut(u64),
+    T: FnMut(u64) -> *mut PageTable,
+{
+    if !is_canonical_va(virt) {
+        return Err(VmmError::NonCanonicalVirtAddr);
+    }
+    if (virt & HUGE_PAGE_2M_MASK) != 0 {
+        return Err(VmmError::UnalignedVirtAddr);
+    }
+    if (phys & HUGE_PAGE_2M_MASK) != 0 {
+        return Err(VmmError::UnalignedPhysAddr);
+    }
+    validate_phys_aligned(pml4_phys)?;
+    validate_phys_aligned(phys)?;
+
+    let user_flag = flags & PageFlags::USER_ACCESSIBLE;
+    let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
+
+    let indices = [pml4_index(virt), pdpt_index(virt)];
+    let mut table_phys = pml4_phys;
+    let mut allocated: [(u64, usize, u64); 2] = [(0, 0, 0); 2];
+    let mut allocated_len = 0usize;
+
+    let rollback =
+        |allocated: &[(u64, usize, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
+            for &(parent_phys, idx, child_phys) in allocated[..len].iter().rev() {
+                let parent = &mut *phys_to_virt(parent_phys);
+                parent.entries[idx].set(0, 0);
+                free_frame(child_phys);
+            }
+        };
+
+    for idx in indices {
+        let table = &mut *phys_to_virt(table_phys);
+        let entry = &mut table.entries[idx];
+        if !entry.is_present() {
+            let Some(next_phys) = alloc_frame() else {
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(VmmError::OutOfFrames);
+            };
+            if let Err(err) = validate_phys_aligned(next_phys) {
+                free_frame(next_phys);
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(err);
+            }
+            let next_ptr = phys_to_virt(next_phys);
+            ptr::write_bytes(next_ptr as *mut u8, 0, PAGE_SIZE as usize);
+            entry.set(next_phys, intermediate_flags);
+            allocated[allocated_len] = (table_phys, idx, next_phys);
+            allocated_len += 1;
+            table_phys = next_phys;
+        } else {
+            if entry.is_huge() {
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(VmmError::HugePageEncountered);
+            }
+            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
+                rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+                return Err(VmmError::PrivilegeEscalation);
+            }
+            table_phys = entry.phys_addr();
+        }
+    }
+
+    let pd = &mut *phys_to_virt(table_phys);
+    let leaf = &mut pd.entries[pd_index(virt)];
+    if leaf.is_present() {
+        rollback(&allocated, allocated_len, free_frame, phys_to_virt);
+        return Err(VmmError::AlreadyMapped);
+    }
+    leaf.set(phys, flags | PageFlags::PRESENT | PageFlags::HUGE_PAGE);
+    // SAFETY: `map_2m_with_rollback` validated that `virt` is canonical above.
     unsafe { flush_tlb_page(virt) };
     Ok(())
 }
@@ -882,6 +1069,92 @@ mod tests {
             .unwrap();
             assert_eq!(translate(proc_a, USER_VA, &mut p2v), Some(0x0100_0000));
             assert_eq!(translate(proc_b, USER_VA, &mut p2v), Some(0x0200_0000));
+        }
+    }
+
+    #[test]
+    fn map_4k_with_rollback_reclaims_partial_tables_on_oom() {
+        const VIRT: u64 = 0x0000_0080_0020_1000;
+        for fail_at in 0..3usize {
+            let mut frames = [const { PageTable::new() }; 8];
+            let pml4_phys = 0x10_0000u64;
+            let mut alloc_count = 0usize;
+            let mut freed = [0u64; 8];
+            let mut freed_len = 0usize;
+
+            let mut alloc = || {
+                if alloc_count == fail_at {
+                    return None;
+                }
+                alloc_count += 1;
+                Some(pml4_phys + (alloc_count as u64) * PAGE_SIZE)
+            };
+            let mut free = |phys: u64| {
+                freed[freed_len] = phys;
+                freed_len += 1;
+            };
+            let mut p2v = |phys: u64| {
+                let idx = ((phys - pml4_phys) / PAGE_SIZE) as usize;
+                &mut frames[idx] as *mut PageTable
+            };
+
+            let res = unsafe {
+                map_4k_with_rollback(
+                    pml4_phys,
+                    VIRT,
+                    0x0040_0000,
+                    PageFlags::WRITABLE,
+                    &mut alloc,
+                    &mut free,
+                    &mut p2v,
+                )
+            };
+            assert_eq!(res, Err(VmmError::OutOfFrames));
+            assert_eq!(freed_len, alloc_count);
+            assert!(!frames[0].entries[pml4_index(VIRT)].is_present());
+        }
+    }
+
+    #[test]
+    fn map_2m_with_rollback_reclaims_partial_tables_on_oom() {
+        const VIRT: u64 = 0x0000_0080_0020_0000;
+        for fail_at in 0..2usize {
+            let mut frames = [const { PageTable::new() }; 8];
+            let pml4_phys = 0x10_0000u64;
+            let mut alloc_count = 0usize;
+            let mut freed = [0u64; 8];
+            let mut freed_len = 0usize;
+
+            let mut alloc = || {
+                if alloc_count == fail_at {
+                    return None;
+                }
+                alloc_count += 1;
+                Some(pml4_phys + (alloc_count as u64) * PAGE_SIZE)
+            };
+            let mut free = |phys: u64| {
+                freed[freed_len] = phys;
+                freed_len += 1;
+            };
+            let mut p2v = |phys: u64| {
+                let idx = ((phys - pml4_phys) / PAGE_SIZE) as usize;
+                &mut frames[idx] as *mut PageTable
+            };
+
+            let res = unsafe {
+                map_2m_with_rollback(
+                    pml4_phys,
+                    VIRT,
+                    0x0040_0000,
+                    PageFlags::WRITABLE,
+                    &mut alloc,
+                    &mut free,
+                    &mut p2v,
+                )
+            };
+            assert_eq!(res, Err(VmmError::OutOfFrames));
+            assert_eq!(freed_len, alloc_count);
+            assert!(!frames[0].entries[pml4_index(VIRT)].is_present());
         }
     }
 }

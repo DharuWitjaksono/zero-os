@@ -99,7 +99,10 @@ impl DisplayInfo {
 
     /// Convert a logical pixel measurement using this display's DPI scale.
     pub const fn to_physical_px(&self, logical_px: u32) -> u32 {
-        (logical_px.saturating_mul(self.scale_percent as u32) + 50) / 100
+        logical_px
+            .saturating_mul(self.scale_percent as u32)
+            .saturating_add(50)
+            / 100
     }
 
     /// Portrait displays reflow preview groups vertically; landscape horizontally.
