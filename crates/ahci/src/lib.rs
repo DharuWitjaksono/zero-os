@@ -214,7 +214,7 @@ unsafe fn stop_port_cmd(abar: u64, port: u8) -> Result<(), AhciError> {
 /// # Verification Contract
 /// - `requires`: `abar != 0`, `port < 32`, `ws` resides in identity-mapped DMA-accessible RAM.
 /// - `ensures`: on `Ok(())`, `out` contains the 512 bytes read from `lba` on `port`.
-/// - `error`: returns `NullAbar`, `InvalidPort`, `TaskFileError`, or `Timeout`.
+/// - `error`: returns `NullAbar`, `InvalidPort`, `InvalidLba`, `TaskFileError`, or `Timeout`.
 ///
 /// # Safety
 /// `abar` must point to a mapped AHCI controller BAR5 MMIO region and `ws` must be physically
