@@ -335,6 +335,13 @@ pub unsafe fn bring_up_aps(
         core::hint::spin_loop();
         spins += 1;
     }
+    let completed_mask = SMP_DONE_MASK.load(Ordering::Acquire);
+    if (completed_mask & expected_mask) != expected_mask {
+        panic!(
+            "SMP AP initialization incomplete: completed=0x{:x} expected=0x{:x}",
+            completed_mask, expected_mask
+        );
+    }
 
     SmpResult {
         online_cpus,
