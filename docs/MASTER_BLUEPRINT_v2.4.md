@@ -3,7 +3,7 @@ title: "ZERO OS - Master Blueprint (Tahap 1-12)"
 subtitle: "Dokumen induk tunggal - Edisi sinkron v2.4"
 author: "ZERO OS Project"
 date: "27 Desember 2026"
-lang: id-ID
+lang: "id-ID"
 ---
 
 # ZERO OS - MASTER BLUEPRINT v2.4
@@ -33,7 +33,7 @@ Blueprint ini adalah satu-satunya ringkasan status tahap 1-12 yang dipelihara. K
 
 ## Perubahan utama dari v2.3
 
-- Sinkronisasi terhadap `main @ 6a547b8` dan branch PR #26 terbaru `bd1b349` (PR tetap OPEN, docs-only).
+- Menautkan baseline repository dan status PR yang bersifat sementara ke file snapshot repository terpisah.
 - Stage 8a tetap `VALIDATED`; Stage 8b spec kini memuat keputusan SMEP/SMAP, fault-injection rollback, dan provenance fixture sintetis.
 - Koreksi user PML4 range menjadi `PML4[1..256)` (batas atas eksklusif).
 - Koreksi T1: `BOOT_INFO_VERSION = 3`, bukan v2.
@@ -128,11 +128,10 @@ Stage 7 closeout: PR #21 (bb6c91c), CI #174 / run 51947955914, 7/7 SUCCESS. Stat
 - Stage 8a adalah parser header read-only/fail-closed. Parser tidak memetakan image, tidak menjalankan PE di Ring 3, tidak memuat DLL, dan tidak menyediakan Win32.
 - Invarian parser: explicit little-endian; e_lfanew >= 0x40 dan checked bounds; data-directory bounds; raw section bounds; BSS diizinkan; virtual overlap ditolak; entry point wajib berada di section executable; MAX_SECTIONS = 96.
 - Stage 8a API zero_pe::Pe32PlusHeader::parse() harus tetap kompatibel dan tidak diubah perilakunya oleh Stage 8b.
-Status repo saat snapshot: main @ 6a547b80f2964d31a0ae5f754da547af027ed6be; CI push run #186 (52048481829) 7/7 SUCCESS.
 
 # 5. Stage 8b - strict PE32+ layout & minimal loader
 
-> **STATUS AKTUAL / SPEC DRAFT ONLY - PR #26 OPEN, docs-only, belum merged. PR #26 menambah docs/stage-08b-pe-loader-spec.md dan memperbarui todo/stage-08-win-compat-locked.md. CI PR run #190 (52061784571) masih IN_PROGRESS pada head terbaru `bd1b349`; run #188 (52060339763) SUCCESS 7/7 hanya menguji head sebelumnya `a29dd1a`. CI dokumentasi bukan validasi loader.**
+> **STATUS / SPEC DRAFT ONLY - PR #26 OPEN, docs-only, belum merged. PR #26 menambah `docs/stage-08b-pe-loader-spec.md` dan memperbarui `todo/stage-08-win-compat-locked.md`. Head dan status workflow terbaru dicatat terpisah di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md). CI dokumentasi bukan validasi loader.**
 
 Rancangan membatasi executable pertama pada satu x86_64 PE32+ Console image fixed-base, no imports, no relocations, no TLS, dengan target eksekusi Ring 3. Ini bukan general-purpose Windows loader.
 
@@ -239,12 +238,10 @@ Catatan implementasi: vmm::unmap_4k mengembalikan physical address lama tetapi t
 - Root Entry 128-bit aligned 4096: qword[0] bit 0=P, bits 11:1=0, bits 63:12=CTP; qword[1]=0. Context Entry 128-bit: FPD=0, T=00b, SLPTPTR, AW=010b (48-bit), DID unik per driver.
 - Second-Level PTE 64-bit: bit 0 = `R`; bit 1 = `W`; bit 7 = `SP`; bits 51:12 = `ADDR`. Reserved bits wajib 0; penggunaan `SP` harus sesuai level dan ukuran halaman yang dipetakan. Unmap DMA diikuti IOTLB invalidation + fence(SeqCst) sebelum frame kembali ke PMM.
 - Enumerasi PCI dipisahkan dari driver (pcid -> sm) melalui trait BlockDevice, NetDevice, InputSource, ClockSource, PixelSink. Shutdown/reboot/sleep bersih tanpa override fan/voltage.
-- NVMe: SQE 64 B align(64), CQE 16 B align(16); doorbell MMIO offset 0x1000 + (2*qid)*(4 << cap_dstrd); tulis SQE -> fence(Release) -> write_volatile. Jangan membuat &T/&mut T ke MMIO/DMA.
+- NVMe: SQE 64 B align(64), CQE 16 B align(16); doorbell MMIO offset `0x1000 + (2 * qid) * (4 << cap_dstrd)`; tulis SQE -> fence(Release) -> write_volatile. Jangan membuat &T/&mut T ke MMIO/DMA.
 - HIPC SPSC SHM: header 16 B #[repr(C)], len <= 240 untuk zona 0x100, zero-out tail; ring align(4096), head/tail AtomicU32 cache-line-separated align(64), kapasitas power-of-two, Release/Acquire.
 - Restartability: sm mencabut capability lama dan respawn driver crash tanpa reboot; anti-crash-loop menahan restart jika hidup <60 detik; kuota RAM/CPU per service.
 Exit criteria T9: stabil pada >=2 profil hardware/VM (-smp 2+); kill satu driver non-kritis secara manual -> restart bersih otomatis.
-
-\needspace{8\baselineskip}
 
 # 8. Tahap 10-12 - Security, AURORA OS & safe installer
 
@@ -269,10 +266,8 @@ Exit criteria T9: stabil pada >=2 profil hardware/VM (-smp 2+); kill satu driver
 
 - Anti-GleamOS: tidak boleh ada installer no-USB yang menyentuh SSD Windows utama (ADATA SU650 256 GB atau disk sistem aktif).
 - Wajib Live USB ISO, enumerasi disk dengan serial + ukuran, konfirmasi ganda, dan mode dry-run sebelum perubahan disk.
-- BootManifestHeader 64 B + Ed25519 signature 64 B; magic b"ZEROBOOT", slot A/B, boot_attempts_left kembali ke 3 hanya setelah boot sehat.
+- BootManifestHeader 64 B + Ed25519 signature 64 B; magic `b"ZEROBOOT"`, slot A/B, boot_attempts_left kembali ke 3 hanya setelah boot sehat.
 - Ekspansi compatibility: S8b strict layout/minimal loader, lalu S8c GPU 3D + audio. Anti-cheat dan DRM kernel-level tidak didukung pada target 1.0.
-
-\needspace{8\baselineskip}
 
 # 9. Referensi kontrak data & layout
 
@@ -316,51 +311,44 @@ Nilai berikut merekam kontrak/layout target. Nilai-nilai ini adalah desain atau 
 | Installer no-USB ala GleamOS/GleamOn | DROP | Risiko terhadap SSD Windows utama dan tidak memenuhi Anti-GleamOS. |
 | Everything IPC, VCRUNTIME140.dll, Theseus SAS/SPL | DROP | Bertentangan dengan no_std, clean-room atau isolasi MMU Ring 3. |
 
-## 10.2 Repository snapshot & CI
+## 10.2 Snapshot repository & CI
 
-| Item | Status per 27 Desember 2026 |
-|---|---|
-| main | 6a547b80f2964d31a0ae5f754da547af027ed6be; commit "docs(stage-08a): close out PE parser validation (#25)". |
-| Main CI | Run #186 / 52048481829; push event; completed SUCCESS; rust-checks + QEMU matrix. |
-| PR #26 | OPEN, not merged; branch `docs/stage-08b-pe-loader-spec` @ `bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9`; 2 files, +228/-2; DOCS-ONLY. |
-| PR #26 CI | Run #190 / 52061784571; pull_request event; IN_PROGRESS at snapshot time on head `bd1b349`. Run #188 / 52060339763 (7/7 SUCCESS) tested the previous head `a29dd1a`, not this updated head. |
-| Other remote branches | feat/stage-08-zero-pe, feat/stage-08-pe-test, and merged docs/stage-08a-closeout remain present at snapshot; cleanup is pending. docs/reconcile-audit-stage-0-6 remains intentionally parked. |
-| Blueprint file | `docs/MASTER_PLAN_v2.1.md` is historical and is superseded for consolidated stage status by this v2.4 Markdown proposal. This Markdown is intended to become the single maintained status source; the PDF is a generated handoff artifact. |
-| Branch protection | v2.2 reports protect-main ruleset ID 30558850 active with 7 strict required checks/no bypass. Current API endpoint did not allow independent re-check; retain as REPORTED, not independently VERIFIED. |
+Rincian yang cepat berubah - commit `main`, head PR, nomor/status workflow CI, dan status branch protection - dipelihara terpisah di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md). Snapshot tersebut wajib dibaca bersama tanggal pengambilannya dan harus disegarkan dari GitHub sebelum dipakai untuk keputusan operasional. Dokumen ini tidak menyimpan head PR atau status run CI yang dapat menjadi kedaluwarsa setelah commit berikutnya.
+
 
 ## 10.3 Source of truth & references
 
-Authority hierarchy: (1) merged `main` source + commit; (2) merged PR/workflow/runtime evidence; (3) open PR draft for proposed future work only; (4) this Markdown as the single consolidated status record. The PDF is generated from this Markdown and must never be edited as an independent source. Subsystem docs/specs remain detailed contracts; they do not override the consolidated stage status here.
+Authority hierarchy: (1) merged `main` source + commit; (2) merged PR/workflow/runtime evidence; (3) open PR draft for proposed future work only; (4) this Markdown as the proposed consolidated status record, pending PR #27 merge. Until that merge, this branch remains a proposal and must not be treated as the repository canonical source. The PDF is generated from this Markdown and must never be edited as an independent source. Subsystem docs/specs remain detailed contracts; they do not override the consolidated stage status here.
 
-Repository main: https://github.com/DharuWitjaksono/zero-os
+[Repository utama](https://github.com/DharuWitjaksono/zero-os)
 
-Current main commit: https://github.com/DharuWitjaksono/zero-os/commit/6a547b80f2964d31a0ae5f754da547af027ed6be
+[Baseline main `6a547b8`](https://github.com/DharuWitjaksono/zero-os/commit/6a547b80f2964d31a0ae5f754da547af027ed6be)
 
-PR #24 - pe_test runtime self-test: https://github.com/DharuWitjaksono/zero-os/pull/24
+[PR #24 - pe_test runtime self-test](https://github.com/DharuWitjaksono/zero-os/pull/24)
 
-PR #25 - Stage 8a closeout: https://github.com/DharuWitjaksono/zero-os/pull/25
+[PR #25 - Stage 8a closeout](https://github.com/DharuWitjaksono/zero-os/pull/25)
 
-PR #26 - Stage 8b specification (OPEN): https://github.com/DharuWitjaksono/zero-os/pull/26
+[PR #26 - Stage 8b specification](https://github.com/DharuWitjaksono/zero-os/pull/26)
 
-Stage 8b spec file on PR branch: https://github.com/DharuWitjaksono/zero-os/blob/bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9/docs/stage-08b-pe-loader-spec.md
+[Stage 8b spec file on PR branch](https://github.com/DharuWitjaksono/zero-os/blob/docs/stage-08b-pe-loader-spec/docs/stage-08b-pe-loader-spec.md)
 
-Stage 8a parser source: https://github.com/DharuWitjaksono/zero-os/blob/main/crates/zero-pe/src/lib.rs
+[Stage 8a parser source](https://github.com/DharuWitjaksono/zero-os/blob/main/crates/zero-pe/src/lib.rs)
 
-Stage 8a kernel test: https://github.com/DharuWitjaksono/zero-os/blob/main/kernel/zero-kernel/src/pe_test.rs
+[Stage 8a kernel test](https://github.com/DharuWitjaksono/zero-os/blob/main/kernel/zero-kernel/src/pe_test.rs)
 
-AURORA v0.6 design authority: https://github.com/DharuWitjaksono/zero-os/blob/main/DESIGN.md
+[AURORA v0.6 design authority](https://github.com/DharuWitjaksono/zero-os/blob/main/DESIGN.md)
 
-CI workflow: https://github.com/DharuWitjaksono/zero-os/blob/main/.github/workflows/ci.yml
+[CI workflow](https://github.com/DharuWitjaksono/zero-os/blob/main/.github/workflows/ci.yml)
 
-Impossible OS reference: https://github.com/rizonesoft/impossible-os
+[Impossible OS reference](https://github.com/rizonesoft/impossible-os)
 
-PureDarwin reference: https://puredarwin.org/
+[PureDarwin reference](https://puredarwin.org/)
 
-Ubuntu 24.04 OVMF 4MB issue: https://github.com/hashicorp/packer-plugin-qemu/issues/217
+[Ubuntu 24.04 OVMF 4MB issue](https://github.com/hashicorp/packer-plugin-qemu/issues/217)
 
-OpenHarmony security research: https://blog.ostorlab.co/harmonyos-security-testing.html
+[OpenHarmony security research](https://blog.ostorlab.co/harmonyos-security-testing.html)
 
-Smooth reference (license boundaries apply): https://github.com/fursonek/smooth
+[Smooth reference (license boundaries apply)](https://github.com/fursonek/smooth)
 
 ## 10.4 Change log
 
@@ -372,4 +360,4 @@ v2.3 (27 Desember 2026): menyelaraskan baseline main ke 6a547b8; menutup Stage 8
 - Stage 8b: SMEP/SMAP secara eksplisit `[DEFER ke Stage 10]`; 8b-3 merupakan functional Ring 3 proof saja sampai hardening T10 tervalidasi.
 - Menambahkan acceptance fault-injection untuk rollback pada alokasi/mapping ke-N serta provenance fixture PE sintetis yang diregenerasi CI dan diverifikasi SHA-256.
 - Menetapkan Markdown repo sebagai satu-satunya sumber status konsolidasi; PDF dihasilkan dari Markdown.
-- Snapshot tetap `main @ 6a547b8`; PR #26 OPEN pada head `bd1b349`, docs-only. CI run #190 masih IN_PROGRESS pada saat snapshot; CI #188 hanya berlaku untuk head sebelumnya `a29dd1a`. Tidak ada klaim Stage 8b telah diimplementasikan.
+- Status PR/head dan hasil CI yang bersifat volatil dipindahkan ke `docs/REPO_STATUS_SNAPSHOT.md`. Tidak ada klaim Stage 8b telah diimplementasikan.
