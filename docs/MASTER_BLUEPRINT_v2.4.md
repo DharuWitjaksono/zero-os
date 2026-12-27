@@ -11,8 +11,8 @@ lang: "id-ID"
 **DOKUMEN INDUK TUNGGAL | 27 DESEMBER 2026**
 Peta arsitektur, status implementasi, kontrak teknis, gate validasi, dan rencana eksekusi ZERO OS.
 
-> **Repository status:** `DharuWitjaksono/zero-os`. Baseline `main`, merge PR, dan status CI terbaru mengikuti [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md); blueprint ini tidak membekukan hash `main` di header.
-> **Stage 8:** 8a `VALIDATED`; 8b-1 `HOST-TESTED` (PR #28 merged); 8b-2 `OPEN / HOLD MERGE` (PR #29; fix F-01 sudah dikomit, menunggu review); 8b-3 `NOT STARTED`; 8c `LOCKED`. Belum ada bukti PE loader QEMU/Ring 3.
+> **Repository status:** `DharuWitjaksono/zero-os`. Baseline `main`, merge PR, dan status CI terbaru mengikuti [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md); blueprint ini tidak membekukan hash `main` maupun status PR/CI yang bersifat volatil.
+> **Stage 8:** 8a `VALIDATED`; 8b-1 `HOST-TESTED`; 8b-2 `HOST-TESTED`; 8b-3 `NOT STARTED`; 8c `LOCKED`. Belum ada bukti PE loader QEMU/Ring 3.
 
 ## Otoritas status dan aturan membaca bukti
 
@@ -41,7 +41,7 @@ Blueprint ini adalah satu-satunya ringkasan status tahap 1-12 yang dipelihara. K
 - Perjelas posisi bit dan nilai pada Second-Level PTE; tambahkan jalur ACPI `IVRS` untuk AMD-Vi sebagai pekerjaan Stage 9.
 - Jadikan Markdown ini sebagai sumber status konsolidasi; PDF adalah hasil render, bukan dokumen yang diedit terpisah.
 
-> **POSISI TERVERIFIKASI - 27 DESEMBER 2026 / T1-T7 berstatus VALIDATED dalam cakupan CI/QEMU masing-masing; Stage 8a (parser PE32+ + kernel runtime self-test) VALIDATED. Stage 8b-1 telah merged melalui PR #28 dan berstatus HOST-TESTED (20/20 unit test `zero-pe`; belum ada PE-loader QEMU/Ring 3 proof). Stage 8b-2 masih OPEN melalui PR #29 dengan HOLD MERGE; commit koreksi F-01 sudah ada di branch dan menunggu review substansi. Stage 8b-3 belum dimulai. Stage 8c dan T9-T12 belum diimplementasikan/divalidasi. Lihat `docs/REPO_STATUS_SNAPSHOT.md` untuk baseline dan CI terbaru.**
+> **POSISI ARSITEKTUR - 27 DESEMBER 2026 / T1-T7 berstatus VALIDATED dalam cakupan CI/QEMU masing-masing; Stage 8a (parser PE32+ + kernel runtime self-test) VALIDATED. Stage 8b-1 (strict layout validator) dan Stage 8b-2 (pure `no_std` 4 KiB mapping plan) telah merged dan berstatus HOST-TESTED; belum ada PE-loader QEMU/Ring 3 proof. Stage 8b-3 belum dimulai. Stage 8c (8c-1 compiler-produced PE/import/reloc/minimal NTDLL → 8c-2 GPU/audio) dan T9-T12 belum diimplementasikan/divalidasi. Lihat `docs/REPO_STATUS_SNAPSHOT.md` untuk baseline `main`, PR, dan CI terbaru.**
 
 # 1. Pilar Arsitektur & Model B HBAS
 
@@ -91,10 +91,10 @@ Snapshot status repository pada 27 Desember 2026. VALIDATED selalu dibatasi pada
 | T5 | Network & drivers | Ring 0/QEMU; VirtIO-net, ARP/ICMP, DHCP/TCP scope. Bare-metal NIC, DNS/TLS, IOMMU terbuka. | VALIDATED (QEMU) |
 | T6 | Display, shell & OOBE | Bare-metal USB/OOBE d20e874, v0.6.1-baremetal, Rust 1.83.0. Touch/a11y/hotplug/DPI DEFER. | VALIDATED (scope) |
 | T7 | Native app ecosystem | 7a zero-abi; 7b sm lifecycle; 7c Rights/SHM; 7d monitor, term, settings, filer RO: 4/4. Closeout PR #21. | VALIDATED (4/4) |
-| T8 | Windows compatibility | 8a parser + kernel `pe_test` VALIDATED. 8b-1 strict layout validator merged via PR #28, HOST-TESTED (20/20 unit test `zero-pe`; belum ada PE-loader QEMU/Ring 3 proof). 8b-2 mapping plan OPEN di PR #29, HOLD MERGE; commit koreksi F-01 sudah ada dan menunggu review. 8b-3 NOT STARTED. 8c LOCKED. No Windows app execution delivered. | 8a VALIDATED / 8b-1 HOST-TESTED / 8b-2 HOLD MERGE / 8b-3 NOT STARTED |
-| T9 | Bare-metal drivers & IOMMU | Intel VT-d/AMD-Vi wajib aktif sebelum DMA Ring 3; MSI, hardware SMP logs, driver restart tests. | PLANNED |
+| T8 | Windows compatibility | 8a parser + kernel `pe_test` VALIDATED. 8b-1 strict layout validator dan 8b-2 pure `no_std` mapping plan telah merged, HOST-TESTED (belum ada PE-loader QEMU/Ring 3 proof). 8b-3 NOT STARTED. 8c LOCKED (`8c-1` compiler-produced PE/imports/relocations/minimal `NTDLL` & Console I/O → `8c-2` GPU 3D + audio). No Windows app execution delivered. | 8a VALIDATED / 8b-1,8b-2 HOST-TESTED / 8b-3 NOT STARTED |
+| T9 | Bare-metal drivers & IOMMU | Intel VT-d (`DMAR`) / AMD-Vi (`IVRS`) wajib aktif sebelum DMA Ring 3; fallback Ring 0 terisolasi jika BIOS/CPU target tanpa IOMMU; MSI, hardware SMP logs, driver restart tests. | PLANNED |
 | T10 | Security & clean-room gate | cargo-deny dan anti-cheat-check.sh ci aktif; Miri, IPC fuzzing, full TokenID/APL/ACL belum selesai. | PLANNED |
-| T11 | Daily-driver UI/UX (AURORA) | Compositor/WM matang dan Horizon Launcher; perlu validasi visual/runtimes penuh dan bukti screenshot + SHA-256. | PLANNED |
+| T11 | Daily-driver UI/UX (AURORA) | Compositor/WM matang dan Horizon Launcher; rubrik uji kuantitatif (frame-time budget, soak test memori, latensi input, crash-recovery compositor) + bukti screenshot & SHA-256. | PLANNED |
 | T12 | Installer, A/B update & 1.0 | Live USB aman, anti-GleamOS, A/B rollback, reproducible build, zstd -19, SHA-256. | PLANNED |
 
 > **CATATAN CAKUPAN / T1-T7 VALIDATED tidak menghapus utang yang secara eksplisit masih DEFER: bare-metal Rust 1.101.0 re-test, DMA/IOMMU, AHCI hardening, hardware NIC, serta accessibility/hotplug/DPI fisik. Lihat daftar DEFER pada bagian 9.**
@@ -131,11 +131,9 @@ Stage 7 closeout: PR #21 (bb6c91c), CI #174 / run 51947955914, 7/7 SUCCESS. Stat
 
 # 5. Stage 8b - strict PE32+ layout & minimal loader
 
-> **STATUS IMPLEMENTASI / 8b-1 `HOST-TESTED` — PR #28 MERGED.** Validator strict layout sudah masuk `main`; hasil pengujian yang tercatat adalah 20/20 unit test `zero-pe` lolos dan post-merge CI PR #28 7/7 SUCCESS. Cakupan ini adalah host test dan CI repository; belum merupakan bukti PE-loader QEMU atau eksekusi Ring 3.
+> **STATUS IMPLEMENTASI / 8b-1 `HOST-TESTED` & 8b-2 `HOST-TESTED` — MERGED.** Validator strict layout (`8b-1`) dan pure `no_std` 4 KiB mapping plan (`8b-2`) sudah masuk `main`. Cakupan ini adalah host test dan CI repository; belum merupakan bukti PE-loader QEMU atau eksekusi Ring 3.
 >
-> **8b-2 `OPEN / HOLD MERGE` — PR #29.** Mapping plan masih berada di PR terbuka. Commit koreksi F-01 sudah tercatat pada branch PR #29. Merge tetap ditahan sampai perubahan pada head terbaru ditinjau dan hasil koreksinya diverifikasi; CI hijau tidak menggantikan review substansi.
->
-> **8b-3 `NOT STARTED`.** Integrasi PMM/VMM, pemetaan aktual, rollback transaksional, dan bukti eksekusi Ring 3 belum dimulai. PR #26 tetap menjadi sumber spesifikasi Stage 8b (docs-only). CI dokumentasi maupun host test bukan validasi loader runtime. Baseline dan status workflow terbaru dicatat di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md).
+> **8b-3 `NOT STARTED`.** Integrasi PMM/VMM, pemetaan aktual, rollback transaksional, dan bukti eksekusi Ring 3 belum dimulai. [`docs/stage-08b-pe-loader-spec.md`](stage-08b-pe-loader-spec.md) tetap menjadi sumber spesifikasi Stage 8b. CI dokumentasi maupun host test bukan validasi loader runtime. Baseline, PR, dan status workflow terbaru dicatat di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md).
 
 Rancangan membatasi executable pertama pada satu x86_64 PE32+ Console image fixed-base, no imports, no relocations, no TLS, dengan target eksekusi Ring 3. Ini bukan general-purpose Windows loader.
 
@@ -245,7 +243,8 @@ Catatan implementasi: vmm::unmap_4k mengembalikan physical address lama tetapi t
 - NVMe: SQE 64 B align(64), CQE 16 B align(16); doorbell MMIO offset `0x1000 + (2 * qid) * (4 << cap_dstrd)`; tulis SQE -> fence(Release) -> write_volatile. Jangan membuat &T/&mut T ke MMIO/DMA.
 - HIPC SPSC SHM: header 16 B #[repr(C)], len <= 240 untuk zona 0x100, zero-out tail; ring align(4096), head/tail AtomicU32 cache-line-separated align(64), kapasitas power-of-two, Release/Acquire.
 - Restartability: sm mencabut capability lama dan respawn driver crash tanpa reboot; anti-crash-loop menahan restart jika hidup <60 detik; kuota RAM/CPU per service.
-Exit criteria T9: stabil pada >=2 profil hardware/VM (-smp 2+); kill satu driver non-kritis secara manual -> restart bersih otomatis.
+- Fallback gate IOMMU (BIOS/CPU tanpa VT-d/AMD-Vi aktif): jika pemeriksaan ACPI `DMAR`/`IVRS` atau aktivasi hardware gagal, driver DMA wajib tetap di Ring 0 / mode read-only terisolasi dan **dilarang** dipromosikan ke Ring 3.
+Exit criteria T9: stabil pada >=2 profil hardware/VM (-smp 2+); kill satu driver non-kritis secara manual -> restart bersih otomatis; bukti fail-closed untuk jalur tanpa IOMMU.
 
 # 8. Tahap 10-12 - Security, AURORA OS & safe installer
 
@@ -265,13 +264,14 @@ Exit criteria T9: stabil pada >=2 profil hardware/VM (-smp 2+); kill satu driver
 - Horizon Launcher: Alt+Space, keyboard wraparound, Game Mode; Files/Settings/Terminal/Editor sebagai aplikasi sistem.
 - GOP framebuffer panic screen non-serial. Tolak WebView, ArkTS/ArkUI, Everything IPC, VCRUNTIME140.dll, dan GPLv3 binary.
 - Stage 6 bare-metal gate tervalidasi pada v0.6.1-baremetal (minimal + desktop-live/OOBE/workspace switching); touch, screen reader, hotplug, DPI fisik masih belum diuji.
+- Exit criteria kuantitatif T11: target frame-time stabil (<= 16,6 ms / 60 Hz atau anggaran yang didokumentasikan pada profil uji), soak test kebocoran memori compositor (nol pertumbuhan `pmm.free_frames()` drift setelah siklus buka/tutup window berulang), uji latensi input keyboard/pointer, serta simulasi crash-recovery compositor ke fallback solid `E0–E4` tanpa kernel panic.
 
 ## 8.3 Tahap 12 - Safe installer, A/B update & 1.0
 
 - Anti-GleamOS: tidak boleh ada installer no-USB yang menyentuh SSD Windows utama (ADATA SU650 256 GB atau disk sistem aktif).
 - Wajib Live USB ISO, enumerasi disk dengan serial + ukuran, konfirmasi ganda, dan mode dry-run sebelum perubahan disk.
 - BootManifestHeader 64 B + Ed25519 signature 64 B; magic `b"ZEROBOOT"`, slot A/B, boot_attempts_left kembali ke 3 hanya setelah boot sehat.
-- Ekspansi compatibility: S8b strict layout/minimal loader, lalu S8c GPU 3D + audio. Anti-cheat dan DRM kernel-level tidak didukung pada target 1.0.
+- Ekspansi compatibility: `8b` strict layout/mapping plan/minimal synthetic loader -> `8c-1` compiler-produced PE32+ (relocations, import table, minimal `NTDLL` / Win32 Console I/O) -> `8c-2` GPU 3D + audio. Anti-cheat dan DRM kernel-level tidak didukung pada target 1.0.
 
 # 9. Referensi kontrak data & layout
 
@@ -296,7 +296,7 @@ Nilai berikut merekam kontrak/layout target. Nilai-nilai ini adalah desain atau 
 | Bare-metal USB smoke test pada Rust 1.101.0 | DEFER | Bukti bare-metal terakhir T6, v0.6.1-baremetal, Rust 1.83.0; re-test pinned toolchain belum dilakukan. |
 | zero-filer write, FAT32 write, AHCI write, SHM 4096 B | DEFER | Stage 7d filer tetap read-only; power-cut test diperlukan sebelum write scope. |
 | AHCI/NVMe/VirtIO-net ke Ring 3 | DEFER | Wajib menunggu Stage 9 IOMMU aktif dan tervalidasi. |
-| PE strict layout / mapping plan / loader | PARTIAL: 8b-1 `HOST-TESTED`; 8b-2 `OPEN / HOLD MERGE`; 8b-3 `NOT STARTED` | 8b-1 merged melalui PR #28; 20/20 host unit test `zero-pe`, tanpa bukti PE-loader QEMU/Ring 3. 8b-2 masih PR #29; commit koreksi F-01 sudah ada di branch dan menunggu review. 8b-3 belum dimulai. SMEP/SMAP deferred T10; rollback fault injection + fixture provenance wajib di 8b-3. |
+| PE strict layout / mapping plan / loader | PARTIAL: 8b-1 `HOST-TESTED`; 8b-2 `HOST-TESTED`; 8b-3 `NOT STARTED` | 8b-1 & 8b-2 merged (host tests lulus; belum ada bukti PE-loader QEMU/Ring 3). 8b-3 belum dimulai; SMEP/SMAP deferred T10; rollback fault injection + fixture provenance wajib di 8b-3. `8c-1` (compiler-produced PE/imports/relocations/minimal `NTDLL`) wajib selesai sebelum `8c-2` (GPU/audio). |
 | proptest stable, cargo-deny lokal | DEFER | CI cargo-deny aktif; verifikasi lokal/proptest stable belum selesai. |
 | SMEP/SMAP per-CPU CPUID/CR4 + audited STAC/CLAC user-access policy | DEFER (Stage 10) | QEMU `qemu64` CI tidak meminta/mencatat fitur; dukungan dan aktivasi belum diverifikasi. Stage 8b-3 hanya functional Ring 3 proof. |
 | pcid -> sm; max_restarts -> Failed; AHCI root_cluster < 2 | DEFER | Utang Stage 7 tercatat di todo/stage-07-native-apps.md. |
@@ -369,3 +369,4 @@ v2.3 (27 Desember 2026): menyelaraskan baseline main ke 6a547b8; menutup Stage 8
 - Status PR/head dan hasil CI yang bersifat volatil dipindahkan ke `docs/REPO_STATUS_SNAPSHOT.md`. Tidak ada klaim Stage 8b telah diimplementasikan.
 - Sinkronisasi lanjutan 27 Desember 2026: PR #27, #28, #30, dan #31 telah merged. Stage 8b-1 berstatus HOST-TESTED (20/20 host unit test; belum ada PE-loader QEMU/Ring 3 proof). Status 8b-2 diperbarui: koreksi F-01 telah dikomit pada branch PR #29 dan menunggu review; 8b-3 NOT STARTED. PDF reproducibility tetap `[DEFER]` karena `docs/build/` dan toolchain render belum tersedia.
 - Sinkronisasi 27 Desember 2026 berikutnya: PR #32 (klarifikasi kontrak layout section) merged. Stage 8b-2 tetap OPEN / HOLD MERGE sampai review substansi pada head terbaru selesai. Snapshot operasional bertanggal dan SOP administrasi dipisahkan dari status arsitektur agar perubahan PR/CI tidak memaksa pembaruan blueprint setiap kali ada push.
+- Sinkronisasi roadmap 27 Desember 2026: menghapus status PR/CI volatil dari badan blueprint (seluruhnya kini terpusat di `docs/REPO_STATUS_SNAPSHOT.md`); memperbarui Stage 8b-2 ke `HOST-TESTED`; memecah `8c` menjadi `8c-1` (compiler-produced PE32+, relocations, import table, minimal `NTDLL`/Console I/O) dan `8c-2` (GPU 3D + audio); menambahkan fallback gate IOMMU `T9` dan exit criteria kuantitatif `T11`.
