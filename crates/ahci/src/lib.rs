@@ -625,7 +625,6 @@ mod tests {
 
         sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
         sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
-        sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
         let e2 = 446 + 16;
         sector[e2] = 0x00;
         sector[e2 + 4] = 0x83;
