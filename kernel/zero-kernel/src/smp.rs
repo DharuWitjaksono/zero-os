@@ -272,6 +272,25 @@ pub unsafe fn bring_up_aps(
     crate::fb::checkpoint(5, "04.2 IPI");
 
     let total_madt = madt.local_apic_count.min(percpu::MAX_CPUS);
+    let mut bsp_seen = false;
+    for (idx, &apic_id) in madt.local_apic_ids.iter().take(total_madt).enumerate() {
+        if apic_id == bsp_apic_id {
+            if bsp_seen {
+                panic!("MADT contains duplicate BSP Local APIC ID {}", bsp_apic_id);
+            }
+            bsp_seen = true;
+        }
+        if madt.local_apic_ids[..idx].contains(&apic_id) {
+            panic!("MADT contains duplicate Local APIC ID {}", apic_id);
+        }
+    }
+    if !bsp_seen {
+        panic!(
+            "BSP Local APIC ID {} is absent from the first {} MADT processor entries",
+            bsp_apic_id, total_madt
+        );
+    }
+
     let mut online_cpus = 1usize;
     let mut expected_mask = 1u64; // bit 0 for BSP
 
