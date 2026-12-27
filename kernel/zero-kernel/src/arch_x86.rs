@@ -93,6 +93,7 @@ zero_exc_stub_\vec:
     mov rcx, [rsp + 32]
 1:
     and rsp, -16
+    cld
     call zero_exception_handler
 .endm
 
@@ -109,6 +110,7 @@ zero_exc_stub_\vec:
     mov rcx, [rsp + 32]
 1:
     and rsp, -16
+    cld
     call zero_exception_handler
 .endm
 
@@ -204,6 +206,7 @@ zero_timer_irq_stub:
     and rsp, -16
     sub rsp, 16
     mov [rsp], rax
+    cld
     call zero_timer_irq_handler
     mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
@@ -240,6 +243,7 @@ zero_tlb_ipi_stub:
     and rsp, -16
     sub rsp, 16
     mov [rsp], rax
+    cld
     call zero_tlb_ipi_handler
     mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
@@ -280,6 +284,7 @@ zero_lapic_timer_stub:
     and rsp, -16
     sub rsp, 16
     mov [rsp], rax
+    cld
     call zero_lapic_timer_handler
     mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
@@ -309,6 +314,8 @@ zero_pf_stub:
     mov rsi, cr2
     mov rdx, [rsp + 8]
     and rsp, -16
+    // Interrupt gates do not clear DF; restore the SysV ABI requirement before Rust.
+    cld
     call zero_pf_handler
 
 .global zero_spurious_irq7_stub
@@ -383,6 +390,7 @@ zero_keyboard_irq_stub:
     and rsp, -16
     sub rsp, 16
     mov [rsp], rax
+    cld
     call zero_keyboard_irq_handler
     mov rsp, [rsp]
     test qword ptr [rsp + 80], 3
