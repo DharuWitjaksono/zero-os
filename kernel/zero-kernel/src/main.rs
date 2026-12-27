@@ -166,8 +166,6 @@ fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize)
         .checked_add(byte_len)
         .expect("MMIO range overflow");
     assert!(phys_start != 0 && byte_len != 0 && phys_end <= DIRECT_MAP_BYTES);
-    let first_page = phys_start & !(PAGE_SIZE - 1);
-    let last_page = (phys_end + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
     // SAFETY: This runs after the BSP enables the kernel page tables and reads the active CR3.
     let pml4_phys = unsafe { read_cr3() & ADDR_MASK };
     let mut pmm = PMM.lock();
@@ -197,18 +195,10 @@ fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize)
     }
     drop(pmm);
 
-    let mut page = first_page;
-    while page < last_page {
-        for virt in [page, HIGHER_HALF_OFFSET + page] {
-            if remote_aps != 0 {
-                // SAFETY: The MMIO page table changes are already visible to every cloned kernel
-                // PML4; the IPI handler only invalidates this address and acknowledges the shootdown.
-                unsafe { arch_x86::trigger_tlb_shootdown(virt, remote_aps) }
-                    .expect("MMIO TLB shootdown failed");
-            }
-        }
-        page += PAGE_SIZE;
-    }
+    // SAFETY: Early boot keeps every AP parked in its interrupt-enabled HLT loop, and the
+    // MMIO device paths remain unused until this full cache/TLB barrier completes.
+    unsafe { arch_x86::trigger_mmio_cache_tlb_shootdown(remote_aps) }
+        .expect("MMIO cache/TLB shootdown failed");
 }
 
 #[inline]
@@ -478,6 +468,9 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                 &mut p2v,
             )
             .expect("failed to set framebuffer uncached memory type");
+            // SAFETY: BSP is the only online CPU at this point; no framebuffer access occurs
+            // until the WB cache lines and stale translations have been flushed.
+            arch_x86::flush_local_cache_and_tlb();
         }
         let active_cr3 = read_cr3() & ADDR_MASK;
         assert_eq!(active_cr3, pml4_phys);
