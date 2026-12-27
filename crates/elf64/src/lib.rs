@@ -65,8 +65,8 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
     if ehdr.e_ident[0..4] != ELF_MAGIC {
         return Err("ERR: Invalid ELF64 magic");
     }
-    if ehdr.e_ident[4] != ELFCLASS64 || ehdr.e_ident[5] != ELFDATA2LSB {
-        return Err("ERR: Unsupported ELF class or endianness");
+    if ehdr.e_ident[4] != ELFCLASS64 || ehdr.e_ident[5] != ELFDATA2LSB || ehdr.e_ident[6] != 1 {
+        return Err("ERR: Unsupported ELF class, endianness, or version");
     }
     if ehdr.e_ehsize as usize != size_of::<Elf64Ehdr>() {
         return Err("ERR: Invalid ELF64 e_ehsize");
@@ -81,10 +81,11 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
         return Err("ERR: Invalid ELF program header table");
     }
 
+    let ph_off = usize::try_from(ehdr.e_phoff).map_err(|_| "ERR: Program header offset overflow")?;
     let ph_total = (ehdr.e_phentsize as usize)
         .checked_mul(ehdr.e_phnum as usize)
         .ok_or("ERR: Program header size overflow")?;
-    let ph_end = (ehdr.e_phoff as usize)
+    let ph_end = ph_off
         .checked_add(ph_total)
         .ok_or("ERR: Program header offset overflow")?;
     if ph_end > elf_bytes.len() {
@@ -97,7 +98,7 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
     let mut total_alloc_bytes = 0u64;
 
     for i in 0..(ehdr.e_phnum as usize) {
-        let off = (ehdr.e_phoff as usize) + i * (ehdr.e_phentsize as usize);
+        let off = ph_off + i * (ehdr.e_phentsize as usize);
         let phdr: Elf64Phdr = read_struct_unaligned(elf_bytes, off).ok_or("ERR: Truncated PHDR")?;
         if phdr.p_type != PT_LOAD {
             continue;
@@ -111,8 +112,12 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
         if phdr.p_filesz > phdr.p_memsz {
             return Err("ERR: ELF p_filesz > p_memsz");
         }
-        let file_end = (phdr.p_offset as usize)
-            .checked_add(phdr.p_filesz as usize)
+        let seg_file_off =
+            usize::try_from(phdr.p_offset).map_err(|_| "ERR: ELF segment file offset overflow")?;
+        let seg_filesz =
+            usize::try_from(phdr.p_filesz).map_err(|_| "ERR: ELF segment file size overflow")?;
+        let file_end = seg_file_off
+            .checked_add(seg_filesz)
             .ok_or("ERR: ELF segment file offset overflow")?;
         if file_end > elf_bytes.len() {
             return Err("ERR: ELF segment exceeds file bounds");
@@ -152,7 +157,12 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
         ranges[load_count] = (phdr.p_vaddr, page_end);
         load_count += 1;
 
-        if (phdr.p_flags & PF_X) != 0 && ehdr.e_entry >= phdr.p_vaddr && ehdr.e_entry < vaddr_end {
+        let file_vaddr_end = phdr
+            .p_vaddr
+            .checked_add(phdr.p_filesz)
+            .ok_or("ERR: ELF virtual address overflow")?;
+        if (phdr.p_flags & PF_X) != 0 && ehdr.e_entry >= phdr.p_vaddr && ehdr.e_entry < file_vaddr_end
+        {
             entry_in_exec_segment = true;
         }
     }
@@ -341,6 +351,38 @@ mod tests {
         assert_eq!(
             validate_elf(&img),
             Err("ERR: ELF entry point not in executable PT_LOAD")
+        );
+    }
+
+    #[test]
+    fn bad_ident_version_rejected() {
+        let mut img = make_valid_image();
+        img[6] = 2; // corrupt EI_VERSION (must be EV_CURRENT = 1)
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: Unsupported ELF class, endianness, or version")
+        );
+    }
+
+    #[test]
+    fn entry_in_bss_rejected() {
+        let mut img = make_valid_image();
+        // Segment has p_vaddr=0x20_0000, p_filesz=512 (0x200), p_memsz=4096 (0x1000).
+        // Point e_entry at 0x20_0200 (inside .bss tail, outside p_filesz).
+        img[24..32].copy_from_slice(&0x20_0200u64.to_le_bytes());
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: ELF entry point not in executable PT_LOAD")
+        );
+    }
+
+    #[test]
+    fn phoff_overflow_rejected() {
+        let mut img = make_valid_image();
+        img[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: Program header offset overflow")
         );
     }
 }

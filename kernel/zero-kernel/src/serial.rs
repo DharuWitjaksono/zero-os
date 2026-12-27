@@ -26,7 +26,7 @@ impl SerialPort {
             outb(COM1 + 1, 0x00); // 38400 baud (hi)
             outb(COM1 + 3, 0x03); // 8N1
             outb(COM1 + 2, 0xC7); // Enable FIFO
-            outb(COM1 + 4, 0x0B); // IRQs enabled, RTS/DSR set
+            outb(COM1 + 4, 0x0B); // OUT2 (IRQ enable), RTS, DTR set
         }
     }
 
