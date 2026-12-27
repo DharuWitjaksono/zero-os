@@ -833,9 +833,9 @@ mod tests {
         fat16[16] = 3;
         assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
 
-        // Cluster size is limited to 128 sectors (64 KiB).
+        // Zero sectors per cluster is invalid.
         fat16[16] = 2;
-        fat16[13] = 256u16 as u8; // wraps to zero, also invalid
+        fat16[13] = 0;
         assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
     }
 
