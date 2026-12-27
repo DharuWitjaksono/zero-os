@@ -258,8 +258,6 @@ impl<'a> Pe32PlusHeader<'a> {
     }
 }
 
-
-
 /// Lower bound (inclusive) of the Stage 8b user virtual-address window.
 pub const USER_MIN_VA: u64 = 0x0000_0080_0000_0000;
 /// Upper bound (exclusive) of the Stage 8b user virtual-address window.
@@ -341,8 +339,7 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
 
     // Recompute the complete section-table end using checked offsets rather
     // than assuming the parsed slice's location or using unchecked arithmetic.
-    let e_lfanew = read_u32_le(buf, E_LFANEW_OFFSET)
-        .map_err(StrictLayoutError::Parse)? as usize;
+    let e_lfanew = read_u32_le(buf, E_LFANEW_OFFSET).map_err(StrictLayoutError::Parse)? as usize;
     let coff_off = e_lfanew
         .checked_add(PE_SIGNATURE.len())
         .ok_or(StrictLayoutError::ArithmeticOverflow)?;
@@ -402,8 +399,7 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
         let size_offset = entry_offset
             .checked_add(4)
             .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-        let virtual_address =
-            read_u32_le(buf, entry_offset).map_err(StrictLayoutError::Parse)?;
+        let virtual_address = read_u32_le(buf, entry_offset).map_err(StrictLayoutError::Parse)?;
         let size = read_u32_le(buf, size_offset).map_err(StrictLayoutError::Parse)?;
         if virtual_address != 0 || size != 0 {
             return Err(StrictLayoutError::DataDirectoryNotEmpty { index });
@@ -417,9 +413,9 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
     let entry_point = u64::from(header.entry_point_rva);
 
     for index in 0..(header.number_of_sections as usize) {
-        let section = header.section(index).ok_or(StrictLayoutError::Parse(
-            PeError::SectionTableOutOfBounds,
-        ))?;
+        let section = header
+            .section(index)
+            .ok_or(StrictLayoutError::Parse(PeError::SectionTableOutOfBounds))?;
         let virtual_start = u64::from(section.virtual_address);
 
         if section.virtual_address % header.section_alignment != 0 {
@@ -478,9 +474,9 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
             // Raw-file overlap is independent of virtual overlap and is
             // checked against every earlier non-empty raw interval.
             for previous_index in 0..index {
-                let previous_section = header.section(previous_index).ok_or(
-                    StrictLayoutError::Parse(PeError::SectionTableOutOfBounds),
-                )?;
+                let previous_section = header
+                    .section(previous_index)
+                    .ok_or(StrictLayoutError::Parse(PeError::SectionTableOutOfBounds))?;
                 if previous_section.size_of_raw_data == 0 {
                     continue;
                 }
@@ -514,259 +510,6 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
 }
 
 
-
-/// Lower bound (inclusive) of the Stage 8b user virtual-address window.
-pub const USER_MIN_VA: u64 = 0x0000_0080_0000_0000;
-/// Upper bound (exclusive) of the Stage 8b user virtual-address window.
-pub const USER_MAX_VA: u64 = 0x0000_8000_0000_0000;
-/// Required PE image-base alignment (64 KiB).
-pub const IMAGE_BASE_ALIGNMENT: u64 = 0x1_0000;
-pub const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
-pub const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
-
-/// Errors produced by the independent Stage 8b strict-layout gate.
-///
-/// Parse preserves the original Stage 8a parser error without changing the
-/// parser's behavior or adding Stage 8b constraints to Pe32PlusHeader::parse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StrictLayoutError {
-    Parse(PeError),
-    ArithmeticOverflow,
-    ImageBaseUnaligned,
-    ImageRangeOutsideUserSpace,
-    FileAlignmentInvalid,
-    SectionAlignmentInvalid,
-    SizeOfImageZero,
-    SizeOfImageUnaligned,
-    SizeOfImageTooSmall,
-    SizeOfHeadersZero,
-    SizeOfHeadersUnaligned,
-    SizeOfHeadersBeforeSectionTable,
-    SizeOfHeadersOutOfBounds,
-    SizeOfHeadersExceedsImage,
-    SectionVirtualAddressUnaligned { index: usize },
-    SectionVirtualAddressNotAscending { index: usize },
-    SectionVirtualOverlap { index: usize },
-    SectionRawDataOutOfBounds { index: usize },
-    SectionRawDataOverlap { first: usize, second: usize },
-    WritableExecutableSection { index: usize },
-    InvalidSectionPermissions { index: usize },
-    DataDirectoryCountTooSmall,
-    DataDirectoryNotEmpty { index: usize },
-    EntryPointNotInExecutableSection,
-}
-
-/// Validate the constrained Stage 8b PE32+ executable profile.
-///
-/// This is deliberately separate from Pe32PlusHeader::parse: callers that
-/// only need the Stage 8a read-only parser retain its original acceptance
-/// behavior. The input is parsed again here so the header metadata and raw
-/// directory bytes always come from the same untrusted buffer.
-pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
-    let header = Pe32PlusHeader::parse(buf).map_err(StrictLayoutError::Parse)?;
-
-    if header.image_base & (IMAGE_BASE_ALIGNMENT - 1) != 0 {
-        return Err(StrictLayoutError::ImageBaseUnaligned);
-    }
-    let image_end = header
-        .image_base
-        .checked_add(u64::from(header.size_of_image))
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    if header.image_base < USER_MIN_VA
-        || header.image_base >= USER_MAX_VA
-        || image_end > USER_MAX_VA
-    {
-        return Err(StrictLayoutError::ImageRangeOutsideUserSpace);
-    }
-
-    let file_alignment = header.file_alignment;
-    if !(512..=65_536).contains(&file_alignment) || !file_alignment.is_power_of_two() {
-        return Err(StrictLayoutError::FileAlignmentInvalid);
-    }
-    if header.section_alignment != 4096 {
-        return Err(StrictLayoutError::SectionAlignmentInvalid);
-    }
-
-    if header.size_of_image == 0 {
-        return Err(StrictLayoutError::SizeOfImageZero);
-    }
-    if header.size_of_image % header.section_alignment != 0 {
-        return Err(StrictLayoutError::SizeOfImageUnaligned);
-    }
-
-    // Recompute the complete section-table end using checked offsets rather
-    // than assuming the parsed slice's location or using unchecked arithmetic.
-    let e_lfanew = read_u32_le(buf, E_LFANEW_OFFSET)
-        .map_err(StrictLayoutError::Parse)? as usize;
-    let coff_off = e_lfanew
-        .checked_add(PE_SIGNATURE.len())
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    let opt_off = coff_off
-        .checked_add(COFF_HEADER_LEN)
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    let optional_header_size = read_u16_le(
-        buf,
-        coff_off
-            .checked_add(16)
-            .ok_or(StrictLayoutError::ArithmeticOverflow)?,
-    )
-    .map_err(StrictLayoutError::Parse)? as usize;
-    let optional_header_end = opt_off
-        .checked_add(optional_header_size)
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    let section_table_len = (header.number_of_sections as usize)
-        .checked_mul(SECTION_HEADER_LEN)
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    let section_table_end = optional_header_end
-        .checked_add(section_table_len)
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    if section_table_end > buf.len() {
-        return Err(StrictLayoutError::Parse(PeError::SectionTableOutOfBounds));
-    }
-
-    if header.size_of_headers == 0 {
-        return Err(StrictLayoutError::SizeOfHeadersZero);
-    }
-    if header.size_of_headers % file_alignment != 0 {
-        return Err(StrictLayoutError::SizeOfHeadersUnaligned);
-    }
-    if (header.size_of_headers as usize) < section_table_end {
-        return Err(StrictLayoutError::SizeOfHeadersBeforeSectionTable);
-    }
-    if (header.size_of_headers as usize) > buf.len() {
-        return Err(StrictLayoutError::SizeOfHeadersOutOfBounds);
-    }
-    if header.size_of_headers > header.size_of_image {
-        return Err(StrictLayoutError::SizeOfHeadersExceedsImage);
-    }
-
-    // NumberOfRvaAndSizes must make the TLS entry inspectable. Read the raw
-    // directory pairs directly: Stage 8a intentionally folds half-zero Import
-    // entries into None, which is not sufficient for this strict profile.
-    if header.number_of_rva_and_sizes <= 9 {
-        return Err(StrictLayoutError::DataDirectoryCountTooSmall);
-    }
-    let directory_base = opt_off
-        .checked_add(PE32_PLUS_OPT_MIN_LEN)
-        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-    for index in [1usize, 5usize, 9usize] {
-        let entry_offset = index
-            .checked_mul(DATA_DIR_ENTRY_LEN)
-            .and_then(|offset| directory_base.checked_add(offset))
-            .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-        let size_offset = entry_offset
-            .checked_add(4)
-            .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-        let virtual_address =
-            read_u32_le(buf, entry_offset).map_err(StrictLayoutError::Parse)?;
-        let size = read_u32_le(buf, size_offset).map_err(StrictLayoutError::Parse)?;
-        if virtual_address != 0 || size != 0 {
-            return Err(StrictLayoutError::DataDirectoryNotEmpty { index });
-        }
-    }
-
-    let mut previous_virtual_address: Option<u32> = None;
-    let mut previous_virtual_end = 0u64;
-    let mut maximum_virtual_end = 0u64;
-    let mut entry_point_in_valid_executable_section = false;
-    let entry_point = u64::from(header.entry_point_rva);
-
-    for index in 0..(header.number_of_sections as usize) {
-        let section = header.section(index).ok_or(StrictLayoutError::Parse(
-            PeError::SectionTableOutOfBounds,
-        ))?;
-        let virtual_start = u64::from(section.virtual_address);
-
-        if section.virtual_address % header.section_alignment != 0 {
-            return Err(StrictLayoutError::SectionVirtualAddressUnaligned { index });
-        }
-        if let Some(previous) = previous_virtual_address {
-            if section.virtual_address <= previous {
-                return Err(StrictLayoutError::SectionVirtualAddressNotAscending { index });
-            }
-            if virtual_start < previous_virtual_end {
-                return Err(StrictLayoutError::SectionVirtualOverlap { index });
-            }
-        }
-
-        let virtual_extent = u64::from(section.virtual_size.max(section.size_of_raw_data));
-        let virtual_end = virtual_start
-            .checked_add(virtual_extent)
-            .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-        if virtual_end > maximum_virtual_end {
-            maximum_virtual_end = virtual_end;
-        }
-        previous_virtual_address = Some(section.virtual_address);
-        previous_virtual_end = virtual_end;
-
-        let permissions = section.characteristics
-            & (IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE);
-        if permissions == (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE) {
-            return Err(StrictLayoutError::WritableExecutableSection { index });
-        }
-        let read_only_executable = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
-        let read_only_non_executable = IMAGE_SCN_MEM_READ;
-        let read_write_non_executable = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
-        if permissions != read_only_executable
-            && permissions != read_only_non_executable
-            && permissions != read_write_non_executable
-        {
-            return Err(StrictLayoutError::InvalidSectionPermissions { index });
-        }
-
-        if permissions == read_only_executable
-            && entry_point >= virtual_start
-            && entry_point < virtual_end
-        {
-            entry_point_in_valid_executable_section = true;
-        }
-
-        if section.size_of_raw_data > 0 {
-            let raw_start = section.pointer_to_raw_data as usize;
-            let raw_end = raw_start
-                .checked_add(section.size_of_raw_data as usize)
-                .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-            if raw_end > buf.len() {
-                return Err(StrictLayoutError::SectionRawDataOutOfBounds { index });
-            }
-
-            // Raw-file overlap is independent of virtual overlap and is
-            // checked against every earlier non-empty raw interval.
-            for previous_index in 0..index {
-                let previous_section = header.section(previous_index).ok_or(
-                    StrictLayoutError::Parse(PeError::SectionTableOutOfBounds),
-                )?;
-                if previous_section.size_of_raw_data == 0 {
-                    continue;
-                }
-                let previous_raw_start = previous_section.pointer_to_raw_data as usize;
-                let previous_raw_end = previous_raw_start
-                    .checked_add(previous_section.size_of_raw_data as usize)
-                    .ok_or(StrictLayoutError::ArithmeticOverflow)?;
-                if previous_raw_end > buf.len() {
-                    return Err(StrictLayoutError::SectionRawDataOutOfBounds {
-                        index: previous_index,
-                    });
-                }
-                if raw_start < previous_raw_end && previous_raw_start < raw_end {
-                    return Err(StrictLayoutError::SectionRawDataOverlap {
-                        first: previous_index,
-                        second: index,
-                    });
-                }
-            }
-        }
-    }
-
-    if maximum_virtual_end > u64::from(header.size_of_image) {
-        return Err(StrictLayoutError::SizeOfImageTooSmall);
-    }
-    if !entry_point_in_valid_executable_section {
-        return Err(StrictLayoutError::EntryPointNotInExecutableSection);
-    }
-
-    Ok(())
-}
 
 fn parse_section_at(table: &[u8], index: usize) -> Result<SectionHeader, PeError> {
     let off = index
@@ -1106,7 +849,11 @@ mod tests {
     #[test]
     fn stage8b_rejects_image_base_alignment_range_and_overflow() {
         let mut buf = stage8b_fixture();
-        write_u64(&mut buf, OPT_OFF + 24, USER_MIN_VA + IMAGE_BASE_ALIGNMENT + 1);
+        write_u64(
+            &mut buf,
+            OPT_OFF + 24,
+            USER_MIN_VA + IMAGE_BASE_ALIGNMENT + 1,
+        );
         assert_eq!(
             validate_stage8b_layout(&buf),
             Err(StrictLayoutError::ImageBaseUnaligned)
@@ -1236,7 +983,11 @@ mod tests {
     #[test]
     fn stage8b_rejects_section_order_alignment_and_raw_overlap() {
         let mut reversed = build_valid_pe(&[(bss_section(), 1), (text_section(), 0)]);
-        write_u64(&mut reversed, OPT_OFF + 24, USER_MIN_VA + IMAGE_BASE_ALIGNMENT);
+        write_u64(
+            &mut reversed,
+            OPT_OFF + 24,
+            USER_MIN_VA + IMAGE_BASE_ALIGNMENT,
+        );
         assert_eq!(
             validate_stage8b_layout(&reversed),
             Err(StrictLayoutError::SectionVirtualAddressNotAscending { index: 1 })
@@ -1326,5 +1077,4 @@ mod tests {
             ))
         );
     }
-
 }
