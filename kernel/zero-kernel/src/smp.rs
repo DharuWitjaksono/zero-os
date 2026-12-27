@@ -316,10 +316,13 @@ pub unsafe fn bring_up_aps(
                 apic_id
             );
         }
-        if AP_READY.load(Ordering::Acquire) {
-            online_cpus += 1;
-            expected_mask |= 1u64 << cpu_id;
+        if !AP_READY.load(Ordering::Acquire) {
+            // Do not reuse the shared trampoline mailbox for another AP: a late AP could
+            // otherwise consume the next CPU's stack/ID and falsely satisfy AP_READY.
+            panic!("AP {} failed to reach ready state before startup timeout", apic_id);
         }
+        online_cpus += 1;
+        expected_mask |= 1u64 << cpu_id;
     }
 
     // BSP participates in the same contended atomic + Spinlock workload.
