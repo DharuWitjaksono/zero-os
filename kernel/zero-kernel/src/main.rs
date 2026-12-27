@@ -38,7 +38,7 @@ use vmm::{
     HUGE_PAGE_2M_SIZE,
 };
 
-// 16_384 * 64 frames * 4 KiB = 4 GiB physical RAM coverage (256 KiB total in .bss).
+// 16_384 * 64 frames * 4 KiB = 4 GiB physical RAM coverage (384 KiB for three bitmaps in .bss).
 static PMM: Spinlock<BitmapPmm<16_384>> = Spinlock::new(BitmapPmm::new());
 
 const HIGHER_HALF_OFFSET: u64 = 0xFFFF_8000_0000_0000;
