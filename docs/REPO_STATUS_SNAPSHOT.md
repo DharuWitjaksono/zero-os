@@ -13,7 +13,7 @@
 | Required CI | Seven contexts: `rust-checks` and six `rg01-qemu-matrix` combinations (1/2/4 CPUs × 1024M/2048M). |
 | Branch lifecycle settings | `delete_branch_on_merge=false`; `allow_update_branch=false`. These settings explain why merged branches persist and open PR branches are not automatically updated from base. |
 | Review requirement | `required_approving_review_count = 0`; the ruleset enforces CI but does not require an approval review. |
-| Current post-merge CI | Run #215 / `52116003476`, `push` on the exact `main` SHA above: `IN_PROGRESS` at last observation (`rust-checks` still running; QEMU matrix jobs had not started). |
+| Post-merge CI for PR #32 | Run #215 / `52116003476`, `push` on the exact `main` SHA above: `SUCCESS` 7/7 (all seven required jobs completed successfully). |
 | Previous completed main CI | Run #210 / `52105584945`, `SUCCESS` 7/7 on the prior main commit `031ec340ea1a4cca80f384c6dfb11227b61e03b0`. This is not the post-merge result for PR #32. |
 
 ## Recently merged PRs
