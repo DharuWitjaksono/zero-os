@@ -559,6 +559,9 @@ where
     if !pml4e.is_present() {
         return Err(VmmError::NotMapped);
     }
+    if pml4e.is_huge() {
+        return Err(VmmError::HugePageEncountered);
+    }
 
     let pdpt = &*phys_to_virt(pml4e.phys_addr());
     let pdpte = pdpt.entries[pdpt_index(virt)];
