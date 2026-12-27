@@ -51,6 +51,7 @@ pub enum MappingPlanError {
     ArithmeticOverflow,
     PageVaOutOfUserRange,
     SourceOutOfBounds,
+    ZeroVirtualSizeWithRawData { section_index: usize },
     EntryPointPageNotRx,
 }
 
@@ -95,7 +96,23 @@ impl<'a> MappingPlan<'a> {
                 && entry_point_va >= page.va
                 && entry_point_va < page_end
             {
-                entry_page_rx = true;
+                let section =
+                    plan.header
+                        .section(page.section_index)
+                        .ok_or(MappingPlanError::Layout(StrictLayoutError::Parse(
+                            crate::PeError::SectionTableOutOfBounds,
+                        )))?;
+                let sec_va = plan
+                    .header
+                    .image_base
+                    .checked_add(u64::from(section.virtual_address))
+                    .ok_or(MappingPlanError::ArithmeticOverflow)?;
+                let sec_virtual_end = sec_va
+                    .checked_add(u64::from(section.virtual_size))
+                    .ok_or(MappingPlanError::ArithmeticOverflow)?;
+                if entry_point_va >= sec_va && entry_point_va < sec_virtual_end {
+                    entry_page_rx = true;
+                }
             }
         }
 
@@ -172,6 +189,15 @@ impl<'a> PageMappingCursor<'a> {
                     ))))
                 }
             };
+
+            // F-01: fail closed when VirtualSize is zero but raw bytes exist,
+            // because clamping copy length to VirtualSize would silently drop
+            // the entire raw section payload and emit ZeroFill pages instead.
+            if section.virtual_size == 0 && section.size_of_raw_data > 0 {
+                return Some(Err(MappingPlanError::ZeroVirtualSizeWithRawData {
+                    section_index,
+                }));
+            }
 
             let virtual_span = section.virtual_size.max(section.size_of_raw_data) as usize;
             if virtual_span == 0 {
@@ -655,5 +681,41 @@ mod tests {
         let first: Vec<PageMapping> = plan.pages().collect();
         let second: Vec<PageMapping> = plan.pages().collect();
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn mapping_plan_rejects_zero_virtual_size_with_raw_data() {
+        let sections = [SectionHeader {
+            name: *b".text\0\0\0",
+            virtual_size: 0,
+            virtual_address: 0x1000,
+            size_of_raw_data: 0x200,
+            pointer_to_raw_data: 0x200,
+            characteristics: IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE | 0x20,
+        }];
+        let buf = build_pe(&sections, 0x2000, 0x1000);
+        assert_eq!(
+            MappingPlan::build(&buf).unwrap_err(),
+            MappingPlanError::ZeroVirtualSizeWithRawData { section_index: 0 }
+        );
+    }
+
+    #[test]
+    fn mapping_plan_rejects_entry_point_in_clamped_raw_padding() {
+        let sections = [SectionHeader {
+            name: *b".text\0\0\0",
+            virtual_size: 0x200,
+            virtual_address: 0x1000,
+            size_of_raw_data: 0x1000,
+            pointer_to_raw_data: 0x200,
+            characteristics: IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE | 0x20,
+        }];
+        // Entry point 0x1200 is inside size_of_raw_data (0x1000..0x2000) but
+        // outside virtual_size (0x1000..0x1200), so it lands in zeroed padding.
+        let buf = build_pe(&sections, 0x2000, 0x1200);
+        assert_eq!(
+            MappingPlan::build(&buf).unwrap_err(),
+            MappingPlanError::EntryPointPageNotRx
+        );
     }
 }
