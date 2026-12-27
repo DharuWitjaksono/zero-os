@@ -10,23 +10,29 @@
 
 | Item | Verified state at snapshot |
 |---|---|
-| `main` | `6a547b80f2964d31a0ae5f754da547af027ed6be` (`docs(stage-08a): close out PE parser validation (#25)`) |
-| Main CI | Run #186 / `52048481829`, push event, completed `SUCCESS`. |
+| `main` | `3de8c84ce4d2790ca283e9408848124cb8a37769` (merge commit for PR #26: Stage 8b specification, docs-only). |
+| Main CI | Run #195 / `52065260099`, push event, completed `SUCCESS` (7/7 jobs) on this exact main commit. |
+
+## Recently merged documentation PR
+
+| PR | State | Merge commit | Head / scope | CI evidence |
+|---|---|---|---|---|
+| [#26 - Stage 8b PE Loader Spec](https://github.com/DharuWitjaksono/zero-os/pull/26) | `MERGED` (docs-only) | `3de8c84ce4d2790ca283e9408848124cb8a37769` | `docs/stage-08b-pe-loader-spec` @ `bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9`; 2 files, +228/-2 | PR run #190 / `52061784571`, `SUCCESS` (7/7) on the exact PR head; main push run #195 / `52065260099`, `SUCCESS` (7/7) on the merge commit. |
 
 ## Open documentation pull requests
 
 | PR | State | Branch head | Files | CI for exact head |
 |---|---|---|---|---|
-| [#26 - Stage 8b PE Loader Spec](https://github.com/DharuWitjaksono/zero-os/pull/26) | `OPEN`, not merged; base `main @ 6a547b8`; docs-only | `docs/stage-08b-pe-loader-spec` @ `bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9`; 2 files, +228/-2 | Run #190 / `52061784571`, completed `SUCCESS` on this exact head. Earlier run #188 / `52060339763` (7/7 `SUCCESS`) belongs to prior head `a29dd1a` and is not the validation for `bd1b349`. |
-| [#27 - Master Blueprint v2.4](https://github.com/DharuWitjaksono/zero-os/pull/27) | `OPEN`, not merged; base `main @ 6a547b8`; docs-only | Branch `docs/master-blueprint-v2.4`; head hash intentionally not frozen here. | Live head and CI are intentionally omitted: this snapshot is committed inside PR #27, so recording its own head would make the record stale with each update. Use the live PR page for current head/workflow status. |
+| [#27 - Master Blueprint v2.4](https://github.com/DharuWitjaksono/zero-os/pull/27) | `OPEN`; synchronized to base `main @ 3de8c84`; docs-only | Branch `docs/master-blueprint-v2.4`; head hash intentionally not frozen here. | 4 documentation files; see live PR for the current diff. | Previous run #194 / `52062831484` passed 7/7 on the pre-sync head `64634e0`; it is **not** evidence for the synchronized head. The exact-head CI must be checked on the live PR. |
 
 ## Interpretation limits
 
-- CI success for PR #26 validates the documentation workflow only; it does **not** validate a PE loader, kernel execution, rollback, SMEP, or SMAP.
-- PR #26 and PR #27 are both `OPEN` and unmerged at this snapshot.
+- PR #26 is merged as a documentation-only specification. Its CI and the main push CI validate repository workflows only; they do **not** validate a PE loader, kernel execution, rollback, SMEP, or SMAP.
+- Stage 8b therefore remains `SPEC DRAFT`; no 8b-1/8b-2/8b-3 loader implementation or runtime proof is claimed.
+- PR #27 remains `OPEN`. Do not treat the earlier run #194 as validation for its synchronized branch head.
 - Main commit and PR head hashes are snapshot identifiers, not permanent architecture decisions.
 - Branch protection was not independently re-checked through the available repository endpoint in this review; retain it as `REPORTED`, not `VERIFIED`.
 
 ## Post-merge maintenance
 
-After PR #27 is merged, update the master blueprint's current/proposal wording so it no longer describes the v2.4 Markdown as a proposal. Refresh this snapshot separately from the resulting `main` commit and the post-merge workflow run; do not infer a merge from a green PR CI run.
+After PR #27 is merged, update the master blueprint's authority wording so it no longer describes the v2.4 Markdown as pending a PR #27 merge. Refresh this snapshot from the resulting `main` commit and post-merge workflow run; do not infer a merge from a green PR CI run.

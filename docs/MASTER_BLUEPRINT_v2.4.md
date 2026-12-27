@@ -11,8 +11,8 @@ lang: "id-ID"
 **DOKUMEN INDUK TUNGGAL | 27 DESEMBER 2026**
 Peta arsitektur, status implementasi, kontrak teknis, gate validasi, dan rencana eksekusi ZERO OS.
 
-> **Baseline repository:** `DharuWitjaksono/zero-os`, `main @ 6a547b80f2964d31a0ae5f754da547af027ed6be`.
-> **Stage 8:** 8a `VALIDATED`; 8b `SPEC DRAFT / PR #26 OPEN`; 8c `LOCKED`. PR #26 belum merged dan tidak berisi implementasi loader.
+> **Baseline repository:** `DharuWitjaksono/zero-os`, `main @ 3de8c84ce4d2790ca283e9408848124cb8a37769`.
+> **Stage 8:** 8a `VALIDATED`; 8b `SPEC DRAFT / PR #26 MERGED (docs-only)`; 8c `LOCKED`. Spesifikasi Stage 8b kini ada di `main`; implementasi loader belum ada.
 
 ## Otoritas status dan aturan membaca bukti
 
@@ -41,7 +41,7 @@ Blueprint ini adalah satu-satunya ringkasan status tahap 1-12 yang dipelihara. K
 - Perjelas posisi bit dan nilai pada Second-Level PTE; tambahkan jalur ACPI `IVRS` untuk AMD-Vi sebagai pekerjaan Stage 9.
 - Jadikan Markdown ini sebagai sumber status konsolidasi; PDF adalah hasil render, bukan dokumen yang diedit terpisah.
 
-> **POSISI TERVERIFIKASI - 27 DESEMBER 2026 / T1-T7 berstatus VALIDATED dalam cakupan CI/QEMU masing-masing; Stage 8a (parser PE32+ + kernel runtime self-test) VALIDATED. Stage 8b baru memiliki proposal spesifikasi dokumentasi melalui PR #26 yang belum di-merge. Stage 8c dan T9-T12 belum diimplementasikan/ divalidasi.**
+> **POSISI TERVERIFIKASI - 27 DESEMBER 2026 / T1-T7 berstatus VALIDATED dalam cakupan CI/QEMU masing-masing; Stage 8a (parser PE32+ + kernel runtime self-test) VALIDATED. Spesifikasi Stage 8b telah merged secara docs-only melalui PR #26 pada `main @ 3de8c84`; Stage 8b tetap SPEC DRAFT dan belum memiliki implementasi loader. Stage 8c dan T9-T12 belum diimplementasikan/divalidasi.**
 
 # 1. Pilar Arsitektur & Model B HBAS
 
@@ -91,7 +91,7 @@ Snapshot status repository pada 27 Desember 2026. VALIDATED selalu dibatasi pada
 | T5 | Network & drivers | Ring 0/QEMU; VirtIO-net, ARP/ICMP, DHCP/TCP scope. Bare-metal NIC, DNS/TLS, IOMMU terbuka. | VALIDATED (QEMU) |
 | T6 | Display, shell & OOBE | Bare-metal USB/OOBE d20e874, v0.6.1-baremetal, Rust 1.83.0. Touch/a11y/hotplug/DPI DEFER. | VALIDATED (scope) |
 | T7 | Native app ecosystem | 7a zero-abi; 7b sm lifecycle; 7c Rights/SHM; 7d monitor, term, settings, filer RO: 4/4. Closeout PR #21. | VALIDATED (4/4) |
-| T8 | Windows compatibility | 8a parser + kernel pe_test VALIDATED. 8b proposal PR #26 OPEN; 8c LOCKED. No Windows app execution delivered. | 8a VALIDATED / 8b DRAFT |
+| T8 | Windows compatibility | 8a parser + kernel pe_test VALIDATED. 8b spec docs-only merged via PR #26; loader implementation absent. 8c LOCKED. No Windows app execution delivered. | 8a VALIDATED / 8b SPEC DRAFT |
 | T9 | Bare-metal drivers & IOMMU | Intel VT-d/AMD-Vi wajib aktif sebelum DMA Ring 3; MSI, hardware SMP logs, driver restart tests. | PLANNED |
 | T10 | Security & clean-room gate | cargo-deny dan anti-cheat-check.sh ci aktif; Miri, IPC fuzzing, full TokenID/APL/ACL belum selesai. | PLANNED |
 | T11 | Daily-driver UI/UX (AURORA) | Compositor/WM matang dan Horizon Launcher; perlu validasi visual/runtimes penuh dan bukti screenshot + SHA-256. | PLANNED |
@@ -119,7 +119,7 @@ Stage 7 closeout: PR #21 (bb6c91c), CI #174 / run 51947955914, 7/7 SUCCESS. Stat
 | PR #22 | docs/stage-08-console-pe-spec | Spesifikasi parser Console PE32+ merged. |
 | PR #23 | crates/zero-pe @ b604dc2 | Parser #![no_std], #![forbid(unsafe_code)], MIT, publish=false, tanpa dependensi eksternal; 11/11 host tests. |
 | PR #24 | pe_test.rs @ cf030bd | Kernel runtime self-test; file pe_test.rs 0 unsafe; CI #181 7/7. |
-| PR #25 | docs closeout @ 6a547b8 | Closeout Stage 8a + todo sync merged; baseline main saat ini. |
+| PR #25 | docs closeout @ 6a547b8 | Closeout Stage 8a + todo sync merged; commit tersebut menjadi parent historis sebelum merge PR #26. |
 
 > **BUKTI RUNTIME STAGE 8A / Serial evidence mencakup FILER:, PE:, dan ZERO_BOOT_OK; QEMU 1 CPU / 1024M dan 4 CPU / 2048M; boot-test exit code 33. Post-merge CI #184 (run 52044625745) 7/7 SUCCESS.**
 
@@ -131,7 +131,7 @@ Stage 7 closeout: PR #21 (bb6c91c), CI #174 / run 51947955914, 7/7 SUCCESS. Stat
 
 # 5. Stage 8b - strict PE32+ layout & minimal loader
 
-> **STATUS / SPEC DRAFT ONLY - PR #26 OPEN, docs-only, belum merged. PR #26 menambah `docs/stage-08b-pe-loader-spec.md` dan memperbarui `todo/stage-08-win-compat-locked.md`. Head dan status workflow terbaru dicatat terpisah di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md). CI dokumentasi bukan validasi loader.**
+> **STATUS / SPEC DRAFT ONLY - PR #26 MERGED ke `main @ 3de8c84` (docs-only). PR #26 menambahkan `docs/stage-08b-pe-loader-spec.md` dan memperbarui `todo/stage-08-win-compat-locked.md`; tidak ada implementasi loader. Head dan status workflow terbaru dicatat terpisah di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md). CI dokumentasi bukan validasi loader.**
 
 Rancangan membatasi executable pertama pada satu x86_64 PE32+ Console image fixed-base, no imports, no relocations, no TLS, dengan target eksekusi Ring 3. Ini bukan general-purpose Windows loader.
 
@@ -292,7 +292,7 @@ Nilai berikut merekam kontrak/layout target. Nilai-nilai ini adalah desain atau 
 | Bare-metal USB smoke test pada Rust 1.101.0 | DEFER | Bukti bare-metal terakhir T6, v0.6.1-baremetal, Rust 1.83.0; re-test pinned toolchain belum dilakukan. |
 | zero-filer write, FAT32 write, AHCI write, SHM 4096 B | DEFER | Stage 7d filer tetap read-only; power-cut test diperlukan sebelum write scope. |
 | AHCI/NVMe/VirtIO-net ke Ring 3 | DEFER | Wajib menunggu Stage 9 IOMMU aktif dan tervalidasi. |
-| PE strict layout / loader implementation | SPEC DRAFT | PR #26 mengusulkan Stage 8b spec; implementasi 8b-1/2/3 belum ada. SMEP/SMAP deferred T10; rollback fault injection + fixture provenance wajib di 8b-3. |
+| PE strict layout / loader implementation | SPEC DRAFT | PR #26 merged docs-only ke `main @ 3de8c84`; implementasi 8b-1/2/3 belum ada. SMEP/SMAP deferred T10; rollback fault injection + fixture provenance wajib di 8b-3. |
 | proptest stable, cargo-deny lokal | DEFER | CI cargo-deny aktif; verifikasi lokal/proptest stable belum selesai. |
 | SMEP/SMAP per-CPU CPUID/CR4 + audited STAC/CLAC user-access policy | DEFER (Stage 10) | QEMU `qemu64` CI tidak meminta/mencatat fitur; dukungan dan aktivasi belum diverifikasi. Stage 8b-3 hanya functional Ring 3 proof. |
 | pcid -> sm; max_restarts -> Failed; AHCI root_cluster < 2 | DEFER | Utang Stage 7 tercatat di todo/stage-07-native-apps.md. |
@@ -322,7 +322,7 @@ Authority hierarchy: (1) merged `main` source + commit; (2) merged PR/workflow/r
 
 [Repository utama](https://github.com/DharuWitjaksono/zero-os)
 
-[Baseline main `6a547b8`](https://github.com/DharuWitjaksono/zero-os/commit/6a547b80f2964d31a0ae5f754da547af027ed6be)
+[Baseline main `3de8c84`](https://github.com/DharuWitjaksono/zero-os/commit/3de8c84ce4d2790ca283e9408848124cb8a37769)
 
 [PR #24 - pe_test runtime self-test](https://github.com/DharuWitjaksono/zero-os/pull/24)
 
@@ -330,7 +330,7 @@ Authority hierarchy: (1) merged `main` source + commit; (2) merged PR/workflow/r
 
 [PR #26 - Stage 8b specification](https://github.com/DharuWitjaksono/zero-os/pull/26)
 
-[Stage 8b spec file on PR branch](https://github.com/DharuWitjaksono/zero-os/blob/docs/stage-08b-pe-loader-spec/docs/stage-08b-pe-loader-spec.md)
+[Stage 8b spec file on main](https://github.com/DharuWitjaksono/zero-os/blob/main/docs/stage-08b-pe-loader-spec.md)
 
 [Stage 8a parser source](https://github.com/DharuWitjaksono/zero-os/blob/main/crates/zero-pe/src/lib.rs)
 
@@ -361,3 +361,4 @@ v2.3 (27 Desember 2026): menyelaraskan baseline main ke 6a547b8; menutup Stage 8
 - Menambahkan acceptance fault-injection untuk rollback pada alokasi/mapping ke-N serta provenance fixture PE sintetis yang diregenerasi CI dan diverifikasi SHA-256.
 - Menetapkan Markdown repo sebagai satu-satunya sumber status konsolidasi; PDF dihasilkan dari Markdown.
 - Status PR/head dan hasil CI yang bersifat volatil dipindahkan ke `docs/REPO_STATUS_SNAPSHOT.md`. Tidak ada klaim Stage 8b telah diimplementasikan.
+- Sinkronisasi 27 Desember 2026: PR #26 telah merged ke `main @ 3de8c84` (docs-only); status Stage 8b tetap SPEC DRAFT karena loader belum diimplementasikan. PR #27 disinkronkan terhadap commit `main` tersebut.
