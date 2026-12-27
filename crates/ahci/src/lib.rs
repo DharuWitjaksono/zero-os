@@ -349,7 +349,7 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
     }
 
     let mut active_lba = None;
-    let mut extents = [(0u32, 0u32); 4];
+    let mut extents = [(0u64, 0u64); 4];
     let mut extent_count = 0usize;
 
     for idx in 0..4 {
@@ -376,19 +376,20 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
         if lba_start == 0 || sector_count == 0 {
             return None;
         }
-        let end_lba = lba_start.checked_add(sector_count)?;
-        if end_lba <= lba_start {
+        let start_lba = lba_start as u64;
+        let end_lba = start_lba + sector_count as u64;
+        if end_lba > (u32::MAX as u64) + 1 || end_lba <= start_lba {
             return None;
         }
 
         // Primary MBR extents must not overlap one another.
         if extents[..extent_count]
             .iter()
-            .any(|(start, end)| lba_start < *end && end_lba > *start)
+            .any(|(start, end)| start_lba < *end && end_lba > *start)
         {
             return None;
         }
-        extents[extent_count] = (lba_start, end_lba);
+        extents[extent_count] = (start_lba, end_lba);
         extent_count += 1;
 
         if boot_ind == 0x80 {
@@ -618,7 +619,12 @@ mod tests {
         sector[446 + 12..446 + 16].copy_from_slice(&2u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), None);
 
+        // The exclusive end may equal 2^32: the final 32-bit LBA is still addressable.
+        sector[446 + 12..446 + 16].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(parse_mbr_first_partition(&sector), Some(u32::MAX));
+
         sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+        sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
         sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
         let e2 = 446 + 16;
         sector[e2] = 0x00;
