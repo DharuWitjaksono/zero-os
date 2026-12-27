@@ -269,7 +269,7 @@ where
     let mut allocated_len = 0usize;
 
     let rollback =
-        |allocated: &[(u64, usize, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
+        |allocated: &[(u64, usize, u64, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
             for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
                 let parent = &mut *phys_to_virt(parent_phys);
                 // Restore the complete non-present entry, including software-defined bits.
@@ -449,7 +449,7 @@ where
     let mut allocated_len = 0usize;
 
     let rollback =
-        |allocated: &[(u64, usize, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
+        |allocated: &[(u64, usize, u64, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
             for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
                 let parent = &mut *phys_to_virt(parent_phys);
                 // Restore the complete non-present entry, including software-defined bits.
@@ -475,7 +475,7 @@ where
             let next_ptr = phys_to_virt(next_phys);
             ptr::write_bytes(next_ptr as *mut u8, 0, PAGE_SIZE as usize);
             entry.set(next_phys, intermediate_flags);
-            allocated[allocated_len] = (table_phys, idx, next_phys);
+            allocated[allocated_len] = (table_phys, idx, next_phys, old_entry);
             allocated_len += 1;
             table_phys = next_phys;
         } else {
