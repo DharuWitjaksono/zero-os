@@ -18,7 +18,7 @@
 | PR | State | Branch head | Files | CI for exact head |
 |---|---|---|---|---|
 | [#26 - Stage 8b PE Loader Spec](https://github.com/DharuWitjaksono/zero-os/pull/26) | `OPEN`, not merged; base `main @ 6a547b8`; docs-only | `docs/stage-08b-pe-loader-spec` @ `bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9`; 2 files, +228/-2 | Run #190 / `52061784571`, completed `SUCCESS` on this exact head. Earlier run #188 / `52060339763` (7/7 `SUCCESS`) belongs to prior head `a29dd1a` and is not the validation for `bd1b349`. |
-| [#27 - Master Blueprint v2.4](https://github.com/DharuWitjaksono/zero-os/pull/27) | `OPEN`, not merged; base `main @ 6a547b8`; docs-only | `docs/master-blueprint-v2.4` @ `1c59e3ad5bf7f8eae94263a754323e129c2d101c`; 3 files, +380/-1 | Run #191 / `52061920216`, completed `SUCCESS` on this exact head. |
+| [#27 - Master Blueprint v2.4](https://github.com/DharuWitjaksono/zero-os/pull/27) | `OPEN`, not merged; base `main @ 6a547b8`; docs-only | `docs/master-blueprint-v2.4` @ `97fd710eed68e672da464a85f42d3e798e64f8ba`; 4 files, +400/-1 | Run #192 / `52062757882`, `IN_PROGRESS` on this head. Earlier run #191 / `52061920216` completed `SUCCESS` on prior head `1c59e3a`; it does not validate the current head. |
 
 ## Interpretation limits
 
