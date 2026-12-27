@@ -11,4 +11,4 @@ Organized by domain-scoped subsystem stages. **Blueprint v0.5.2** (100% Rust, cl
 | Stage 5 | `stage-05-network-drivers.md` | **VALIDATED (Ring 0 / QEMU)** — bare-metal NIC, DNS/TLS, and IOMMU isolation remain open |
 | Stage 6 | `stage-06-display-shell-oobe.md` | **VALIDATED** (bare-metal boot/OOBE scope, `d20e874`, `v0.6.1-baremetal`); touch/a11y/hotplug/DPI `[DEFER]`; full runtime UX remains open |
 | Stage 7 | `stage-07-native-apps.md` | **7a-7d VALIDATED (4/4 native apps)** - baseline `main` `bb6c91c` (CI `#174`, 7/7); `[DEFER]` items remain locked |
-| Stage 8 | `stage-08-win-compat-locked.md` | Planned (**LOCKED**) |
+| Stage 8 | `stage-08-win-compat-locked.md` | **8a VALIDATED** (`zero-pe` parser + kernel self-test; `main @ cf030bd`, CI `#184` 7/7); **8b [DEFER] / LOCKED** |
