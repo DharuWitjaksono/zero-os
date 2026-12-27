@@ -529,10 +529,7 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
 
     let root_cluster = if is_fat32 {
         let rc = read_le32(sector, 44);
-        if (rc & 0xF000_0000) != 0
-            || rc < 2
-            || (rc as u64) >= cluster_count.saturating_add(2)
-        {
+        if (rc & 0xF000_0000) != 0 || rc < 2 || (rc as u64) >= cluster_count.saturating_add(2) {
             return Err(AhciError::InvalidBpb);
         }
         rc
