@@ -1161,6 +1161,8 @@ mod tests {
         for fail_at in 0..2usize {
             let mut frames = [const { PageTable::new() }; 8];
             let pml4_phys = 0x10_0000u64;
+            let original_root_entry = 1u64 << 9; // Non-present software-defined metadata.
+            frames[0].entries[pml4_index(VIRT)].0 = original_root_entry;
             let mut alloc_count = 0usize;
             let mut freed = [0u64; 8];
             let mut freed_len = 0usize;
