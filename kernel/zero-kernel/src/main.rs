@@ -353,25 +353,25 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                     } else {
                         PageFlags::WRITABLE | nx_flag // R+W+NX
                     };
-                                        map_4k_with_rollback(
-                                            pml4_phys,
-                                            page,
-                                            page,
-                                            flags,
-                                            &mut alloc_table,
-                                            &mut free_table,
-                                            &mut p2v,
-                                        )
+                    map_4k_with_rollback(
+                      pml4_phys,
+                      page,
+                      page,
+                      flags,
+                      &mut alloc_table,
+                      &mut free_table,
+                      &mut p2v,
+                    )
                         .expect("VMM kernel map_4k failed");
-                                        map_4k_with_rollback(
-                                            pml4_phys,
-                                            HIGHER_HALF_OFFSET + page,
-                                            page,
-                                            flags,
-                                            &mut alloc_table,
-                                            &mut free_table,
-                                            &mut p2v,
-                                        )
+                    map_4k_with_rollback(
+                      pml4_phys,
+                      HIGHER_HALF_OFFSET + page,
+                      page,
+                      flags,
+                      &mut alloc_table,
+                      &mut free_table,
+                      &mut p2v,
+                    )
                     .expect("VMM higher-half kernel map_4k failed");
                     page += PAGE_SIZE;
                 }
@@ -385,48 +385,48 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                     } else {
                         PageFlags::WRITABLE | nx_flag
                     };
-                                        map_4k_with_rollback(
-                                            pml4_phys,
-                                            page,
-                                            page,
-                                            flags,
-                                            &mut alloc_table,
-                                            &mut free_table,
-                                            &mut p2v,
-                                        )
+                    map_4k_with_rollback(
+                      pml4_phys,
+                      page,
+                      page,
+                      flags,
+                      &mut alloc_table,
+                      &mut free_table,
+                      &mut p2v,
+                    )
                         .expect("VMM low 2M map_4k failed");
                     page += PAGE_SIZE;
                 }
-                                map_2m_with_rollback(
-                                    pml4_phys,
-                                    HIGHER_HALF_OFFSET,
-                                    0,
-                                    PageFlags::WRITABLE | nx_flag,
-                                    &mut alloc_table,
-                                    &mut free_table,
-                                    &mut p2v,
-                                )
+                map_2m_with_rollback(
+                  pml4_phys,
+                  HIGHER_HALF_OFFSET,
+                  0,
+                  PageFlags::WRITABLE | nx_flag,
+                  &mut alloc_table,
+                  &mut free_table,
+                  &mut p2v,
+                )
                 .expect("VMM higher-half low 2M map_2m failed");
             } else {
-                                map_2m_with_rollback(
-                                    pml4_phys,
-                                    offset,
-                                    offset,
-                                    PageFlags::WRITABLE | nx_flag,
-                                    &mut alloc_table,
-                                    &mut free_table,
-                                    &mut p2v,
-                                )
+                map_2m_with_rollback(
+                  pml4_phys,
+                  offset,
+                  offset,
+                  PageFlags::WRITABLE | nx_flag,
+                  &mut alloc_table,
+                  &mut free_table,
+                  &mut p2v,
+                )
                 .expect("VMM identity map_2m failed");
-                                map_2m_with_rollback(
-                                    pml4_phys,
-                                    HIGHER_HALF_OFFSET + offset,
-                                    offset,
-                                    PageFlags::WRITABLE | nx_flag,
-                                    &mut alloc_table,
-                                    &mut free_table,
-                                    &mut p2v,
-                                )
+                map_2m_with_rollback(
+                  pml4_phys,
+                  HIGHER_HALF_OFFSET + offset,
+                  offset,
+                  PageFlags::WRITABLE | nx_flag,
+                  &mut alloc_table,
+                  &mut free_table,
+                  &mut p2v,
+                )
                 .expect("VMM higher-half map_2m failed");
             }
         }
@@ -745,15 +745,15 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             let mut free_unused = |_phys: u64| {\n                panic!("unexpected trampoline page-table rollback allocation");\n            };
             vmm::unmap_4k(pml4_phys, smp::TRAMPOLINE_PHYS, &mut p2v)
                 .expect("failed to unmap AP trampoline page");
-                        map_4k_with_rollback(
-                            pml4_phys,
-                            smp::TRAMPOLINE_PHYS,
-                            smp::TRAMPOLINE_PHYS,
-                            nx_flag,
-                            &mut alloc_unused,
-                            &mut free_unused,
-                            &mut p2v,
-                        )
+            map_4k_with_rollback(
+              pml4_phys,
+              smp::TRAMPOLINE_PHYS,
+              smp::TRAMPOLINE_PHYS,
+              nx_flag,
+              &mut alloc_unused,
+              &mut free_unused,
+              &mut p2v,
+            )
             .expect("failed to remap AP trampoline RO+NX");
             let entry = translate_entry(pml4_phys, smp::TRAMPOLINE_PHYS, &mut p2v)
                 .expect("AP trampoline entry missing");
@@ -1011,25 +1011,25 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
                 .expect("VMM rollback failed to return a page-table frame to PMM");
         };
         let mut p2v = |phys: u64| phys as *mut PageTable;
-                map_4k_with_rollback(
-                    pml4_phys,
-                    USER_CODE_VA,
-                    code_phys,
-                    PageFlags::USER_ACCESSIBLE,
-                    &mut alloc_table,
-                    &mut free_table,
-                    &mut p2v,
-                )
+        map_4k_with_rollback(
+          pml4_phys,
+          USER_CODE_VA,
+          code_phys,
+          PageFlags::USER_ACCESSIBLE,
+          &mut alloc_table,
+          &mut free_table,
+          &mut p2v,
+        )
         .expect("VMM map user code failed");
-                map_4k_with_rollback(
-                    pml4_phys,
-                    USER_STACK_VA,
-                    stack_phys,
-                    PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
-                    &mut alloc_table,
-                    &mut free_table,
-                    &mut p2v,
-                )
+        map_4k_with_rollback(
+          pml4_phys,
+          USER_STACK_VA,
+          stack_phys,
+          PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+          &mut alloc_table,
+          &mut free_table,
+          &mut p2v,
+        )
         .expect("VMM map user stack failed");
         write_cr3(pml4_phys);
         (USER_CODE_VA, USER_STACK_VA + PAGE_SIZE)
@@ -1101,56 +1101,56 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             clone_kernel_pml4(kernel_pml4, proc_b_pml4, &mut p2v)
                 .expect("clone_kernel_pml4 proc B failed");
 
-                        map_4k_with_rollback(
-                            proc_a_pml4,
-                            PROC_CODE_VA,
-                            a_code_phys,
-                            PageFlags::USER_ACCESSIBLE,
-                            &mut alloc_table,
-                            &mut free_table,
-                            &mut p2v,
-                        )
+            map_4k_with_rollback(
+              proc_a_pml4,
+              PROC_CODE_VA,
+              a_code_phys,
+              PageFlags::USER_ACCESSIBLE,
+              &mut alloc_table,
+              &mut free_table,
+              &mut p2v,
+            )
             .expect("map proc A code failed");
-                        map_4k_with_rollback(
-                            proc_a_pml4,
-                            PROC_STACK_VA,
-                            a_stack_phys,
-                            PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
-                            &mut alloc_table,
-                            &mut free_table,
-                            &mut p2v,
-                        )
+            map_4k_with_rollback(
+              proc_a_pml4,
+              PROC_STACK_VA,
+              a_stack_phys,
+              PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+              &mut alloc_table,
+              &mut free_table,
+              &mut p2v,
+            )
             .expect("map proc A stack failed");
 
-                        map_4k_with_rollback(
-                            proc_b_pml4,
-                            PROC_CODE_VA,
-                            b_code_phys,
-                            PageFlags::USER_ACCESSIBLE,
-                            &mut alloc_table,
-                            &mut free_table,
-                            &mut p2v,
-                        )
+            map_4k_with_rollback(
+              proc_b_pml4,
+              PROC_CODE_VA,
+              b_code_phys,
+              PageFlags::USER_ACCESSIBLE,
+              &mut alloc_table,
+              &mut free_table,
+              &mut p2v,
+            )
             .expect("map proc B code failed");
-                        map_4k_with_rollback(
-                            proc_b_pml4,
-                            PROC_STACK_VA,
-                            b_stack_phys,
-                            PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
-                            &mut alloc_table,
-                            &mut free_table,
-                            &mut p2v,
-                        )
+            map_4k_with_rollback(
+              proc_b_pml4,
+              PROC_STACK_VA,
+              b_stack_phys,
+              PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+              &mut alloc_table,
+              &mut free_table,
+              &mut p2v,
+            )
             .expect("map proc B stack failed");
-                        map_4k_with_rollback(
-                            proc_b_pml4,
-                            PROC_B_SECRET_VA,
-                            b_secret_phys,
-                            PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
-                            &mut alloc_table,
-                            &mut free_table,
-                            &mut p2v,
-                        )
+            map_4k_with_rollback(
+              proc_b_pml4,
+              PROC_B_SECRET_VA,
+              b_secret_phys,
+              PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+              &mut alloc_table,
+              &mut free_table,
+              &mut p2v,
+            )
             .expect("map proc B secret failed");
 
             assert_eq!(translate(proc_a_pml4, PROC_B_SECRET_VA, &mut p2v), None);
