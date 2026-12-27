@@ -2,13 +2,27 @@
 
 [![RG-01 Boot & CI](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml)
 
-**ZERO OS** is a 100% Rust, clean-room microkernel OS (**Model B HBAS**, baseline `v0.5.2`, **PUBLIC / MIT Open-Core**). See [`docs/MASTER_PLAN_v2.1.md`](docs/MASTER_PLAN_v2.1.md) for the consolidated Tahap 1–12 Master Blueprint (reconciling live repo progress vs PDF snapshot + HIPC contract reconciliation), [`DESIGN.md`](DESIGN.md) for **AURORA v0.6** (visual specification; scoped validation below), and [`docs/MASTER_PLAN_v1.1.md`](docs/MASTER_PLAN_v1.1.md) for the prior archive. Core architecture and the **Stage 8 Compatibility Layer** strategy (`12.S8a → S8b → S8c`) are **LOCKED**.
+**ZERO OS** adalah microkernel OS **100% Rust** dan clean-room dengan model **B-HBAS**, berfokus pada x86-64 terlebih dahulu. Repository ini memisahkan kontrak kernel/systems ZERO OS dari jalur UI/UX AURORA OS.
 
-## Local Prerequisites
-- Rust toolchain (`rustup` picks up `rust-toolchain.toml`, pinned to `1.101.0`)
-- `qemu-system-x86_64`, `ovmf` (4MB), `zstd`, and `python3`
+Status di bawah merangkum capaian **Stage 1–7**. Label `VALIDATED` hanya berlaku untuk skenario dan bukti yang disebutkan; label tersebut tidak berarti seluruh target jangka panjang suatu tahap sudah selesai.
 
-## Verification Suite
+## Peta dokumentasi
+
+- [Master Blueprint v2.4](docs/MASTER_BLUEPRINT_v2.4.md) — arsitektur dan peta tahapan 1–12.
+- [DESIGN.md](DESIGN.md) — otoritas desain visual AURORA v0.6.
+- [Modular backlog dan indeks tracker](todo/README.md) — status serta tautan dokumentasi per tahap.
+- [Repository status snapshot](docs/REPO_STATUS_SNAPSHOT.md) — metadata GitHub yang cepat berubah; periksa tanggal snapshot sebelum digunakan.
+- [Verification contract](docs/VERIFICATION_CONTRACT.md) — aturan interpretasi hasil verifikasi.
+
+## Prasyarat
+
+- Rust toolchain melalui `rustup` dan [`rust-toolchain.toml`](rust-toolchain.toml).
+- `qemu-system-x86_64`, OVMF 4 MB, `zstd`, dan `python3`.
+
+## Verifikasi
+
+Perintah utama yang digunakan dalam workflow:
+
 ```bash
 cargo fmt --all -- --check
 cargo test --locked --workspace --exclude uefi-loader --exclude zero-kernel
@@ -19,76 +33,38 @@ cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qe
 QEMU_CPUS=1 QEMU_MEM=1024M bash ./scripts/qemu-boot-test.sh
 ```
 
-Dependency licensing and crate sources are locked via `deny.toml` (`cargo deny check licenses sources`).
+CI juga menjalankan matriks QEMU `-smp 1/2/4` dengan RAM `1024M/2048M`. Dependency licensing dan crate sources diperiksa melalui `cargo-deny` sesuai `deny.toml`.
 
-## Stage Status (CI-Verified)
+## Status Stage 1–7
 
-| Stage | Scope | Status |
-| --- | --- | --- |
-| Stage 1 (`RG-01`) | UEFI bootloader, ELF64 loader, `BootInfo` handoff, `isa-debug-exit`, negative tests | **VALIDATED on QEMU + OVMF 4MB** (run `50600584609`, 7/7) |
-| Stage 2 | `pmm`, `vmm` (4 GiB identity + higher-half + `CR3`), `EFER.NXE`/`CR0.WP` (`RX`/`RO+NX`/`RW+NX`), `arch` (GDT/TSS/IDT/PIC/PIT), round-robin `sched` | **VALIDATED (Ring 0) on QEMU** (run `50608128534`, 7/7) — AP bring-up (run `50655252765`) & TLB shootdown IPI (run `50699324713`) validated |
-| Stage 3 | `cap` (Object–Handle–Rights), `hipc` TLS `0x100`, minimal `sm` | **VALIDATED (Ring 0 self-test) on QEMU** (run `50611060540`, 7/7) |
-| Stage 4 | Static `acpi` (`RSDP`/`XSDT`/`MADT`/`MCFG`/`FADT`), 4 KiB `shm` VMO, `pci` ECAM Bus 0 (`00:1f.2` `0x8086:0x2922`), read-only `ahci` DMA `0x25` + MBR/BPB + `EFI` root dir lookup | **VALIDATED on QEMU** (runs `50611828602`, `50636377016`, `50639764977`, `50641918570`, `50642746526`, 7/7) — *read-only FAT16/FAT32; disk writes not implemented* |
-| Ring 3 Isolation (Initial) | GDT DPL=3 (`0x2B`/`0x33`), `IA32_STAR`/`LSTAR`/`FMASK`, `syscall`/`sysretq` (`0xa5a5`), isolated `PML4[1]`, `#PF` vec=14 `err=0x5` kernel-read denied by MMU | **VALIDATED on QEMU** (run `50643619734`, 7/7) — *per-process `CR3` pending* |
-| GOP Framebuffer Fallback | Volatile MMIO linear framebuffer writer (`fb.rs`) for bare-metal boot & panic banners | **VALIDATED on QEMU** (run `50644879491`, 7/7) |
-| Security Hardening | Canonical/user-range `sysretq` & pointer checks (`USER_MIN_VA`, `bad_ptr_reject=3`), VMM non-canonical & supervisor-subtree escalation checks, higher-half W^X, AHCI timeout propagation | **VALIDATED on QEMU** (run `50646718152`, 7/7) |
-| SMP Prep | `crates/sync` (`Spinlock<T>` wrapping `PMM`), `PerCpu` via `IA32_GS_BASE`/`IA32_KERNEL_GS_BASE` (`gs:[0]`) | **VALIDATED (BSP) on QEMU** (run `50647598004`, 7/7) |
-| xAPIC & MADT APIC IDs | `crates/lapic` (volatile MMIO xAPIC), MADT `local_apic_ids` + `io_apic_addr`, BSP `LAPIC` enable | **VALIDATED on QEMU** (run `50648691384`, 7/7) |
-| SMP Multi-Core | 16→32→64-bit AP trampoline (`0x8000`, executable leaf), `INIT-SIPI-SIPI`, per-AP `PerCpu`/`LAPIC`, cross-core `AtomicU64` + `Spinlock` contention (`online=4 atomic_cnt=4000 lock_cnt=4000`) | **VALIDATED on QEMU (`-smp 1/2/4`)** (run `50655252765`, 7/7) — *APs park after self-test; multi-core scheduler pending* |
-| Per-CPU `swapgs` Syscall & AHCI Poll Hints | `zero_syscall_entry` switched from global `static mut` to `PerCpu` via `swapgs` + `gs:[16]`/`gs:[24]` (with compile-time `offset_of!` asserts); `spin_loop()` added to `read_sector_ro` poll loops | **VALIDATED on QEMU (`-smp 1/2/4`)** (runs `50665978158`, `50666570546`, 7/7) |
-| Ring 3 Negative Syscalls & Per-Process Prep | Negative `syscall` `nr=3` pointer checks invoked from Ring 3 stub (CPL=3); `vmm::clone_kernel_pml4` (with same-src/dst guard) & `lapic` fixed-vector IPI helpers; AP trampoline `0x8000` locked `RO+NX` + `invlpg` after `bring_up_aps` | **VALIDATED on QEMU (`-smp 1/2/4`)** (runs `50670454657`, `50670569741`, `50671636016`, 7/7) |
-| Stage 5 — VirtIO-net, ARP, ICMP, `smoltcp`, DHCPv4 & TCP | `crates/virtio-net` legacy PCI I/O BAR0 probe (`00:02.0` `0x1AF4:0x1000`, `mac=52:54:00:12:34:56`), PCI `enable_bus_master`, volatile/fenced RX/TX `LegacyVirtQueue` (`Q=256`, 2048B TX/RX buffers), raw ARP (`gw_mac=52:55:0a:00:02:02`) & ICMP Echo (`icmp_gw=10.0.2.2`), plus `smoltcp =0.12.0` `no_std` `VirtioNetDevice` (`phy::Device` with scratch buffers) driving live ARP/IPv4/ICMPv4 Echo (`smoltcp=ok smoltcp_icmp=ok`), DHCPv4 lease (`dhcp=10.0.2.15 dhcp_gw=10.0.2.2`), and TCP 3-way handshake + echo (`smoltcp_tcp=ok` via QEMU `guestfwd=tcp:10.0.2.100:7777-cmd:cat`; `0BSD` allowed in `deny.toml`) | **VALIDATED on QEMU (`-smp 1/2/4`)** (runs `50671785821`, `50673108408`, `50674115702`, `50675628362`, `50676500941`, `50678276953`, `50680181935`, 7/7) — *identity-map `< 4 GiB` DMA assumption; IOMMU required for user-space driver; bare-metal NICs/DNS/TLS pending* |
-| Stage 6 PR 1 — Dual-Process Ring 3 `CR3` Isolation | Two distinct PML4 tables cloned via `vmm::clone_kernel_pml4` (`cr3_a=0x113000 cr3_b=0x114000`), `SYS_EXIT` (`nr=4`), Process B reads private page (`b_read=ok`), Process A reading B's unmapped VA faults `#PF` (`a_read_b=denied pf_vec=14 pf_err=0x4`), B's memory remains intact (`b_intact=true ok`) | **VALIDATED (BSP) on QEMU (`-smp 1/2/4`)** (run `50696994870`, 7/7) |
-| Stage 6 PR 2 — Per-CPU `TSS`/`GDT`/Stacks & Exception Diagnostics | Split `EXC_NO_ERR_STUB` / `EXC_ERR_STUB` printing `vector`/`err`/`rip` (plus `cr2` on `#PF`); per-CPU `TSS_LIST`, `GDT_LIST`, `DOUBLE_FAULT_STACKS`, `SYSCALL_KSTACKS`, `RING3_TRAP_KSTACKS`, and `PerCpu` `gs:[40]`/`gs:[48]` resume frame; `IA32_GS_BASE`/`IA32_KERNEL_GS_BASE` preserved across `mov gs, ax`; shared read-only `IDT` loaded per AP | **VALIDATED on QEMU (`-smp 1/2/4`)** (run `50698253597`, 7/7) |
-| Stage 6 PR 3 — TLB Shootdown IPI & LAPIC Periodic Timer | `lapic` periodic timer helpers (`REG_LVT_TIMER`, `REG_TIMER_INIT`, `REG_TIMER_CUR`, `REG_TIMER_DIV`, `start_periodic_timer`, `stop_timer`); vectors `0x40` (`TLB_SHOOTDOWN_VECTOR`: `invlpg` + ack + EOI) & `0x41` (`LAPIC_TIMER_VECTOR`: tick + EOI); AP idle loop enabled (`sti; hlt`); `TLB_LAPIC: tlb_acks=3 expected=3 lapic_ticks=3 ok` after locking `0x8000` `RO+NX` | **VALIDATED on QEMU (`-smp 1/2/4`)** (run `50699324713`, 7/7) — *IOAPIC routing & multi-core preemptive scheduling pending* |
-| Stage 6 Hardening — IRQ Stack Alignment & Symmetric `swapgs` | Cleared `IA32_KERNEL_GS_BASE` before `swapgs` + `iretq` in `zero_ring3_launch` so Ring 3 executes with `IA32_GS_BASE = 0`; added symmetric CPL=3 `cs & 3` `swapgs` checks in `zero_pf_stub`, `zero_timer_irq_stub`, `zero_tlb_ipi_stub`, and `zero_lapic_timer_stub`; added `sub rsp, 8` / `add rsp, 8` for 16-byte System V AMD64 ABI alignment in all three IRQ stubs | **VALIDATED on QEMU (`-smp 1/2/4`)** (`0466f4b`, run `50701271907`, 7/7) |
-| Stage 6 Hardening — TLB Shootdown Serialization | Added `TLB_SHOOTDOWN_LOCK` (`sync::Spinlock<()>`, never acquired inside `zero_tlb_ipi_handler`) and `TlbShootdownError` (`LapicNotInitialized`, `IpiFailed`, `Timeout`); changed `trigger_tlb_shootdown` to return `Result<u64, TlbShootdownError>` with `.expect(...)` at caller | **VALIDATED on QEMU (`-smp 1/2/4`)** (`a5e6e53`, run `50702645061`, 7/7) |
-| Stage 6 Display & Shell Foundation (`desktop` vs `minimal`) | Added `no_std` workspace crates `zero-compositor` (`Color`, `Rect`, `PixelSink`, fixed-capacity `Compositor`, 2/2 host tests) and `zero-shell` (`ShellTheme`, `DisplayRect`, `ShellState`, B1 Flat Top Workspace Strip, `Context Anchor`, 4/4 host tests); added optional `desktop` & `minimal` Cargo features in `zero-kernel` | **VALIDATED on QEMU (`-smp 1/2/4`)** (`bed157b`, run `50704813008`, 7/7) — *`DESIGN.md` Visual Lock, `fb.rs` integration, OOBE & acceptance matrix pending* |
-| Stage 6 PR 4 — Dynamic Ring 3 `IF=1` (`RFLAGS=0x202`) Preemption Proof | Parameterized `zero_ring3_launch` with `user_rflags` (`r8`); added `SYS_GET_RING3_IRQ_COUNT` (`nr=5`), `write_user_irq_wait_stub`, `run_ring3_irq_probe`, and `LAPIC_TIMER_FROM_RING3` tracking on `cs & 3 != 0` in `zero_lapic_timer_stub`; verified `RING3_IRQ: from_cpl3=1 exit_clean=true ok`; fixed `pmm` `.bss` doc comment (`256 KiB`) | **VALIDATED on QEMU (`-smp 1/2/4`)** (`2d051a1`, run `50749615239`, 7/7) |
-| Stage 6 — AURORA v1.3 Visual Lock & UI/OOBE Spec | Added `DESIGN.md` locking **Warm Neutral / Terracotta / Sage** palette family (exact hex values `PROVISIONAL` pending committed `.svg` sources; supersedes `#172235`/`#F4F6FA`/`#3979C9`/`#8B7AD1`), `docs/design/aurora-v1.3/STAGE-06-ui-oobe.md` (`desktop` vs `minimal`, 4-step OOBE, Quick Settings boundary, Snap Layouts, no default Move Window chord — `Shift+F10` only), and synced `todo/stage-06-display-shell-oobe.md` | **VALIDATED (CI)** (`012d2a0`, run `50751305894`, 7/7) |
-| Stage 6 Hardening — SMP `MAX_CPUS` Bounds Guard | Added `next_cpu_id >= percpu::MAX_CPUS` guard in `smp::bring_up_aps` preventing `AP_STACKS` OOB if `bsp_apic_id` is absent from the first 8 MADT entries | **VALIDATED on QEMU (`-smp 1/2/4`)** (`0426f5e`, run `50751539906`, 7/7) |
-| Stage 6 — GOP `pixel_format` Swizzle & `desktop` Shell Wiring | Bumped `BOOT_INFO_VERSION` `2 → 3` with `PixelFormat` (`Unknown`/`Bgrx`/`Rgbx`) populated in `uefi-loader`; `fb::init` fails closed on `Unknown` and swizzles R/B on `Rgbx`; added `FbPixelSink` (`zero_compositor::PixelSink`) and `paint_desktop_shell()` under `desktop` feature | **VALIDATED on QEMU (`-smp 1/2/4`)** (`900380d`, run `50752502057`, 7/7) |
-| Stage 6 — CI `desktop` Feature Clippy & QEMU Smoke Boot | Added `clippy --features "qemu-debug-exit,desktop"` (`95c3e6e`, run `50753249288`, 7/7) and `RUN_DESKTOP_SMOKE=1` `boot_desktop` QEMU scenario on `(1, 1024M)`; verified `DESKTOP: compositor=ok shell=ok palette=warm_neutral ok` on `1280x800` GOP framebuffer | **VALIDATED on QEMU** (`d74611b`, run `50754445509`, 7/7) — *OOBE, acceptance matrix & bare-metal USB gate pending* |
-| Stage 6 Hardening — `sm` Process Handle & `hipc` Tail Zeroing | Required `ObjectKind::Process` handle on `sm` register/unregister and zeroed unused `hipc` message tail bytes | **VALIDATED (CI)** (`79ff05d`, run `50756733893`, `completed / success`) |
-| Stage 6 — 4-Step OOBE State Machine (`zero-shell`) | Added `#![no_std]` zero-heap `oobe.rs` (`WelcomeAppearance`, `DisplayScaling`, `InputAccessibility`, `LocalProfileNetwork`), keyboard navigation (`Tab`/`Shift+Tab`/`Enter`/`Space`/`Escape`), offline local profile support (`MAX_PROFILE_NAME_LEN = 32`), 4 unit tests | **VALIDATED (CI)** (`ce36f66`, run `50759128513`, `completed / success`) |
-| Stage 6 — Acceptance Matrix Host Model (`KB`/`MM`/`DPI`) | Added `crates/zero-shell/src/acceptance.rs` host model tests for `KB-01..02`, `KB-06..08`, `MM-01..04`, and `DPI-01..04` (12/12 `zero-shell` tests); hardware/runtime cases (`TC-01..07`, `AX-01..03`, `KB-05`, real hotplug/DPI) remain `NOT TESTED` | **VALIDATED (CI)** (`d6bfe65`, run `50759432588`, `completed / success`) |
-| Stage 6 — Snap Layouts & Quick Settings Boundary (`zero-shell`) | Added `#![no_std]` `crates/zero-shell/src/layout.rs` (`work_area` excluding `TOP_STRIP_HEIGHT_PX = 48`, `Full`/`Half`/`Quarter`/`Portrait` snap presets with min-size clamp, and `QuickSettingsState` pinned outside Workspace Overview; 15/15 `zero-shell` tests) | **VALIDATED (CI)** (`52e9e23`, run `50759743444`, `completed / success`) |
-| Stage 6 — OOBE Card Wiring in `desktop` Smoke Boot | Added `render_oobe_panel()` in `crates/zero-shell/src/oobe.rs` (centered 4-step progress card using `ShellTheme` tokens; 16/16 `zero-shell` tests) and wired it into `fb::paint_desktop_shell()` under the `desktop` feature | **VALIDATED on QEMU** (`4499f7c`, run `50760966198`, `completed / success`) |
-| Stage 6 — `KB-05` Spatial Preview Grid Model (`zero-shell`) | Added `ArrowDirection` and `OverviewModel::move_preview_focus()` (Manhattan nearest-neighbor in active workspace) completing 8/8 `KB-01..08`, 4/4 `MM-01..04`, and 4/4 `DPI-01..04` host model tests (17/17 `zero-shell` tests); `TC-01..07`, `AX-01..03`, and runtime/hardware cases remain `NOT TESTED` | **VALIDATED (CI)** (`6da0e3e`, run `50765507425`, `completed / success`) |
-| Stage 6 — PS/2 Scancode Set 1 Decoder (`zero-shell`) | Added `#![no_std]` zero-heap `crates/zero-shell/src/input.rs` (`ShellKey`, `Set1Decoder` with Shift & `0xE0` extended prefix, `Shift+F10` / Menu key, `to_oobe_key()`; 20/20 `zero-shell` tests) | **VALIDATED (CI)** (`4c8b199`, run `50774395006`, `completed / success`) |
-| Stage 6 — PS/2 IRQ1 (`0x21`) Ring Buffer (`desktop`) | Added symmetric `swapgs` + 16B-aligned `zero_keyboard_irq_stub` (`port 0x60` → lock-free 16B atomic `KBD_RING`), `enable_keyboard_irq()` (`PIC1_DATA = 0xFC`), and `pop_scancode()` strictly under `#[cfg(feature = "desktop")]` (`minimal` untouched) | **VALIDATED on QEMU** (`557afd8`, run `50791680094`, `completed / success`) |
-| Stage 6 — Bare-Metal MSI Closeout (`8259A` + `#GP` Diag + `IA32_STAR` + `IRQ1`) | Added 8259A spurious `IRQ7` (`0x27`)/`IRQ15` (`0x2F`) & unused PIC (`0x20..=0x2F`) IDT gates (`7449e60`, run `50841279407`); `#GP` GOP dump (`sgdt`, `gdt5..=6`, `cr3`, `frsp`, 5-qword `iretq` frame) + `08a..08d` breadcrumbs (`874a7c2`, run `50846328280`); fixed `IA32_STAR[63:48]` `0x0020 → 0x0023` (`SS = 0x2B`, `CS = 0x33`) with host regression assertions (`1907aea`, run `50851599875`); wired bare-metal PS/2 `IRQ1` (`0x21`) OOBE step-advancing loop + `checked_add` `#GP` dump guards (`f4867c3`, run `50888061105`, 7/7) | **VALIDATED / CLOSED on bare-metal MSI (`minimal` + interactive `desktop`)** (`f4867c3`, tag `v0.6.0-baremetal`) — `09 MINIMAL OK` + `08d IRQ` (`from_cpl3 >= 1` asserted) + `AURORA v1.3` shell & live PS/2 `IRQ1` OOBE bar movement verified on LG TV via `IMG_7870.MOV` (`17.76s`, `1280x720`, USB SHA-256 `66116A1F5EA12339E99E025A485F8014B17934EB40A3E15527CF52707529C25B`). *Honest caveats: `04d TMR` exact bare-metal tick count `UNKNOWN` (no serial port; skip guard remains); `06 AHCI` bare-metal `SKIPPED` (locked read-only to protect Windows on Adata SU650 256GB)* |
-| Stage 7a — `zero-abi` Versioned Contract Crate | Added `crates/zero-abi` (`#[repr(C)]` versioned contract crate, `+309` lines across 4 files; kernel/bootloader/CI untouched) | **VALIDATED (CI)** (`c04e267`, run `50945079049`, `completed / success`, `4m25s`) — *historical: initially standalone; `zero-abi` ↔ `hipc` integration validated at `1980c0d`* |
-| Design & CI Hygiene (`AURORA v0.5` + `v3.1`) | Updated `DESIGN.md` to **AURORA v0.5 Visual Lock** (`2f26874`); added `workflow_dispatch:`/`concurrency:` to `ci.yml` and shared `AGENTS.md` (`591fc06`) | **SYNCED** (`2f26874`, `591fc06`; superseded by `v0.6` doc sync below) |
-| Anti-Cheat Guard (`scripts/anti-cheat-check.sh`) | Added fail-closed `anti-cheat-check.sh` (`staged`/`ci`), local `.git/hooks/pre-commit`, and `Anti-cheat guard` CI step (`fetch-depth: 0`); negative test rejected warning-suppression attribute with `exit 1` | **ACTIVE & PUSHED** (`8e21042`) — *blocks lint-suppression attributes, `or-true` masking, `--no-verify` bypasses* |
-| Blueprint `v2.1` & `AURORA v0.6` Doc Sync | Added [`docs/MASTER_PLAN_v2.1.md`](docs/MASTER_PLAN_v2.1.md) (Model B HBAS `R0–R4`, unified `T1–T12`, live-vs-PDF reconciliation, historical `HipcHeader` layout dispute (resolved at `1980c0d`)) and upgraded [`DESIGN.md`](DESIGN.md) to **AURORA v0.6** (Dynamic Pill/Stash, Keyboard-First/IME, Watchdog `< 1 MB`, `ALLOWED`/`EXCEPTION`/`FORBIDDEN`, 4 target resolutions, 6-row UI QA checklist) & [`AGENTS.md`](AGENTS.md) | **SPEC UPDATED** (`crates/zero-abi/src/lib.rs` intentionally untouched) |
-| Stage 6 — `AURORA v0.6` Bare-Metal USB Gate (`v0.6.1-baremetal`) | Merged `fix/stage-0-6-audit` (`5e144c2`, run `51823727758`), synced `palette=aurora_v06 ok` & tightened all-8 opaque/distinct tests (`717c2e7`, run `51827926136`, literal `serial-logs` verified), added `TC-01..07` & `AX-01..03` host model tests (26/26 matrix in `crates/zero-shell/src/acceptance.rs`, `d20e874`, run `51831589406`, 7/7) | **VALIDATED on bare-metal MSI (`minimal` + `desktop-live`)** (`d20e874`, tag `v0.6.1-baremetal`) — `09 MINIMAL OK` (USB SHA-256 `EDC3BB078639E85EAD802E00E4D09186ED5370416050167487278646F521A037`) + `desktop-live` (`IMG_7963.MOV`, `45.2s`, SHA-256 `D7F52C816B5C8524FAE895E14F17281F7E1FA662EC6B1C27516E4051F61D0D24`): **AURORA v0.6 Light**, live PS/2 `IRQ1` 4-step OOBE navigation, completion into desktop shell, Workspace 1 → 3 switching. *Honest caveats: exact Step 4 profile text `UNKNOWN` (camera glare); `04d TMR` tick count `UNKNOWN`; `06 AHCI` bare-metal `SKIPPED` (Windows SSD protected); physical touch, screen reader, and multi-monitor/hotplug remain `NOT TESTED`* |
+| Tahap | Ruang lingkup yang sudah dibuktikan | Status dan bukti |
+|---|---|---|
+| **1 — Boot / RG-01** | UEFI boot, validasi ELF64, handoff `BootInfo` (saat ini versi 3), serial marker, dan negative/panic boot test. | **VALIDATED** — QEMU + OVMF 4 MB; [CI run 50600584609](https://github.com/DharuWitjaksono/zero-os/actions/runs/50600584609). [Tracker RG-01](docs/research-gates/RG-01.md). |
+| **2 — Memory & scheduling** | PMM/VMM, paging x86-64, `CR3`, proteksi `RX/RO+NX/RW+NX`, GDT/TSS/IDT, timer, scheduler, dan fondasi SMP. | **VALIDATED** — Ring 0/QEMU; [CI run 50608128534](https://github.com/DharuWitjaksono/zero-os/actions/runs/50608128534). [Tracker Stage 2](todo/stage-02-memory-sched.md). |
+| **3 — IPC & capability** | Object–Handle–Rights, HIPC pada TLS `0x100`, dan minimal Service Manager (`sm`). | **VALIDATED** — Ring 0 self-test/QEMU; [CI run 50611060540](https://github.com/DharuWitjaksono/zero-os/actions/runs/50611060540). [Tracker Stage 3](todo/stage-03-ipc-capability.md). |
+| **4 — Storage & filesystem** | Parser tabel ACPI, SHM 4 KiB, PCIe ECAM, AHCI DMA dan jalur filesystem **read-only** pada QEMU. | **VALIDATED (RO)** — [CI evidence 50611828602–50642746526](https://github.com/DharuWitjaksono/zero-os/actions). Disk write, power-loss safety, dan hardening `ahci root_cluster < 2` belum termasuk. [Tracker Stage 4](todo/stage-04-storage-fs.md). |
+| **5 — Network & drivers** | VirtIO-net, ARP/ICMP, adapter `smoltcp`, DHCPv4, serta TCP handshake dan echo pada QEMU. Driver/network path masih berada di Ring 0. | **VALIDATED (Ring 0 / QEMU)** — [Tracker Stage 5](todo/stage-05-network-drivers.md). Bare-metal NIC, DNS/TLS, dan isolasi DMA dengan IOMMU belum tervalidasi. |
+| **6 — Display, shell & OOBE** | `zero-compositor`, `zero-shell`, shell desktop, OOBE empat langkah, input PS/2, dan perpindahan workspace; boot USB bare-metal `minimal` serta `desktop-live`. | **VALIDATED (scope)** — `v0.6.1-baremetal` / `d20e874`. Host acceptance model **26/26**; perangkat touch, screen reader, hotplug, dan DPI fisik belum diuji. [Tracker Stage 6](todo/stage-06-display-shell-oobe.md). |
+| **7 — ABI & native apps** | 7a `zero-abi`; 7b lifecycle `sm`; 7c Rights/SHM/SyscallNumber; 7d `zero-monitor`, `zero-term`, `zero-settings`, dan `zero-filer` read-only. | **VALIDATED (7a–7d; 4/4 apps)** — runtime self-test QEMU. `zero-filer` memakai in-memory fixture; FAT32/AHCI/SHM integration dan write belum termasuk. [Tracker Stage 7](todo/stage-07-native-apps.md) · [Stage 7d specification](docs/stage-07d-native-apps-spec.md). |
 
-**Stage 6 status scope:** The bare-metal USB boot gate (`minimal` + `desktop-live` **AURORA v0.6** + live OOBE completion & workspace switching) is **VALIDATED** at `d20e874` (`v0.6.1-baremetal`). Physical touch (`TC-01..07`), screen reader (`AX-01..03`), hotplug and physical multi-monitor/DPI (`MM-01..04`, `DPI-01..04`) remain `[DEFER]` / `NOT TESTED` (host models complete 26/26). `DESIGN.md` is the current AURORA v0.6 authority; historical v1.3 palette and smoke evidence describe the older `v0.6.0-baremetal` build.
+### Batas validasi yang masih berlaku
 
-## Stage 7 ABI and lifecycle status
+- **Storage:** Stage 4 dan `zero-filer` Stage 7d tetap read-only. Jangan menyimpulkan operasi write atau integrasi penuh FAT/AHCI sudah selesai.
+- **Network:** hasil Stage 5 adalah bukti QEMU/Ring 0, bukan bukti driver NIC bare-metal atau DMA aman di Ring 3. IOMMU Stage 9 tetap menjadi gate.
+- **Display:** Stage 6 tervalidasi pada boot/OOBE scope yang disebutkan. Touch fisik, screen reader, hotplug, dan DPI fisik tetap `NOT TESTED`; detailnya ada di tracker Stage 6.
+- **Native apps:** 4/4 aplikasi lolos self-test pada scope QEMU yang dicatat. Pemisahan PCI (`pcid`), jalur `sm` restart-failure `max_restarts → Failed`, dan migrasi driver DMA tetap `DEFER`.
 
-- **Stage 7a — VALIDATED:** `zero-abi` ↔ `hipc` integration at `1980c0d` (PR #4).
-- **Stage 7b — VALIDATED (tested scope):** host lifecycle contract at `f0bd1d9` (PR #5) and kernel runtime self-test in `sm_test.rs` at `5197256` (PR #7, `main` CI run `51887925506`, 7/7 `completed / success`, `SM_LIFECYCLE: ... ok`). *Honest caveat: `max_restarts → Failed` runtime path remains `[DEFER]`.*
-- **Stage 7c — VALIDATED:** canonical `Rights(u32)` (`#[repr(transparent)]`, `AbiError::InvalidRightsMask = -12`), `SHM` constants/header re-export, `object_id == 0` regression test, and `SyscallNumber` kernel dispatch/stubs at `bcd8d87` (PR #8, CI run `51895932401`, 7/7 `completed / success`, `4m17s`; literal `serial-logs` verified).
-- **Stage 7d — Native Apps (4/4 VALIDATED, runtime self-tests on QEMU `1cpu-1024M` & `4cpu-2048M`):**
-  - `zero-monitor` (`a1b3066` PR #11 / `1280aa7` PR #12, CI `51903172796` 7/7, `MONITOR: ... ok`)
-  - `zero-term` (`60cd15d` PR #13 / `76779ef` PR #14, CI `51907419490` 7/7, `TERM: ... ok`)
-  - `zero-settings` (`ed2a33e` PR #16 / `fa06622` PR #17, CI `51913973715` 7/7, `SETTINGS: ... ok`)
-  - `zero-filer` RO (`5b17dda` PR #19 / `88b5d60` PR #20, CI `51945999542` 7/7, `FILER: list=ok stat=ok read=ok traversal_reject=true ro_reject=true oob_reject=true not_found_reject=true ok`) — *in-memory fixture only; `SHM`/`FAT32`/`AHCI` integration & write ops remain `[DEFER]`.*
-- **Locked `[DEFER]` items:** `pcid`, DMA driver migration (`ahci`/`nvme`/`virtio-net` awaiting Stage 9 IOMMU `AMD-Vi`/`Intel VT-d`), `max_restarts → Failed` runtime test, bare-metal USB smoke test on Rust `1.101.0`, and `ahci root_cluster < 2`.
-- DMA drivers remain in Ring 0 until Stage 9 IOMMU validation. ZERO OS and AURORA OS remain separate.
+## Bare-metal visual evidence
 
-## Bare-Metal Evidence (`v0.6.0-baremetal`)
+Gambar berikut merupakan bukti historis dari closeout `v0.6.0-baremetal`; status Stage 6 yang lebih baru diringkas pada tabel di atas dan tracker Stage 6.
 
-All screenshots below are tight-cropped from real captures on **MSI B450M-A PRO MAX II + AMD Ryzen 5 3600 + LG TV (HDMI)**. Full video evidence (`IMG_7870.MOV` / compressed `.mp4`) is intentionally kept out of git history.
-
-| Evidence | Commit | Verification |
-| --- | --- | --- |
-| ![#GP diagnostic dump](docs/evidence/01-gp-diag-874a7c2.jpg) | `874a7c2` | `#GP(0x28)` diagnostic dump proving `ics=0x33` (RPL=3) vs `iss=0x28` (RPL=0) from `IA32_STAR[63:48]=0x0020` |
-| ![09 MINIMAL OK](docs/evidence/04-minimal-ok-1907aea.jpg) | `1907aea` | `09 MINIMAL OK` after fixing `IA32_STAR[63:48]` to `0x0023` (`SS=0x2B`, `CS=0x33`) |
-| ![Desktop OOBE left](docs/evidence/02-desktop-oobe-left.jpg) | `f4867c3` | Interactive `desktop` boot (`t=0.5s`): Warm Neutral + B1 Strip + OOBE bar 1 (left) |
-| ![Desktop OOBE right](docs/evidence/03-desktop-oobe-right.jpg) | `f4867c3` | Live PS/2 `IRQ1` (`0x21`) keypress (`t=4.0s`): OOBE active bar moved right |
+| Evidence | Commit | Keterangan |
+|---|---|---|
+| ![#GP diagnostic dump](docs/evidence/01-gp-diag-874a7c2.jpg) | `874a7c2` | Dump diagnostik `#GP(0x28)` saat investigasi selector GDT/STAR. |
+| ![09 MINIMAL OK](docs/evidence/04-minimal-ok-1907aea.jpg) | `1907aea` | Marker `09 MINIMAL OK` setelah koreksi `IA32_STAR`. |
+| ![Desktop OOBE left](docs/evidence/02-desktop-oobe-left.jpg) | `f4867c3` | Boot desktop dan tampilan awal OOBE. |
+| ![Desktop OOBE right](docs/evidence/03-desktop-oobe-right.jpg) | `f4867c3` | Input PS/2 menggeser indikator langkah OOBE. |
 
 ## License
-MIT — see [`LICENSE`](LICENSE).
+
+MIT — see [LICENSE](LICENSE).

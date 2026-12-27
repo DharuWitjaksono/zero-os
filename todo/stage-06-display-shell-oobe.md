@@ -1,27 +1,29 @@
 # Stage 6 — Display, Shell & OOBE
 
-Status: **MVP Bare-Metal Validated (`d20e874`, `v0.6.1-baremetal`)** — `minimal` (`09 MINIMAL OK`) and `desktop-live` (`IMG_7963.MOV`, `45.2s`: **AURORA v0.6 Light**, live PS/2 `IRQ1` OOBE 4-step input, completion into live desktop shell, and Workspace 1 → 3 switching) are verified on bare-metal MSI + LG TV; CI `51831589406` is `completed / success` (7/7). Host model tests cover all 26/26 matrix cases (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`). Physical touch (`TC-01..07`), screen reader (`AX-01..03`), and physical multi-monitor/hotplug (`MM-01..04`, `DPI-01..04`) remain `NOT TESTED`.
+**Status:** **VALIDATED (limited scope)** — bare-metal USB boot for `minimal` and `desktop-live`, interactive four-step OOBE, desktop entry, and workspace switching on `v0.6.1-baremetal` (`d20e874`). Host acceptance models cover **26/26** cases. This does not mean all physical UX/accessibility cases are validated.
 
-## Design References
-- **Workspace Overview (Section 14, v1.3 — `PROPOSED`):** [`docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md`](../docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md)
-  - Companion validation mockup pack (`*.png` and `*.svg` referenced in `README_AURORA_Workspace_Input_Display_Validation_v1.3.txt`): static vector mockups (not runtime captures); binary/image assets not yet committed to this repo.
-  - Direction: **Spatial Desk** — **B1 Flat Top Workspace Strip**, single global workspace across all displays, **Context Anchor** popover pinned to its trigger display.
-  - Interaction contract: roving keyboard focus (arrow keys move focus, `Enter`/`Space` activate, `Shift+F10` opens Context Anchor, `Escape` closes topmost layer), touch fallback without hover dependency (`>= 44x44` logical px provisional), distinct focus/selected/active/hover states, per-display logical scaling (negative origins valid), and hot-unplug clamp to primary without auto-moving windows back on reconnect.
-  - Acceptance matrix: **26 test cases** (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) — host model tests complete for all **26/26** in `crates/zero-shell/src/acceptance.rs`; all runtime/hardware cases (touch hardware, screen-reader output, real display hotplug, DPI rasterization) remain `NOT TESTED`.
-- **Design Workflow / Agent Skill Repos (verified MIT):**
-  - **Build / Design:** [`Pacheche/design-anything`](https://github.com/Pacheche/design-anything) (`v0.7.0`, MIT) — art direction, `DESIGN.md` systems, interface craft, motion, prototyping, and diagrams.
-  - **Audit / Refine:** [`Pacheche/unslop-anything`](https://github.com/Pacheche/unslop-anything) (`v0.11.0`, MIT) — evidence-based UI/visual audit to detect generic/AI-looking patterns and verify rendered fixes.
-  - External design references (not repos above): Apple Human Interface Guidelines and HarmonyOS design philosophy.
-- **Visual Lock & UI/OOBE Docs (added):**
-  - [`DESIGN.md`](../DESIGN.md): **LOCKED** palette family (**Warm Neutral / Terracotta / Sage**; supersedes old `#172235`/`#F4F6FA`/`#3979C9`/`#8B7AD1` backlog note). Exact hex values marked `PROVISIONAL` until `.svg` sources from `AURORA_Workspace_Input_Display_Validation_v1.3.zip` are committed.
-  - [`docs/design/aurora-v1.3/STAGE-06-ui-oobe.md`](../docs/design/aurora-v1.3/STAGE-06-ui-oobe.md): `desktop` vs `minimal` profile scope, 4-step OOBE, Quick Settings boundary, Snap Layouts, and Global Shortcut Map (**no default Move Window chord** — `Shift+F10` → `Move to Workspace` only).
+## Delivered and validated
 
-## Engineering Checklist
-- [x] Reconcile final AURORA v1.3 color palette family (**Visual Lock** in `DESIGN.md`: Warm Neutral / Terracotta / Sage; provisional hexes pending `.svg` check).
-- [x] Add `STAGE-06-ui-oobe.md` (4-step OOBE, Quick Settings, Snap Layouts) and global shortcut map (Sections 02, 03, 10 — no default Move Window chord).
-- [ ] Optionally commit companion `*.png`/`*.svg` validation boards under `docs/design/aurora-v1.3/` and diff final SVG hex tokens against `DESIGN.md`.
-- [x] Separate `desktop` image profile from `minimal` (Cargo features in `zero-kernel`).
-- [ ] Implement `zero-compositor` + `zero-shell` (target `< 50 MB RAM`), keeping Quick Settings and Notifications out of Workspace Overview. *(GOP smoke boot validated in `d74611b` / `50754445509`; Quick Settings boundary model added in `52e9e23`)*
-- [x] Add `#![no_std]` host-tested state models for 4-step OOBE (`ce36f66`, run `50759128513`), Snap Layouts / Quick Settings (`52e9e23`, run `50759743444`), and PS/2 Scancode Set 1 decoder (`4c8b199`, run `50774395006`). *(4-step OOBE card wired into `fb::paint_desktop_shell()` in `4499f7c` / `50760966198`; PS/2 IRQ1 `0x21` ring buffer wired under `desktop` in `557afd8` / `50791680094`, `completed / success`)*
-- [ ] Run Workspace Overview acceptance matrix (`KB-01..08`, `TC-01..07`, `AX-01..03`, `MM-01..04`, `DPI-01..04`) against the real Rust UI build. *(Host model tests complete for all 26/26 in `crates/zero-shell/src/acceptance.rs`; all hardware/runtime cases remain `NOT TESTED`)*
-- [x] **Bare-metal gate (`v0.6.1-baremetal`, `d20e874`):** USB boot passed on MSI B450M-A PRO MAX II + Ryzen 5 3600 + LG TV (HDMI) for both `minimal` (`09 MINIMAL OK`, SHA-256 `EDC3BB078639E85EAD802E00E4D09186ED5370416050167487278646F521A037`) and `desktop-live` (`IMG_7963.MOV` `45.2s`: **AURORA v0.6 Light**, 4-step OOBE keyboard input, live desktop launch, Workspace 1 → 3 switching; SHA-256 `D7F52C816B5C8524FAE895E14F17281F7E1FA662EC6B1C27516E4051F61D0D24`). *Caveats: `04d TMR` tick count `UNKNOWN`, `06 AHCI` bare-metal `SKIPPED`, exact Step 4 typed profile string `UNKNOWN` from camera glare, physical touch/screen-reader/multi-monitor/hotplug `NOT TESTED`.*
+- [x] Keep `minimal` and `desktop` boot profiles separate.
+- [x] Add `zero-compositor` and `zero-shell` foundations and integrate the desktop shell with the GOP framebuffer.
+- [x] Implement the four-step OOBE state model and render its desktop card.
+- [x] Implement PS/2 Set 1 decoding and the desktop IRQ1 input path used by the interactive OOBE.
+- [x] Implement workspace/snap/Quick Settings state models and the keyboard interaction model.
+- [x] Complete host acceptance-model coverage: 26/26 cases across keyboard, touch, accessibility, multi-monitor, and DPI model categories.
+- [x] Pass the `v0.6.1-baremetal` USB boot gate on the MSI test system for `minimal` and `desktop-live`, including OOBE completion and Workspace 1 → 3 switching.
+
+## Not tested / deferred
+
+- [ ] Physical touch hardware (`TC-01..07`) — host models only.
+- [ ] Real screen-reader output / assistive-technology integration (`AX-01..03`) — host models only.
+- [ ] Physical multi-monitor hotplug and DPI rasterization (`MM-01..04`, `DPI-01..04`) — host models only.
+- [ ] Re-test the bare-metal USB path on the currently pinned Rust `1.101.0` toolchain; the recorded `v0.6.1-baremetal` proof used Rust `1.83.0`.
+- [ ] Preserve the exact bare-metal `04d TMR` tick count as **UNKNOWN**; no serial evidence was available for that measurement.
+
+**Explicitly skipped:** bare-metal AHCI testing, to avoid writes or other risk to the Windows system disk. QEMU AHCI coverage remains read-only as recorded in Stage 4.
+
+## Design authority
+
+- [`DESIGN.md`](../DESIGN.md) is the current visual authority for **AURORA v0.6**.
+- [Stage 6 UI/OOBE interaction specification](../docs/design/aurora-v1.3/STAGE-06-ui-oobe.md) is a detailed historical interaction reference. It does not override the current `DESIGN.md` visual authority.
+- [AURORA Workspace Overview interaction specification](../docs/design/aurora-v1.3/AURORA_Workspace_Overview_Interaction_Spec_v1.3.md) remains a design reference; hardware/runtime cases listed above remain untested until separately evidenced.
