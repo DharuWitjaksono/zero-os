@@ -1170,6 +1170,51 @@ mod tests {
     }
 
     #[test]
+    fn marking_mmio_rejects_absent_4k_leaf_without_mutating_it() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            let frame = next * PAGE_SIZE;
+            next += 1;
+            Some(frame)
+        };
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let virt = 0x4000u64;
+
+        unsafe {
+            map_4k(
+                0,
+                virt + 2 * PAGE_SIZE,
+                8 * PAGE_SIZE,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+
+            let mut allocation_calls = 0usize;
+            let mut alloc_none = || {
+                allocation_calls += 1;
+                None
+            };
+            let mut free = |_frame: u64| {};
+            assert_eq!(
+                mark_mmio_page_uncached(
+                    0,
+                    virt + PAGE_SIZE,
+                    &mut alloc_none,
+                    &mut free,
+                    &mut p2v,
+                ),
+                Err(VmmError::NotMapped)
+            );
+            assert_eq!(allocation_calls, 0);
+            let leaf = translate_entry(0, virt + PAGE_SIZE, &mut p2v);
+            assert_eq!(leaf, Err(VmmError::NotMapped));
+        }
+    }
+
+    #[test]
     fn marking_mmio_rejects_reserved_bits_in_large_page_pde() {
         let mut arena = MockArena::new(8);
         let mut next = 1u64;
