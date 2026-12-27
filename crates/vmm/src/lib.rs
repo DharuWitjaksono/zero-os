@@ -1172,6 +1172,134 @@ mod tests {
     }
 
     #[test]
+    fn marking_mmio_alias_pair_is_transactional_and_preserves_pat_neighbors() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            if next >= 8 {
+                return None;
+            }
+            let frame = next * PAGE_SIZE;
+            next += 1;
+            Some(frame)
+        };
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let virt_a = 0x0020_0000u64;
+        let virt_b = 0xFFFF_8000_0020_0000u64;
+        let phys = 0x0040_0000u64;
+
+        unsafe {
+            map_2m(
+                0,
+                virt_a,
+                phys,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE | PAT_LARGE_PAGE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            map_2m(
+                0,
+                virt_b,
+                phys,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE | PAT_LARGE_PAGE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+
+            let mut free = |_frame: u64| {};
+            mark_mmio_page_pair_uncached(
+                0,
+                virt_a + PAGE_SIZE,
+                virt_b + PAGE_SIZE,
+                &mut alloc,
+                &mut free,
+                &mut p2v,
+            )
+            .unwrap();
+
+            for virt in [virt_a + PAGE_SIZE, virt_b + PAGE_SIZE] {
+                let leaf = translate_entry(0, virt, &mut p2v).unwrap();
+                assert_eq!(leaf.phys_addr(), phys + PAGE_SIZE);
+                assert_eq!(
+                    leaf.flags() & (PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE),
+                    PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE
+                );
+                assert_eq!(leaf.flags() & PAT_4K_PAGE, 0);
+            }
+            for virt in [virt_a + 2 * PAGE_SIZE, virt_b + 2 * PAGE_SIZE] {
+                let neighbor = translate_entry(0, virt, &mut p2v).unwrap();
+                assert_ne!(neighbor.flags() & PAT_4K_PAGE, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn marking_mmio_alias_pair_rolls_back_first_split_if_second_allocation_fails() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            let frame = next * PAGE_SIZE;
+            next += 1;
+            Some(frame)
+        };
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let virt_a = 0x0020_0000u64;
+        let virt_b = 0xFFFF_8000_0020_0000u64;
+        let phys = 0x0040_0000u64;
+
+        unsafe {
+            map_2m(
+                0,
+                virt_a,
+                phys,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+            map_2m(
+                0,
+                virt_b,
+                phys,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+
+            let mut allocation_attempts = 0usize;
+            let mut alloc_one_then_fail = || {
+                allocation_attempts += 1;
+                if allocation_attempts == 1 {
+                    Some(5 * PAGE_SIZE)
+                } else {
+                    None
+                }
+            };
+            let mut freed = None;
+            let mut free = |frame| freed = Some(frame);
+            assert_eq!(
+                mark_mmio_page_pair_uncached(
+                    0,
+                    virt_a + PAGE_SIZE,
+                    virt_b + PAGE_SIZE,
+                    &mut alloc_one_then_fail,
+                    &mut free,
+                    &mut p2v,
+                ),
+                Err(VmmError::OutOfFrames)
+            );
+            assert_eq!(freed, Some(5 * PAGE_SIZE));
+            assert_eq!(translate(0, virt_a + PAGE_SIZE, &mut p2v), Some(phys + PAGE_SIZE));
+            assert_eq!(translate(0, virt_b + PAGE_SIZE, &mut p2v), Some(phys + PAGE_SIZE));
+            assert!(translate_entry(0, virt_a + PAGE_SIZE, &mut p2v).unwrap().is_huge());
+            assert!(translate_entry(0, virt_b + PAGE_SIZE, &mut p2v).unwrap().is_huge());
+        }
+    }
+
+    #[test]
     fn marking_mmio_splits_huge_page_and_preserves_neighbor_mapping() {
         let mut arena = MockArena::new(8);
         let mut next = 1u64;
