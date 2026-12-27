@@ -30,6 +30,7 @@ static RING3_PF_ERR_EXPECT: AtomicU64 = AtomicU64::new(0x5);
 static RING3_PF_ERR: AtomicU64 = AtomicU64::new(0);
 static RING3_PF_CAUGHT: AtomicU64 = AtomicU64::new(0);
 static RING3_SYSCALL_RET: AtomicU64 = AtomicU64::new(0);
+static RING3_EXIT_CODE: AtomicU64 = AtomicU64::new(0);
 static RING3_BAD_PTR_REJECTED: AtomicU64 = AtomicU64::new(0);
 static RING3_KERNEL_SECRET: u64 = 0xDEAD_BEEF_CAFE_BABEu64;
 
@@ -69,9 +70,9 @@ zero_syscall_entry:
     swapgs
     mov gs:[24], rsp
     mov rsp, gs:[16]
-    // SYS_EXIT (nr = 4): return cleanly to saved kernel frame.
+    // SYS_EXIT (nr = 4): record exit code and return cleanly to saved kernel frame.
     cmp rax, {SYS_EXIT}
-    je 2f
+    je 3f
     push rcx
     push r11
     mov r8, rdx
@@ -88,6 +89,9 @@ zero_syscall_entry:
     mov rsp, gs:[24]
     swapgs
     sysretq
+3:
+    mov rdi, rax
+    call zero_record_exit_code
 2:
     // Keep GS pointing at this CPU's PerCpu block so zero_ring3_resume reads gs:[40]/gs:[48].
     jmp zero_ring3_resume
@@ -267,16 +271,7 @@ pub fn write_user_stub(dst: &mut [u8], kernel_secret_va: u64) {
 /// (`USER_CODE_SELECTOR`/`USER_DATA_SELECTOR`), verify `syscall`/`sysretq` roundtrip,
 /// real Ring 3 negative pointer rejections (`nr = 3`), and supervisor-read `#PF` isolation.
 pub unsafe fn run_ring3_isolation_test(user_code_va: u64, user_stack_top: u64) -> Ring3Result {
-    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
-    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
-    percpu::set_syscall_kstack_top(0, syscall_kstack_top);
-    arch_x86::set_cpu_tss_rsp0(0, trap_kstack_top);
-
-    let efer = rdmsr(MSR_EFER);
-    wrmsr(MSR_EFER, efer | EFER_SCE);
-    wrmsr(MSR_STAR, ia32_star_value());
-    wrmsr(MSR_LSTAR, zero_syscall_entry as *const () as u64);
-    wrmsr(MSR_FMASK, 0x200);
+    ensure_syscall_abi();
 
     RING3_SYSCALL_RET.store(0, Ordering::Release);
     RING3_BAD_PTR_REJECTED.store(0, Ordering::Release);
@@ -458,4 +453,71 @@ pub unsafe fn run_ring3_irq_probe(user_code_va: u64, user_stack_top: u64) -> u64
     );
     arch_x86::stop_ring3_irq_timer();
     RING3_SYSCALL_RET.load(Ordering::Acquire)
+}
+
+#[no_mangle]
+extern "sysv64" fn zero_record_exit_code(code: u64) {
+    RING3_EXIT_CODE.store(code, Ordering::Release);
+}
+
+#[inline]
+unsafe fn ensure_syscall_abi() {
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    percpu::set_syscall_kstack_top(0, syscall_kstack_top);
+    arch_x86::set_cpu_tss_rsp0(0, trap_kstack_top);
+
+    let efer = rdmsr(MSR_EFER);
+    wrmsr(MSR_EFER, efer | EFER_SCE);
+    wrmsr(MSR_STAR, ia32_star_value());
+    wrmsr(MSR_LSTAR, zero_syscall_entry as *const () as u64);
+    wrmsr(MSR_FMASK, 0x200);
+}
+
+/// Execute a validated Stage 8b-3 synthetic PE32+ fixture in Ring 3 and return
+/// the captured `RAX` exit syscall number when the image invokes `syscall`.
+///
+/// Initializes the `SYSCALL`/`SYSRET` MSRs and kernel stacks explicitly so this
+/// helper has no hidden call-order dependency on `run_ring3_isolation_test()`.
+///
+/// # Safety
+/// Caller must ensure `entry_va` points to a mapped executable user page and
+/// `user_stack_top` points to the top of a mapped writable user stack page in the
+/// active `CR3` address space.
+#[cfg(feature = "pe-loader-test")]
+pub unsafe fn run_ring3_pe_entry(entry_va: u64, user_stack_top: u64) -> u64 {
+    ensure_syscall_abi();
+
+    RING3_SYSCALL_RET.store(0, Ordering::Release);
+    RING3_EXIT_CODE.store(0, Ordering::Release);
+    RING3_PF_EXPECT_VA.store(0, Ordering::Release);
+
+    zero_ring3_launch(
+        entry_va,
+        user_stack_top,
+        USER_DATA_SELECTOR as u64,
+        USER_CODE_SELECTOR as u64,
+        0x002,
+    );
+
+    RING3_EXIT_CODE.load(Ordering::Acquire)
+}
+
+/// Build a minimal Ring 3 stub that attempts a single byte write to `target_va`
+/// and traps with `ud2` if the CPU unexpectedly permits the write.
+#[cfg(feature = "pe-loader-test")]
+pub fn write_user_write_probe_stub(dst: &mut [u8], target_va: u64) {
+    assert!(dst.len() >= 16, "user write probe stub buffer too small");
+    let mut off = 0usize;
+    let emit = |dst: &mut [u8], off: &mut usize, bytes: &[u8]| {
+        dst[*off..*off + bytes.len()].copy_from_slice(bytes);
+        *off += bytes.len();
+    };
+    // movabs rcx, target_va
+    emit(dst, &mut off, &[0x48, 0xB9]);
+    emit(dst, &mut off, &target_va.to_le_bytes());
+    // mov byte ptr [rcx], 0x42
+    emit(dst, &mut off, &[0xC6, 0x01, 0x42]);
+    // ud2 (safety trap if write unexpectedly succeeded)
+    emit(dst, &mut off, &[0x0F, 0x0B]);
 }

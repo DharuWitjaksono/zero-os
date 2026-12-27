@@ -3,7 +3,13 @@
 
 //! Read-only, fail-closed PE32+ (`x86_64` Console) header parser for ZERO OS Stage 8a.
 
+pub mod fixture_8b;
 pub mod mapping_plan;
+pub use fixture_8b::{
+    build_stage8b_fixture, sha256_bytes, STAGE8B_ENTRY_POINT_RVA, STAGE8B_ENTRY_POINT_VA,
+    STAGE8B_EXIT_STUB, STAGE8B_FIXTURE_LEN, STAGE8B_FIXTURE_SHA256, STAGE8B_IMAGE_BASE,
+    STAGE8B_SIZE_OF_HEADERS, STAGE8B_SIZE_OF_IMAGE,
+};
 pub use mapping_plan::{
     MappingPlan, MappingPlanError, PageMapping, PageMappingIter, PagePermissions, PageSource,
     PAGE_SIZE_4K, PAGE_SIZE_4K_U64,
@@ -23,6 +29,7 @@ pub const SECTION_HEADER_LEN: usize = 40;
 pub const MAX_SECTIONS: usize = 96;
 
 pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
+pub const IMAGE_FILE_EXECUTABLE_IMAGE: u16 = 0x0002;
 pub const IMAGE_SUBSYSTEM_WINDOWS_CUI: u16 = 3;
 pub const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 
@@ -285,6 +292,8 @@ pub enum StrictLayoutError {
     ImageRangeOutsideUserSpace,
     FileAlignmentInvalid,
     SectionAlignmentInvalid,
+    FileAlignmentExceedsSectionAlignment,
+    MissingExecutableImageFlag,
     SizeOfImageZero,
     SizeOfImageUnaligned,
     SizeOfImageTooSmall,
@@ -296,6 +305,15 @@ pub enum StrictLayoutError {
     SectionVirtualAddressUnaligned { index: usize },
     SectionVirtualAddressNotAscending { index: usize },
     SectionVirtualOverlap { index: usize },
+    SectionBeforeHeaders { index: usize },
+    SectionRawDataBeforeHeaders { index: usize },
+    SectionRawDataUnaligned { index: usize },
+    SectionRawDataSizeUnaligned { index: usize },
+    EmptySectionHasRawPointer { index: usize },
+    SectionRawDataNotAscending { index: usize },
+    SectionRelocationsNotSupported { index: usize },
+    SectionLineNumbersNotSupported { index: usize },
+    ZeroVirtualSizeWithRawData { index: usize },
     SectionRawDataOutOfBounds { index: usize },
     SectionRawDataOverlap { first: usize, second: usize },
     WritableExecutableSection { index: usize },
@@ -334,6 +352,12 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
     }
     if header.section_alignment != 4096 {
         return Err(StrictLayoutError::SectionAlignmentInvalid);
+    }
+    if file_alignment > header.section_alignment {
+        return Err(StrictLayoutError::FileAlignmentExceedsSectionAlignment);
+    }
+    if (header.characteristics & IMAGE_FILE_EXECUTABLE_IMAGE) == 0 {
+        return Err(StrictLayoutError::MissingExecutableImageFlag);
     }
 
     if header.size_of_image == 0 {
@@ -412,8 +436,14 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
         }
     }
 
+    let align_mask = u64::from(header.section_alignment - 1);
+    let headers_virtual_end = u64::from(header.size_of_headers)
+        .checked_add(align_mask)
+        .map(|v| v & !align_mask)
+        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
     let mut previous_virtual_address: Option<u32> = None;
     let mut previous_virtual_end = 0u64;
+    let mut previous_raw_end: Option<usize> = None;
     let mut maximum_virtual_end = 0u64;
     let mut entry_point_in_valid_executable_section = false;
     let entry_point = u64::from(header.entry_point_rva);
@@ -426,6 +456,15 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
 
         if section.virtual_address % header.section_alignment != 0 {
             return Err(StrictLayoutError::SectionVirtualAddressUnaligned { index });
+        }
+        // Clarification #32 (header rule): PE headers are not mapped, so no
+        // section may begin inside the page-aligned header region.
+        if index == 0 && virtual_start < headers_virtual_end {
+            return Err(StrictLayoutError::SectionBeforeHeaders { index });
+        }
+        // F-01: fail closed at the validator layer too, not only in mapping_plan.
+        if section.virtual_size == 0 && section.size_of_raw_data > 0 {
+            return Err(StrictLayoutError::ZeroVirtualSizeWithRawData { index });
         }
         if let Some(previous) = previous_virtual_address {
             if section.virtual_address <= previous {
@@ -470,7 +509,40 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
             entry_point_in_valid_executable_section = true;
         }
 
-        if section.size_of_raw_data > 0 {
+        let sec_raw_off = index
+            .checked_mul(SECTION_HEADER_LEN)
+            .ok_or(StrictLayoutError::ArithmeticOverflow)?;
+        let ptr_relocs = read_u32_le(header.section_table_bytes, sec_raw_off + 24)
+            .map_err(StrictLayoutError::Parse)?;
+        let ptr_linenums = read_u32_le(header.section_table_bytes, sec_raw_off + 28)
+            .map_err(StrictLayoutError::Parse)?;
+        let num_relocs = read_u16_le(header.section_table_bytes, sec_raw_off + 32)
+            .map_err(StrictLayoutError::Parse)?;
+        let num_linenums = read_u16_le(header.section_table_bytes, sec_raw_off + 34)
+            .map_err(StrictLayoutError::Parse)?;
+        if ptr_relocs != 0 || num_relocs != 0 {
+            return Err(StrictLayoutError::SectionRelocationsNotSupported { index });
+        }
+        if ptr_linenums != 0 || num_linenums != 0 {
+            return Err(StrictLayoutError::SectionLineNumbersNotSupported { index });
+        }
+
+        if section.size_of_raw_data == 0 {
+            if section.pointer_to_raw_data != 0 {
+                return Err(StrictLayoutError::EmptySectionHasRawPointer { index });
+            }
+        } else {
+            // Clarification #32 (raw pointer rules): raw payload must start at
+            // or after SizeOfHeaders and stay aligned to FileAlignment.
+            if section.pointer_to_raw_data < header.size_of_headers {
+                return Err(StrictLayoutError::SectionRawDataBeforeHeaders { index });
+            }
+            if section.pointer_to_raw_data % file_alignment != 0 {
+                return Err(StrictLayoutError::SectionRawDataUnaligned { index });
+            }
+            if section.size_of_raw_data % file_alignment != 0 {
+                return Err(StrictLayoutError::SectionRawDataSizeUnaligned { index });
+            }
             let raw_start = section.pointer_to_raw_data as usize;
             let raw_end = raw_start
                 .checked_add(section.size_of_raw_data as usize)
@@ -504,6 +576,12 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
                     });
                 }
             }
+            if let Some(prev_end) = previous_raw_end {
+                if raw_start < prev_end {
+                    return Err(StrictLayoutError::SectionRawDataNotAscending { index });
+                }
+            }
+            previous_raw_end = Some(raw_end);
         }
     }
 
@@ -1008,8 +1086,8 @@ mod tests {
 
         let mut raw_overlap = stage8b_fixture();
         let second = SEC_OFF + SECTION_HEADER_LEN;
-        write_u32(&mut raw_overlap, second + 16, 0x100);
-        write_u32(&mut raw_overlap, second + 20, 0x300);
+        write_u32(&mut raw_overlap, second + 16, 0x200);
+        write_u32(&mut raw_overlap, second + 20, 0x200);
         assert_eq!(
             validate_stage8b_layout(&raw_overlap),
             Err(StrictLayoutError::SectionRawDataOverlap {
@@ -1081,6 +1159,103 @@ mod tests {
             Err(StrictLayoutError::Parse(
                 PeError::EntryPointNotInExecutableSection
             ))
+        );
+    }
+
+    #[test]
+    fn stage8b_rejects_clarification32_header_raw_pointer_and_f01() {
+        // Header rule: section 0 cannot start before align_up(SizeOfHeaders, 4096).
+        let mut before_hdr = stage8b_fixture();
+        write_u32(&mut before_hdr, OPT_OFF + 16, 0); // EntryPoint RVA inside sec 0
+        write_u32(&mut before_hdr, SEC_OFF + 12, 0); // VirtualAddress = 0
+        assert_eq!(
+            validate_stage8b_layout(&before_hdr),
+            Err(StrictLayoutError::SectionBeforeHeaders { index: 0 })
+        );
+
+        // Raw pointer rule 1: PointerToRawData must be >= SizeOfHeaders when SizeOfRawData > 0.
+        let mut raw_before_hdr = stage8b_fixture();
+        write_u32(&mut raw_before_hdr, SEC_OFF + 20, 0x100);
+        assert_eq!(
+            validate_stage8b_layout(&raw_before_hdr),
+            Err(StrictLayoutError::SectionRawDataBeforeHeaders { index: 0 })
+        );
+
+        // Raw pointer rule 2: PointerToRawData must be aligned to FileAlignment (512).
+        let mut raw_unaligned = stage8b_fixture();
+        raw_unaligned.resize(0x600, 0);
+        write_u32(&mut raw_unaligned, SEC_OFF + 20, 0x210);
+        assert_eq!(
+            validate_stage8b_layout(&raw_unaligned),
+            Err(StrictLayoutError::SectionRawDataUnaligned { index: 0 })
+        );
+
+        // F-01: VirtualSize == 0 with SizeOfRawData > 0 must fail closed at validator layer.
+        let mut f01 = stage8b_fixture();
+        write_u32(&mut f01, SEC_OFF + 8, 0);
+        assert_eq!(
+            validate_stage8b_layout(&f01),
+            Err(StrictLayoutError::ZeroVirtualSizeWithRawData { index: 0 })
+        );
+    }
+
+    #[test]
+    fn stage8b_rejects_alignment_executable_flag_raw_order_and_relocs() {
+        // A-13: FileAlignment must not exceed SectionAlignment (4096).
+        let mut fa_too_big = stage8b_fixture();
+        write_u32(&mut fa_too_big, OPT_OFF + 36, 8192);
+        assert_eq!(
+            validate_stage8b_layout(&fa_too_big),
+            Err(StrictLayoutError::FileAlignmentExceedsSectionAlignment)
+        );
+
+        // A-23: IMAGE_FILE_EXECUTABLE_IMAGE must be set.
+        let mut no_exec = stage8b_fixture();
+        write_u16(&mut no_exec, COFF_OFF + 18, 0x0020);
+        assert_eq!(
+            validate_stage8b_layout(&no_exec),
+            Err(StrictLayoutError::MissingExecutableImageFlag)
+        );
+
+        // A-14: SizeOfRawData must be aligned to FileAlignment when non-zero.
+        let mut raw_sz_unaligned = stage8b_fixture();
+        write_u32(&mut raw_sz_unaligned, SEC_OFF + 16, 0x180);
+        assert_eq!(
+            validate_stage8b_layout(&raw_sz_unaligned),
+            Err(StrictLayoutError::SectionRawDataSizeUnaligned { index: 0 })
+        );
+
+        // A-15: Empty raw section (BSS) must have PointerToRawData == 0.
+        let mut bss_raw_ptr = stage8b_fixture();
+        write_u32(&mut bss_raw_ptr, SEC_OFF + SECTION_HEADER_LEN + 20, 0x200);
+        assert_eq!(
+            validate_stage8b_layout(&bss_raw_ptr),
+            Err(StrictLayoutError::EmptySectionHasRawPointer { index: 1 })
+        );
+
+        // A-22: Raw section offsets must be ascending with RVA order.
+        let mut raw_order = stage8b_fixture();
+        raw_order.resize(0x800, 0);
+        write_u32(&mut raw_order, SEC_OFF + 20, 0x400); // sec 0 raw at 0x400
+        write_u32(&mut raw_order, SEC_OFF + SECTION_HEADER_LEN + 16, 0x200);
+        write_u32(&mut raw_order, SEC_OFF + SECTION_HEADER_LEN + 20, 0x200); // sec 1 raw at 0x200
+        assert_eq!(
+            validate_stage8b_layout(&raw_order),
+            Err(StrictLayoutError::SectionRawDataNotAscending { index: 1 })
+        );
+
+        // A-24: Section relocations and line numbers must be zero.
+        let mut reloc_sec = stage8b_fixture();
+        write_u32(&mut reloc_sec, SEC_OFF + 24, 0x100);
+        assert_eq!(
+            validate_stage8b_layout(&reloc_sec),
+            Err(StrictLayoutError::SectionRelocationsNotSupported { index: 0 })
+        );
+        let mut linenum_sec = stage8b_fixture();
+        write_u16(&mut linenum_sec, SEC_OFF + 34, 1);
+        assert_eq!(
+            validate_stage8b_layout(&linenum_sec),
+            Err(StrictLayoutError::SectionLineNumbersNotSupported { index: 0 })
         );
     }
 }
