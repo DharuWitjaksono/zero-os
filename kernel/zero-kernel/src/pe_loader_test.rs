@@ -570,8 +570,29 @@ pub fn run_pe_loader_self_test() {
             Err(PeLoadError::Vmm(VmmError::AlreadyMapped)),
             "real map_4k AlreadyMapped error must propagate"
         );
+        // The code page must already be mapped and the colliding .rdata frame allocated:
+        // this proves the error occurs after partial loader progress, not in a preflight shortcut.
+        assert_eq!(ledger.mapped_count, 1, "expected one image page mapped before collision");
+        assert_eq!(ledger.image_count, 2, "expected both code and colliding .rdata frames allocated");
         unsafe {
             assert_eq!(ledger.rollback(pe_pml4), Ok(()));
+            let mut p2v = |p: u64| p as *mut PageTable;
+            let sentinel_entry = translate_entry(pe_pml4, PE_RDATA_VA, &mut p2v)
+                .expect("loader rollback removed the pre-existing .rdata sentinel mapping");
+            assert_eq!(
+                sentinel_entry.phys_addr(),
+                sentinel_phys,
+                "loader rollback replaced or freed the pre-existing sentinel frame"
+            );
+            assert_eq!(
+                sentinel_entry.flags()
+                    & (PageFlags::PRESENT
+                        | PageFlags::USER_ACCESSIBLE
+                        | PageFlags::WRITABLE
+                        | PageFlags::NO_EXECUTE),
+                PageFlags::PRESENT | PageFlags::USER_ACCESSIBLE | PageFlags::NO_EXECUTE,
+                "pre-existing sentinel mapping permissions changed"
+            );
             assert_eq!(sentinel_ledger.rollback(pe_pml4), Ok(()));
             free_private_pml4(pe_pml4);
         }
