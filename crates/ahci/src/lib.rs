@@ -437,13 +437,16 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         return Err(AhciError::UnsupportedSectorSize);
     }
     let sectors_per_cluster = sector[13];
-    if sectors_per_cluster == 0 || !sectors_per_cluster.is_power_of_two() {
+    if sectors_per_cluster == 0
+        || !sectors_per_cluster.is_power_of_two()
+        || sectors_per_cluster > 128
+    {
         return Err(AhciError::InvalidBpb);
     }
     let reserved_sectors = read_le16(sector, 14);
     let num_fats = sector[16];
     let root_entry_count = read_le16(sector, 17);
-    if reserved_sectors == 0 || num_fats == 0 {
+    if reserved_sectors == 0 || !(1..=2).contains(&num_fats) {
         return Err(AhciError::InvalidBpb);
     }
     let total_16 = read_le16(sector, 19) as u32;
@@ -458,7 +461,9 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     let is_fat32 = root_entry_count == 0;
     // BPB_RootEntCnt and BPB_FATSz16 distinguish FAT32 from FAT12/16.
     // Reject hybrid layouts rather than silently selecting a fallback field.
-    if (is_fat32 && fat_16 != 0) || (!is_fat32 && fat_16 == 0) {
+    if (is_fat32 && fat_16 != 0)
+        || (!is_fat32 && (fat_16 == 0 || fat_32 != 0 || root_entry_count % 16 != 0))
+    {
         return Err(AhciError::InvalidBpb);
     }
     let fat_size = if is_fat32 { fat_32 } else { fat_16 };
