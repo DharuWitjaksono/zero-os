@@ -19,6 +19,8 @@ const MB_ENTRY_ADDR: u64 = 0x8108;
 const MB_STACK_TOP: u64 = 0x8110;
 const MB_CPU_ID: u64 = 0x8118;
 const MB_APIC_ID: u64 = 0x8120;
+const MB_REQUIRE_NX: u64 = 0x8128;
+const MB_AP_FEATURE_ERROR: u64 = 0x8130;
 
 const AP_STACK_BYTES: usize = 16 * 1024;
 const ITERS_PER_CPU: u64 = 1000;
@@ -72,13 +74,28 @@ global_asm!(
     "mov cr4, eax",
     "mov eax, [0x8100]",
     "mov cr3, eax",
+    // NX is a per-CPU feature. The BSP communicates whether NXE is required
+    // before SIPI; an AP lacking NX must stop before enabling paging with NX PTEs.
+    "mov esi, 0x100",
+    "mov eax, 0x80000000",
+    "cpuid",
+    "cmp eax, 0x80000001",
+    "jb 2f",
     "mov eax, 0x80000001",
     "cpuid",
     "bt edx, 20",
-    "mov esi, 0x100",
-    "jnc 1f",
-    "or esi, 0x800",
+    "jc 1f",
+    "2:",
+    "cmp dword ptr [0x8128], 0",
+    "je 3f",
+    "mov dword ptr [0x8130], 1",
+    "cli",
+    "4:",
+    "hlt",
+    "jmp 4b",
     "1:",
+    "or esi, 0x800",
+    "3:",
     "mov ecx, 0xC0000080",
     "rdmsr",
     "or eax, esi",
@@ -216,6 +233,20 @@ unsafe fn install_trampoline(pml4_phys: u64) {
         MB_ENTRY_ADDR as *mut u64,
         ap_entry as *const () as usize as u64,
     );
+
+    // If the BSP enabled NXE, every AP sharing its page tables must support NX.
+    let efer_lo: u32;
+    let efer_hi: u32;
+    core::arch::asm!(
+        "rdmsr",
+        in("ecx") 0xC000_0080u32,
+        out("eax") efer_lo,
+        out("edx") efer_hi,
+        options(nomem, nostack, preserves_flags)
+    );
+    let require_nx = ((efer_hi as u64) << 32 | efer_lo as u64) & (1 << 11) != 0;
+    write_volatile(MB_REQUIRE_NX as *mut u32, u32::from(require_nx));
+    write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 }
 
 /// Bring up all enabled Application Processors listed in `madt` via INIT-SIPI-SIPI
@@ -261,6 +292,7 @@ pub unsafe fn bring_up_aps(
         write_volatile(MB_CPU_ID as *mut u64, cpu_id as u64);
         write_volatile(MB_APIC_ID as *mut u64, apic_id as u64);
         AP_READY.store(false, Ordering::Release);
+        write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 
         lapic::send_init_ipi(lapic_base, apic_id, true).expect("INIT assert failed");
         spin_delay(20_000);
@@ -277,6 +309,9 @@ pub unsafe fn bring_up_aps(
         while !AP_READY.load(Ordering::Acquire) && spins < 5_000_000 {
             core::hint::spin_loop();
             spins += 1;
+        }
+        if core::ptr::read_volatile(MB_AP_FEATURE_ERROR as *const u32) != 0 {
+            panic!("AP {} lacks NX support required by BSP page tables", apic_id);
         }
         if AP_READY.load(Ordering::Acquire) {
             online_cpus += 1;
