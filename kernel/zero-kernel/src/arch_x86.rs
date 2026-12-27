@@ -598,13 +598,15 @@ extern "sysv64" fn zero_tlb_ipi_handler() {
     unsafe {
         asm!("invlpg [{}]", in(reg) va, options(nostack, preserves_flags));
     }
-    TLB_SHOOTDOWN_ACKS.fetch_add(1, Ordering::Release);
     let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
     if base != 0 {
         unsafe {
             let _ = lapic::eoi(base);
         }
     }
+    // Acknowledge only after EOI so the initiator cannot queue another same-vector IPI
+    // while this AP still has the previous shootdown interrupt in service.
+    TLB_SHOOTDOWN_ACKS.fetch_add(1, Ordering::Release);
 }
 
 #[no_mangle]
