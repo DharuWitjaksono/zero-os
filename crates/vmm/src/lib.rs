@@ -9,6 +9,10 @@ pub const HUGE_PAGE_2M_MASK: u64 = HUGE_PAGE_2M_SIZE - 1;
 pub const ADDR_MASK: u64 = 0x000F_FFFF_FFFF_F000;
 pub const ENTRIES_PER_TABLE: usize = 512;
 
+// x86 PAT occupies bit 12 in a 2 MiB PDE but bit 7 in a 4 KiB PTE.
+const PAT_LARGE_PAGE: u64 = 1 << 12;
+const PAT_4K_PAGE: u64 = 1 << 7;
+
 pub struct PageFlags;
 
 impl PageFlags {
@@ -567,7 +571,12 @@ where
         let pt = phys_to_virt(pt_phys);
         ptr::write_bytes(pt as *mut u8, 0, PAGE_SIZE as usize);
         let base_phys = huge_entry.phys_addr() & !HUGE_PAGE_2M_MASK;
-        let leaf_flags = huge_entry.flags() & !PageFlags::HUGE_PAGE;
+        let mut leaf_flags = huge_entry.flags() & !PageFlags::HUGE_PAGE;
+        // The large-page PAT bit is outside ADDR_MASK and must be translated to the
+        // 4 KiB PTE PAT position; otherwise splitting silently changes cache type.
+        if (huge_entry.0 & PAT_LARGE_PAGE) != 0 {
+            leaf_flags |= PAT_4K_PAGE;
+        }
         let pt_ref = &mut *pt;
         for (idx, entry) in pt_ref
             .entries
@@ -593,7 +602,7 @@ where
     }
     leaf.set(
         leaf.phys_addr(),
-        leaf.flags() | PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE,
+        (leaf.flags() & !PAT_4K_PAGE) | PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE,
     );
     // SAFETY: `virt` was checked for canonicality above.
     unsafe { flush_tlb_page(virt) };
@@ -1011,7 +1020,7 @@ mod tests {
                 0,
                 virt,
                 phys,
-                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE | PAT_LARGE_PAGE,
                 &mut alloc,
                 &mut p2v,
             )
@@ -1032,6 +1041,12 @@ mod tests {
             );
             assert_ne!(mmio.flags() & PageFlags::NO_EXECUTE, 0);
             assert_ne!(neighbor.flags() & PageFlags::NO_EXECUTE, 0);
+            assert_eq!(mmio.flags() & PAT_4K_PAGE, 0, "UC leaf must clear the PTE PAT bit");
+            assert_ne!(
+                neighbor.flags() & PAT_4K_PAGE,
+                0,
+                "neighbor must preserve the original large-page PAT index"
+            );
         }
     }
 
