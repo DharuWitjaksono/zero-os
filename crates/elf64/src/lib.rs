@@ -96,15 +96,15 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
     if ph_off < ehdr.e_ehsize as usize {
         return Err("ERR: Program header table overlaps ELF header");
     }
-    if (ph_off & 7) != 0 {
-        return Err("ERR: Program header table alignment invalid");
-    }
     let ph_total = (ehdr.e_phentsize as usize)
         .checked_mul(ehdr.e_phnum as usize)
         .ok_or("ERR: Program header size overflow")?;
     let ph_end = ph_off
         .checked_add(ph_total)
         .ok_or("ERR: Program header offset overflow")?;
+    if (ph_off & 7) != 0 {
+        return Err("ERR: Program header table alignment invalid");
+    }
     if ph_end > elf_bytes.len() {
         return Err("ERR: Program headers out of bounds");
     }
