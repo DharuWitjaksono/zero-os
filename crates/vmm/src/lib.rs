@@ -226,7 +226,11 @@ where
 ///
 /// # Safety
 /// Same safety requirements as `map_4k`. In addition, `free_frame` must reclaim
-/// physical frames previously returned by `alloc_frame`.
+/// physical frames previously returned by `alloc_frame`. The caller must provide exclusive
+/// mutation access to this page-table hierarchy and prevent concurrent hardware page walks or
+/// mappings through it until this function returns; otherwise rollback could free a table that
+/// another CPU has begun using. Callers sharing the address space must also perform the required
+/// TLB shootdown before reusing any affected frame.
 pub unsafe fn map_4k_with_rollback<A, F, T>(
     pml4_phys: u64,
     virt: u64,
@@ -391,7 +395,11 @@ where
 ///
 /// # Safety
 /// Same safety requirements as `map_2m`. In addition, `free_frame` must reclaim
-/// physical frames previously returned by `alloc_frame`.
+/// physical frames previously returned by `alloc_frame`. The caller must provide exclusive
+/// mutation access to this page-table hierarchy and prevent concurrent hardware page walks or
+/// mappings through it until this function returns; otherwise rollback could free a table that
+/// another CPU has begun using. Callers sharing the address space must also perform the required
+/// TLB shootdown before reusing any affected frame.
 pub unsafe fn map_2m_with_rollback<A, F, T>(
     pml4_phys: u64,
     virt: u64,
@@ -1110,8 +1118,22 @@ mod tests {
                 )
             };
             assert_eq!(res, Err(VmmError::OutOfFrames));
+            assert_eq!(alloc_count, fail_at);
             assert_eq!(freed_len, alloc_count);
+            for i in 0..freed_len {
+                assert_eq!(
+                    freed[i],
+                    pml4_phys + ((alloc_count - i) as u64) * PAGE_SIZE,
+                    "4 KiB rollback must free intermediate tables in reverse allocation order"
+                );
+            }
             assert!(!frames[0].entries[pml4_index(VIRT)].is_present());
+            if alloc_count >= 1 {
+                assert!(!frames[1].entries[pdpt_index(VIRT)].is_present());
+            }
+            if alloc_count >= 2 {
+                assert!(!frames[2].entries[pd_index(VIRT)].is_present());
+            }
         }
     }
 
@@ -1153,8 +1175,19 @@ mod tests {
                 )
             };
             assert_eq!(res, Err(VmmError::OutOfFrames));
+            assert_eq!(alloc_count, fail_at);
             assert_eq!(freed_len, alloc_count);
+            for i in 0..freed_len {
+                assert_eq!(
+                    freed[i],
+                    pml4_phys + ((alloc_count - i) as u64) * PAGE_SIZE,
+                    "2 MiB rollback must free intermediate tables in reverse allocation order"
+                );
+            }
             assert!(!frames[0].entries[pml4_index(VIRT)].is_present());
+            if alloc_count >= 1 {
+                assert!(!frames[1].entries[pdpt_index(VIRT)].is_present());
+            }
         }
     }
 }
