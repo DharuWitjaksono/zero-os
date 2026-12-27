@@ -10,11 +10,11 @@
 - `zero-pe`: **VALIDATED** in `main @ cf030bd`.
 - Post-merge CI run #184: **7/7 SUCCESS** (run ID `52044625745`).
 
-## Stage 8b — PARTIAL (8b-1 HOST-TESTED / 8b-2 OPEN / 8b-3 NOT STARTED)
+## Stage 8b — PARTIAL (8b-1 HOST-TESTED / 8b-2 HOST-TESTED / 8b-3 NOT STARTED)
 
 Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md).
 - **8b-1 (strict layout validator):** **HOST-TESTED** — PR #28 merged (`main @ 36065bf`, 20/20 `zero-pe` host unit tests; no PE-loader QEMU/Ring 3 proof).
-- **8b-2 (pure `no_std` mapping plan):** **OPEN / REVIEW REQUIRED** — PR #29; the F-01 correction commit is present in the branch, but presence of a commit and green CI do not replace substantive review.
+- **8b-2 (pure `no_std` mapping plan):** **HOST-TESTED** — PR #29 merged (`main @ f162e42`, including F-01 fix `43b4a3a`; post-merge CI #222 `SUCCESS`; no PE-loader QEMU/Ring 3 proof).
 - **8b-3 (PMM/VMM loader & Ring 3 test):** **NOT STARTED**.
 
 Remaining items and deferred gates:
@@ -25,17 +25,17 @@ Remaining items and deferred gates:
 - `proptest` stable.
 - Local `cargo-deny` verification.
 - Bare-metal Rust `1.101.0` re-test.
-- Stage 9: BIOS `AMD-Vi` availability/configuration check.
+- Stage 9: BIOS `AMD-Vi` availability/configuration check and fail-closed fallback gate when IOMMU is unavailable.
 
 ## Repository housekeeping
 
-- Merged PR branches still present at the latest administrative inventory: `docs/readme-stage-1-7-maintenance` (#30), `docs/stage-08a-closeout` (#25), `docs/stage-08b-spec-clarifications` (#32), `docs/stage-8b-status-sync-20261227` (#31), `feat/stage-08-pe-test` (#24), and `feat/stage-08-zero-pe` (#23). Deletion is **pending manual removal** because the connected GitHub actions available in this session do not expose remote branch deletion.
+- Previously merged source branches (PR #23, #24, #25, #29, #30, #31, #32, #33, and #34) have been deleted on `origin`.
 - Preserve `docs/reconcile-audit-stage-0-6` for PR #1 (closed without merge) until an explicit archive/delete decision is made.
 - `docs/reconcile-audit-stage-0-6` remains out of scope and untouched.
 
 ## Still locked
 
-- `NTDLL` / Win32 subset to run Windows apps and games.
-- GUI, GPU, and audio support.
-- Execution of Windows PE binaries in Ring 3.
+- `8c-1`: Compiler-produced PE32+, relocations, import table, and minimal `NTDLL` / Win32 Console I/O subset.
+- `8c-2`: GUI, GPU 3D, and audio support.
+- Execution of Windows PE binaries in Ring 3 beyond the Stage 8b-3 synthetic fixture.
 - Release-image packaging and *What Works Today* / *Known Issues* notes.
