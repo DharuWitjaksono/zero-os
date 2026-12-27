@@ -663,26 +663,29 @@ pub fn set_lapic_base(base: u64) {
     ACTIVE_LAPIC_BASE.store(base, Ordering::Release);
 }
 
-/// Flush this CPU's caches and all non-global TLB entries after a memory-type transition.
+/// Invalidate this CPU's TLB and paging-structure caches, then flush its data/instruction caches.
 ///
 /// # Safety
 /// Must run at CPL 0 with a valid active CR3. Callers must ensure other CPUs cannot access the
-/// affected memory until their corresponding cache/TLB flushes have completed.
+/// affected memory until their corresponding TLB/cache flushes have completed.
 pub unsafe fn flush_local_cache_and_tlb() {
-    asm!("wbinvd", options(nostack, preserves_flags));
-
     let cr4: u64;
     asm!("mov {}, cr4", out(reg) cr4, options(nostack, preserves_flags));
     if (cr4 & (1 << 7)) != 0 {
-        // Toggling PGE also invalidates global translations.
+        // Toggling PGE invalidates global as well as non-global translations.
         let without_pge = cr4 & !(1 << 7);
         asm!("mov cr4, {}", in(reg) without_pge, options(nostack, preserves_flags));
         asm!("mov cr4, {}", in(reg) cr4, options(nostack, preserves_flags));
     } else {
+        // With PGE clear, reloading CR3 invalidates the current address space's translations.
         let cr3: u64;
         asm!("mov {}, cr3", out(reg) cr3, options(nostack, preserves_flags));
         asm!("mov cr3, {}", in(reg) cr3, options(nostack, preserves_flags));
     }
+
+    // Intel's PAT transition sequence invalidates TLBs before flushing caches. This prevents
+    // stale cacheable translations from refilling cache lines after WBINVD has completed.
+    asm!("wbinvd", options(nostack, preserves_flags));
 }
 
 /// Flush caches and TLBs on the BSP and every online AP after changing MMIO memory types.
