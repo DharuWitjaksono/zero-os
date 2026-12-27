@@ -59,6 +59,8 @@ Dengan demikian tidak ada kebutuhan untuk membuat commit status baru setiap kali
 
 ## 5. Branch lifecycle
 
+At the observed repository settings, `delete_branch_on_merge=false` and `allow_update_branch=false`. This is the direct administrative cause of merged source branches remaining after merge and of PR branches not receiving an automatic base-branch update. Enable `delete_branch_on_merge` if automatic cleanup is desired; enable `allow_update_branch` if maintainers should be able to update PR branches from the GitHub UI. These are repository-level settings and must be changed by an account with repository administration access.
+
 - `main` tidak boleh dihapus atau di-force-push.
 - Branch PR aktif dipertahankan sampai PR diselesaikan.
 - Setelah PR merged dan merge commit terverifikasi, hapus branch sumber untuk mengurangi branch yatim.
