@@ -651,17 +651,8 @@ pub unsafe fn stop_ring3_irq_timer() {
 
 /// Record the validated identity-mapped xAPIC MMIO base for EOI and IPI helpers.
 pub fn set_lapic_base(base: u64) {
+    assert!(base != 0 && (base & 0xFFF) == 0);
     ACTIVE_LAPIC_BASE.store(base, Ordering::Release);
-}
-
-/// Publish the validated BSP xAPIC MMIO base for TLB-shootdown IPIs and AP EOI handling.
-///
-/// # Safety
-/// `lapic_base` must be the non-zero, page-aligned, identity-mapped xAPIC MMIO base after
-/// the BSP Local APIC has been successfully enabled.
-pub unsafe fn set_active_lapic_base(lapic_base: u64) {
-    assert!(lapic_base != 0 && (lapic_base & 0xFFF) == 0);
-    ACTIVE_LAPIC_BASE.store(lapic_base, Ordering::Release);
 }
 
 /// Invalidate `va` on the local CPU and broadcast a TLB shootdown IPI (`0x40`) to all APs,
