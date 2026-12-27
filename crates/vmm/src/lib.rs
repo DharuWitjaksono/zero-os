@@ -609,6 +609,178 @@ where
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct MmioPdeLocation {
+    pd_phys: u64,
+    index: usize,
+    entry: PageTableEntry,
+    mapped_phys: u64,
+}
+
+/// Mark the same physical 4 KiB page uncached through both kernel aliases as one transaction.
+///
+/// Any huge-page splits for either alias are fully allocated and prepared before either parent
+/// entry is published. If the second split cannot be prepared, the first frame is returned and
+/// neither alias is changed. This prevents one alias becoming UC while the other remains WB.
+pub unsafe fn mark_mmio_page_pair_uncached<A, F, T>(
+    pml4_phys: u64,
+    virt_a: u64,
+    virt_b: u64,
+    alloc_frame: &mut A,
+    free_frame: &mut F,
+    phys_to_virt: &mut T,
+) -> Result<(), VmmError>
+where
+    A: FnMut() -> Option<u64>,
+    F: FnMut(u64),
+    T: FnMut(u64) -> *mut PageTable,
+{
+    let locate = |virt: u64, phys_to_virt: &mut T| -> Result<MmioPdeLocation, VmmError> {
+        if !is_canonical_va(virt) {
+            return Err(VmmError::NonCanonicalVirtAddr);
+        }
+        if (virt & PAGE_MASK) != 0 {
+            return Err(VmmError::UnalignedVirtAddr);
+        }
+
+        let pml4 = &*phys_to_virt(pml4_phys);
+        let pml4e = pml4.entries[pml4_index(virt)];
+        if !pml4e.is_present() {
+            return Err(VmmError::NotMapped);
+        }
+        if pml4e.is_huge() {
+            return Err(VmmError::HugePageEncountered);
+        }
+
+        let pdpt = &*phys_to_virt(pml4e.phys_addr());
+        let pdpte = pdpt.entries[pdpt_index(virt)];
+        if !pdpte.is_present() {
+            return Err(VmmError::NotMapped);
+        }
+        if pdpte.is_huge() {
+            return Err(VmmError::HugePageEncountered);
+        }
+
+        let pd_phys = pdpte.phys_addr();
+        let pd = &*phys_to_virt(pd_phys);
+        let pde_index = pd_index(virt);
+        let pde = pd.entries[pde_index];
+        if !pde.is_present() {
+            return Err(VmmError::NotMapped);
+        }
+
+        let mapped_phys = if pde.is_huge() {
+            (pde.phys_addr() & !HUGE_PAGE_2M_MASK) | (virt & HUGE_PAGE_2M_MASK)
+        } else {
+            let pt = &*phys_to_virt(pde.phys_addr());
+            let pte = pt.entries[pt_index(virt)];
+            if !pte.is_present() {
+                return Err(VmmError::NotMapped);
+            }
+            pte.phys_addr()
+        };
+
+        Ok(MmioPdeLocation {
+            pd_phys,
+            index: pde_index,
+            entry: pde,
+            mapped_phys,
+        })
+    };
+
+    validate_phys_aligned(pml4_phys)?;
+    let a = locate(virt_a, phys_to_virt)?;
+    let b = locate(virt_b, phys_to_virt)?;
+    if a.mapped_phys != b.mapped_phys {
+        return Err(VmmError::InvalidPhysAddr);
+    }
+    if a.pd_phys == b.pd_phys && a.index == b.index {
+        return Err(VmmError::InvalidPhysAddr);
+    }
+
+    let prepare_split = |location: MmioPdeLocation,
+                         alloc_frame: &mut A,
+                         free_frame: &mut F,
+                         phys_to_virt: &mut T|
+     -> Result<Option<u64>, VmmError> {
+        if !location.entry.is_huge() {
+            return Ok(None);
+        }
+
+        let pt_phys = alloc_frame().ok_or(VmmError::OutOfFrames)?;
+        if let Err(err) = validate_phys_aligned(pt_phys) {
+            free_frame(pt_phys);
+            return Err(err);
+        }
+
+        let pt = phys_to_virt(pt_phys);
+        ptr::write_bytes(pt as *mut u8, 0, PAGE_SIZE as usize);
+        let base_phys = location.entry.phys_addr() & !HUGE_PAGE_2M_MASK;
+        let mut leaf_flags = location.entry.flags() & !PageFlags::HUGE_PAGE;
+        if (location.entry.0 & PAT_LARGE_PAGE) != 0 {
+            leaf_flags |= PAT_4K_PAGE;
+        }
+        let pt_ref = &mut *pt;
+        for (idx, entry) in pt_ref.entries.iter_mut().enumerate() {
+            entry.set(
+                base_phys + (idx as u64) * PAGE_SIZE,
+                leaf_flags | PageFlags::PRESENT,
+            );
+        }
+        Ok(Some(pt_phys))
+    };
+
+    let split_a = prepare_split(a, alloc_frame, free_frame, phys_to_virt)?;
+    let split_b = match prepare_split(b, alloc_frame, free_frame, phys_to_virt) {
+        Ok(split) => split,
+        Err(err) => {
+            if let Some(pt_phys) = split_a {
+                free_frame(pt_phys);
+            }
+            return Err(err);
+        }
+    };
+
+    let publish_split = |location: MmioPdeLocation,
+                         pt_phys: Option<u64>,
+                         phys_to_virt: &mut T| {
+        if let Some(pt_phys) = pt_phys {
+            let parent = &mut *phys_to_virt(location.pd_phys);
+            let parent_flags = PageFlags::PRESENT
+                | PageFlags::WRITABLE
+                | (location.entry.flags() & PageFlags::USER_ACCESSIBLE);
+            parent.entries[location.index].set(pt_phys, parent_flags);
+        }
+    };
+    publish_split(a, split_a, phys_to_virt);
+    publish_split(b, split_b, phys_to_virt);
+
+    let mark_leaf = |location: MmioPdeLocation,
+                     split: Option<u64>,
+                     virt: u64,
+                     phys_to_virt: &mut T| {
+        let pt_phys = split.unwrap_or_else(|| location.entry.phys_addr());
+        let pt = &mut *phys_to_virt(pt_phys);
+        let leaf = &mut pt.entries[pt_index(virt)];
+        // Both the original PTE and every generated PTE were checked/present before publication.
+        leaf.set(
+            leaf.phys_addr(),
+            (leaf.flags() & !PAT_4K_PAGE)
+                | PageFlags::WRITE_THROUGH
+                | PageFlags::NO_CACHE,
+        );
+    };
+    mark_leaf(a, split_a, virt_a, phys_to_virt);
+    mark_leaf(b, split_b, virt_b, phys_to_virt);
+
+    // SAFETY: Both addresses were checked for canonicality above.
+    unsafe {
+        flush_tlb_page(virt_a);
+        flush_tlb_page(virt_b);
+    }
+    Ok(())
+}
+
 /// Invalidate one address from the local processor's TLB.
 ///
 /// This deliberately does not send an IPI or invalidate another processor's TLB.
