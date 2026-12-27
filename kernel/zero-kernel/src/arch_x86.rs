@@ -7,7 +7,7 @@ use core::arch::{asm, global_asm};
 use core::fmt::Write;
 use core::mem::size_of;
 use core::ptr::{addr_of, addr_of_mut};
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(feature = "desktop")]
 use core::sync::atomic::{AtomicU8, AtomicUsize};
 
@@ -50,6 +50,7 @@ static ACTIVE_LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
 static TLB_SHOOTDOWN_LOCK: sync::Spinlock<()> = sync::Spinlock::new(());
 static TLB_SHOOTDOWN_VA: AtomicU64 = AtomicU64::new(0);
 static TLB_SHOOTDOWN_ACKS: AtomicU64 = AtomicU64::new(0);
+static TLB_SHOOTDOWN_FLUSH_CACHE: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "desktop")]
 static KBD_RING: [AtomicU8; KBD_RING_SIZE] = [const { AtomicU8::new(0) }; KBD_RING_SIZE];
 #[cfg(feature = "desktop")]
@@ -594,9 +595,14 @@ extern "sysv64" fn zero_timer_irq_handler() {
 
 #[no_mangle]
 extern "sysv64" fn zero_tlb_ipi_handler() {
-    let va = TLB_SHOOTDOWN_VA.load(Ordering::Acquire);
-    unsafe {
-        asm!("invlpg [{}]", in(reg) va, options(nostack, preserves_flags));
+    if TLB_SHOOTDOWN_FLUSH_CACHE.load(Ordering::Acquire) {
+        // SAFETY: The AP is in the shared kernel address space and is quiescent until EOI/ACK.
+        unsafe { flush_local_cache_and_tlb() };
+    } else {
+        let va = TLB_SHOOTDOWN_VA.load(Ordering::Acquire);
+        unsafe {
+            asm!("invlpg [{}]", in(reg) va, options(nostack, preserves_flags));
+        }
     }
     let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
     if base != 0 {
@@ -657,6 +663,71 @@ pub fn set_lapic_base(base: u64) {
     ACTIVE_LAPIC_BASE.store(base, Ordering::Release);
 }
 
+/// Flush this CPU's caches and all non-global TLB entries after a memory-type transition.
+///
+/// # Safety
+/// Must run at CPL 0 with a valid active CR3. Callers must ensure other CPUs cannot access the
+/// affected memory until their corresponding cache/TLB flushes have completed.
+pub unsafe fn flush_local_cache_and_tlb() {
+    asm!("wbinvd", options(nostack, preserves_flags));
+
+    let cr4: u64;
+    asm!("mov {}, cr4", out(reg) cr4, options(nostack, preserves_flags));
+    if (cr4 & (1 << 7)) != 0 {
+        // Toggling PGE also invalidates global translations.
+        let without_pge = cr4 & !(1 << 7);
+        asm!("mov cr4, {}", in(reg) without_pge, options(nostack, preserves_flags));
+        asm!("mov cr4, {}", in(reg) cr4, options(nostack, preserves_flags));
+    } else {
+        let cr3: u64;
+        asm!("mov {}, cr3", out(reg) cr3, options(nostack, preserves_flags));
+        asm!("mov cr3, {}", in(reg) cr3, options(nostack, preserves_flags));
+    }
+}
+
+/// Flush caches and TLBs on the BSP and every online AP after changing MMIO memory types.
+///
+/// # Safety
+/// The active LAPIC base must be valid when APs are online. All APs must be parked with
+/// interrupts enabled and the shared IDT loaded; no CPU or device-facing software path may
+/// access the affected MMIO ranges until this function returns.
+pub unsafe fn trigger_mmio_cache_tlb_shootdown(
+    expected_ap_count: usize,
+) -> Result<u64, TlbShootdownError> {
+    let _guard = TLB_SHOOTDOWN_LOCK.lock();
+    flush_local_cache_and_tlb();
+    if expected_ap_count == 0 {
+        return Ok(0);
+    }
+
+    let base = ACTIVE_LAPIC_BASE.load(Ordering::Acquire);
+    if base == 0 {
+        return Err(TlbShootdownError::LapicNotInitialized);
+    }
+
+    TLB_SHOOTDOWN_ACKS.store(0, Ordering::Release);
+    TLB_SHOOTDOWN_FLUSH_CACHE.store(true, Ordering::Release);
+    if lapic::send_fixed_ipi_all_excluding_self(base, TLB_SHOOTDOWN_VECTOR).is_err() {
+        return Err(TlbShootdownError::IpiFailed);
+    }
+
+    let target = expected_ap_count as u64;
+    let mut spins = 0u32;
+    while TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire) < target && spins < 10_000_000 {
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    let acks = TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire);
+    if acks < target {
+        return Err(TlbShootdownError::Timeout {
+            acks,
+            expected: target,
+        });
+    }
+    TLB_SHOOTDOWN_FLUSH_CACHE.store(false, Ordering::Release);
+    Ok(acks)
+}
+
 /// Invalidate `va` on the local CPU and broadcast a TLB shootdown IPI (`0x40`) to all APs,
 /// serialized by `TLB_SHOOTDOWN_LOCK` and returning `Err` on timeout or IPI failure.
 ///
@@ -678,6 +749,7 @@ pub unsafe fn trigger_tlb_shootdown(
     if base == 0 {
         return Err(TlbShootdownError::LapicNotInitialized);
     }
+    TLB_SHOOTDOWN_FLUSH_CACHE.store(false, Ordering::Release);
     TLB_SHOOTDOWN_VA.store(va, Ordering::Release);
     TLB_SHOOTDOWN_ACKS.store(0, Ordering::Release);
     lapic::send_fixed_ipi_all_excluding_self(base, TLB_SHOOTDOWN_VECTOR)
