@@ -724,7 +724,7 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
     let bsp_apic_id = unsafe {
         fb::checkpoint(2, "03 LAPIC");
         lapic::enable(lapic_addr, 0xFF).expect("LAPIC enable failed");
-        arch_x86::set_active_lapic_base(lapic_addr);
+        arch_x86::set_lapic_base(lapic_addr);
         lapic::current_apic_id(lapic_addr).expect("LAPIC ID read failed")
     };
     let lapic_ver = unsafe { lapic::version(lapic_addr).expect("LAPIC version read failed") };
