@@ -265,14 +265,15 @@ where
 
     let indices = [pml4_index(virt), pdpt_index(virt), pd_index(virt)];
     let mut table_phys = pml4_phys;
-    let mut allocated: [(u64, usize, u64); 3] = [(0, 0, 0); 3];
+    let mut allocated: [(u64, usize, u64, u64); 3] = [(0, 0, 0, 0); 3];
     let mut allocated_len = 0usize;
 
     let rollback =
         |allocated: &[(u64, usize, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
-            for &(parent_phys, idx, child_phys) in allocated[..len].iter().rev() {
+            for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
                 let parent = &mut *phys_to_virt(parent_phys);
-                parent.entries[idx].set(0, 0);
+                // Restore the complete non-present entry, including software-defined bits.
+                parent.entries[idx].0 = old_entry;
                 free_frame(child_phys);
             }
         };
@@ -281,6 +282,7 @@ where
         let table = &mut *phys_to_virt(table_phys);
         let entry = &mut table.entries[idx];
         if !entry.is_present() {
+            let old_entry = entry.0;
             let Some(next_phys) = alloc_frame() else {
                 rollback(&allocated, allocated_len, free_frame, phys_to_virt);
                 return Err(VmmError::OutOfFrames);
@@ -293,7 +295,7 @@ where
             let next_ptr = phys_to_virt(next_phys);
             ptr::write_bytes(next_ptr as *mut u8, 0, PAGE_SIZE as usize);
             entry.set(next_phys, intermediate_flags);
-            allocated[allocated_len] = (table_phys, idx, next_phys);
+            allocated[allocated_len] = (table_phys, idx, next_phys, old_entry);
             allocated_len += 1;
             table_phys = next_phys;
         } else {
@@ -443,14 +445,15 @@ where
 
     let indices = [pml4_index(virt), pdpt_index(virt)];
     let mut table_phys = pml4_phys;
-    let mut allocated: [(u64, usize, u64); 2] = [(0, 0, 0); 2];
+    let mut allocated: [(u64, usize, u64, u64); 2] = [(0, 0, 0, 0); 2];
     let mut allocated_len = 0usize;
 
     let rollback =
         |allocated: &[(u64, usize, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
-            for &(parent_phys, idx, child_phys) in allocated[..len].iter().rev() {
+            for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
                 let parent = &mut *phys_to_virt(parent_phys);
-                parent.entries[idx].set(0, 0);
+                // Restore the complete non-present entry, including software-defined bits.
+                parent.entries[idx].0 = old_entry;
                 free_frame(child_phys);
             }
         };
@@ -459,6 +462,7 @@ where
         let table = &mut *phys_to_virt(table_phys);
         let entry = &mut table.entries[idx];
         if !entry.is_present() {
+            let old_entry = entry.0;
             let Some(next_phys) = alloc_frame() else {
                 rollback(&allocated, allocated_len, free_frame, phys_to_virt);
                 return Err(VmmError::OutOfFrames);
@@ -1098,6 +1102,8 @@ mod tests {
         for fail_at in 0..3usize {
             let mut frames = [const { PageTable::new() }; 8];
             let pml4_phys = 0x10_0000u64;
+            let original_root_entry = 1u64 << 9; // Non-present software-defined metadata.
+            frames[0].entries[pml4_index(VIRT)].0 = original_root_entry;
             let mut alloc_count = 0usize;
             let mut freed = [0u64; 8];
             let mut freed_len = 0usize;
@@ -1139,7 +1145,7 @@ mod tests {
                     "4 KiB rollback must free intermediate tables in reverse allocation order"
                 );
             }
-            assert!(!frames[0].entries[pml4_index(VIRT)].is_present());
+            assert_eq!(frames[0].entries[pml4_index(VIRT)].0, original_root_entry);
             if alloc_count >= 1 {
                 assert!(!frames[1].entries[pdpt_index(VIRT)].is_present());
             }
@@ -1196,7 +1202,7 @@ mod tests {
                     "2 MiB rollback must free intermediate tables in reverse allocation order"
                 );
             }
-            assert!(!frames[0].entries[pml4_index(VIRT)].is_present());
+            assert_eq!(frames[0].entries[pml4_index(VIRT)].0, original_root_entry);
             if alloc_count >= 1 {
                 assert!(!frames[1].entries[pdpt_index(VIRT)].is_present());
             }
