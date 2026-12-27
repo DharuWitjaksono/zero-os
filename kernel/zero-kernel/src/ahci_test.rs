@@ -1,6 +1,6 @@
 use ahci::{
-    find_dir_entry_83, find_sata_port, parse_fat_bpb, parse_mbr_first_partition_extent, read_sector_ro,
-    AhciDmaWorkspace, FatBpbInfo,
+    find_dir_entry_83, find_sata_port, parse_fat_bpb, parse_mbr_first_partition_extent,
+    read_sector_ro, AhciDmaWorkspace, FatBpbInfo,
 };
 
 static mut DMA_WS: AhciDmaWorkspace = AhciDmaWorkspace::new();
@@ -35,7 +35,10 @@ pub fn run_ahci_ro_test(abar: u64) -> (u8, u64, FatBpbInfo, bool) {
     let volume_end = lba
         .checked_add(bpb.total_sectors as u64)
         .expect("FAT BPB volume LBA extent overflow");
-    assert!(volume_end <= partition_end, "FAT volume exceeds partition extent");
+    assert!(
+        volume_end <= partition_end,
+        "FAT volume exceeds partition extent"
+    );
 
     let root_lba = bpb.root_dir_lba(lba);
     assert!(
