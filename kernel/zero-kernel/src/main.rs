@@ -147,9 +147,9 @@ where
     while page < page_end {
         // SAFETY: Caller guarantees this PML4, allocator, and page-table access closure are valid.
         unsafe {
-            vmm::mark_mmio_page_uncached(pml4_phys, page, alloc_frame, free_frame, phys_to_virt)?;
-            vmm::mark_mmio_page_uncached(
+            vmm::mark_mmio_page_pair_uncached(
                 pml4_phys,
+                page,
                 HIGHER_HALF_OFFSET + page,
                 alloc_frame,
                 free_frame,
