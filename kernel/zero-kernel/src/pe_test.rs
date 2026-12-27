@@ -63,7 +63,11 @@ const fn build_valid_pe() -> [u8; PE_LEN] {
     bytes = with_u16(bytes, OPTIONAL_OFFSET + 68, IMAGE_SUBSYSTEM_WINDOWS_CUI);
     bytes = with_u32(bytes, OPTIONAL_OFFSET + 108, 16);
 
-    bytes[SECTION_TABLE_OFFSET..SECTION_TABLE_OFFSET + 8].copy_from_slice(b".text\0\0\0");
+    bytes[SECTION_TABLE_OFFSET] = b'.';
+    bytes[SECTION_TABLE_OFFSET + 1] = b't';
+    bytes[SECTION_TABLE_OFFSET + 2] = b'e';
+    bytes[SECTION_TABLE_OFFSET + 3] = b'x';
+    bytes[SECTION_TABLE_OFFSET + 4] = b't';
     bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 8, 0x200);
     bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 12, 0x1000);
     bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 16, 0x20);
