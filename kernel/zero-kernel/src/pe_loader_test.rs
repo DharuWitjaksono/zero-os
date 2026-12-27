@@ -524,19 +524,44 @@ pub fn run_pe_loader_self_test() {
     }
 
     // A-19 / A-29: Real vmm::map_4k error path (AlreadyMapped on second page) rolls back cleanly.
+    // Pre-map PE_RDATA_VA directly (bypassing validate_extra_user_page, which intentionally rejects
+    // image-overlapping extra pages like stack/probe) to force a real VmmError::AlreadyMapped.
     {
         let baseline = PMM.lock().free_frames();
         let pe_pml4 = unsafe { alloc_private_pml4(kernel_pml4) };
         let mut sentinel_ledger = LoadLedger::new();
-        let _sentinel_phys = unsafe {
-            map_transactional_user_page(
+        let sentinel_phys = PMM
+            .lock()
+            .alloc_frame()
+            .expect("PMM alloc PE_RDATA_VA sentinel failed");
+        unsafe {
+            ptr::write_bytes(sentinel_phys as *mut u8, 0, PAGE_SIZE as usize);
+            sentinel_ledger
+                .push_image_frame(sentinel_phys)
+                .expect("sentinel ledger image full");
+            ensure_user_pt_chain(
                 pe_pml4,
                 PE_RDATA_VA,
-                PageFlags::USER_ACCESSIBLE | PageFlags::NO_EXECUTE,
+                FaultPoint::None,
+                &mut 0usize,
                 &mut sentinel_ledger,
             )
+            .expect("sentinel PT chain failed");
+            let mut no_alloc = || -> Option<u64> { None };
+            let mut p2v = |p: u64| p as *mut PageTable;
+            map_4k(
+                pe_pml4,
+                PE_RDATA_VA,
+                sentinel_phys,
+                PageFlags::USER_ACCESSIBLE | PageFlags::NO_EXECUTE,
+                &mut no_alloc,
+                &mut p2v,
+            )
+            .expect("pre-map PE_RDATA_VA sentinel failed");
+            sentinel_ledger
+                .push_mapped_va(PE_RDATA_VA)
+                .expect("sentinel ledger mapped va full");
         }
-        .expect("pre-map PE_RDATA_VA sentinel failed");
 
         let mut ledger = LoadLedger::new();
         let res = unsafe { load_stage8b_image(pe_pml4, &fixture, FaultPoint::None, &mut ledger) };
