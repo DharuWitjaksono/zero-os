@@ -69,7 +69,14 @@ impl<'a> MappingPlan<'a> {
     /// Every emitted page descriptor is checked upfront with checked arithmetic
     /// so iterating [`Self::pages`] is guaranteed deterministic and infallible.
     pub fn build(buf: &'a [u8]) -> Result<Self, MappingPlanError> {
-        validate_stage8b_layout(buf).map_err(MappingPlanError::Layout)?;
+        validate_stage8b_layout(buf).map_err(|e| match e {
+            StrictLayoutError::ZeroVirtualSizeWithRawData { index } => {
+                MappingPlanError::ZeroVirtualSizeWithRawData {
+                    section_index: index,
+                }
+            }
+            other => MappingPlanError::Layout(other),
+        })?;
         let header = Pe32PlusHeader::parse(buf)
             .map_err(|e| MappingPlanError::Layout(StrictLayoutError::Parse(e)))?;
 

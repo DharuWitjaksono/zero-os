@@ -302,6 +302,10 @@ pub enum StrictLayoutError {
     SectionVirtualAddressUnaligned { index: usize },
     SectionVirtualAddressNotAscending { index: usize },
     SectionVirtualOverlap { index: usize },
+    SectionBeforeHeaders { index: usize },
+    SectionRawDataBeforeHeaders { index: usize },
+    SectionRawDataUnaligned { index: usize },
+    ZeroVirtualSizeWithRawData { index: usize },
     SectionRawDataOutOfBounds { index: usize },
     SectionRawDataOverlap { first: usize, second: usize },
     WritableExecutableSection { index: usize },
@@ -418,6 +422,11 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
         }
     }
 
+    let align_mask = u64::from(header.section_alignment - 1);
+    let headers_virtual_end = u64::from(header.size_of_headers)
+        .checked_add(align_mask)
+        .map(|v| v & !align_mask)
+        .ok_or(StrictLayoutError::ArithmeticOverflow)?;
     let mut previous_virtual_address: Option<u32> = None;
     let mut previous_virtual_end = 0u64;
     let mut maximum_virtual_end = 0u64;
@@ -432,6 +441,15 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
 
         if section.virtual_address % header.section_alignment != 0 {
             return Err(StrictLayoutError::SectionVirtualAddressUnaligned { index });
+        }
+        // Clarification #32 (header rule): PE headers are not mapped, so no
+        // section may begin inside the page-aligned header region.
+        if index == 0 && virtual_start < headers_virtual_end {
+            return Err(StrictLayoutError::SectionBeforeHeaders { index });
+        }
+        // F-01: fail closed at the validator layer too, not only in mapping_plan.
+        if section.virtual_size == 0 && section.size_of_raw_data > 0 {
+            return Err(StrictLayoutError::ZeroVirtualSizeWithRawData { index });
         }
         if let Some(previous) = previous_virtual_address {
             if section.virtual_address <= previous {
@@ -477,6 +495,14 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
         }
 
         if section.size_of_raw_data > 0 {
+            // Clarification #32 (raw pointer rules): raw payload must start at
+            // or after SizeOfHeaders and stay aligned to FileAlignment.
+            if section.pointer_to_raw_data < header.size_of_headers {
+                return Err(StrictLayoutError::SectionRawDataBeforeHeaders { index });
+            }
+            if section.pointer_to_raw_data % file_alignment != 0 {
+                return Err(StrictLayoutError::SectionRawDataUnaligned { index });
+            }
             let raw_start = section.pointer_to_raw_data as usize;
             let raw_end = raw_start
                 .checked_add(section.size_of_raw_data as usize)
@@ -1014,8 +1040,8 @@ mod tests {
 
         let mut raw_overlap = stage8b_fixture();
         let second = SEC_OFF + SECTION_HEADER_LEN;
-        write_u32(&mut raw_overlap, second + 16, 0x100);
-        write_u32(&mut raw_overlap, second + 20, 0x300);
+        write_u32(&mut raw_overlap, second + 16, 0x200);
+        write_u32(&mut raw_overlap, second + 20, 0x200);
         assert_eq!(
             validate_stage8b_layout(&raw_overlap),
             Err(StrictLayoutError::SectionRawDataOverlap {
@@ -1087,6 +1113,43 @@ mod tests {
             Err(StrictLayoutError::Parse(
                 PeError::EntryPointNotInExecutableSection
             ))
+        );
+    }
+
+    #[test]
+    fn stage8b_rejects_clarification32_header_raw_pointer_and_f01() {
+        // Header rule: section 0 cannot start before align_up(SizeOfHeaders, 4096).
+        let mut before_hdr = stage8b_fixture();
+        write_u32(&mut before_hdr, OPT_OFF + 16, 0); // EntryPoint RVA inside sec 0
+        write_u32(&mut before_hdr, SEC_OFF + 12, 0); // VirtualAddress = 0
+        assert_eq!(
+            validate_stage8b_layout(&before_hdr),
+            Err(StrictLayoutError::SectionBeforeHeaders { index: 0 })
+        );
+
+        // Raw pointer rule 1: PointerToRawData must be >= SizeOfHeaders when SizeOfRawData > 0.
+        let mut raw_before_hdr = stage8b_fixture();
+        write_u32(&mut raw_before_hdr, SEC_OFF + 20, 0x100);
+        assert_eq!(
+            validate_stage8b_layout(&raw_before_hdr),
+            Err(StrictLayoutError::SectionRawDataBeforeHeaders { index: 0 })
+        );
+
+        // Raw pointer rule 2: PointerToRawData must be aligned to FileAlignment (512).
+        let mut raw_unaligned = stage8b_fixture();
+        raw_unaligned.resize(0x600, 0);
+        write_u32(&mut raw_unaligned, SEC_OFF + 20, 0x210);
+        assert_eq!(
+            validate_stage8b_layout(&raw_unaligned),
+            Err(StrictLayoutError::SectionRawDataUnaligned { index: 0 })
+        );
+
+        // F-01: VirtualSize == 0 with SizeOfRawData > 0 must fail closed at validator layer.
+        let mut f01 = stage8b_fixture();
+        write_u32(&mut f01, SEC_OFF + 8, 0);
+        assert_eq!(
+            validate_stage8b_layout(&f01),
+            Err(StrictLayoutError::ZeroVirtualSizeWithRawData { index: 0 })
         );
     }
 }
