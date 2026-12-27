@@ -783,6 +783,35 @@ mod tests {
     }
 
     #[test]
+    fn rejects_fat_bpb_field_hybrids_and_invalid_geometry() {
+        let mut fat16 = [0u8; 512];
+        fat16[11..13].copy_from_slice(&512u16.to_le_bytes());
+        fat16[13] = 1;
+        fat16[14..16].copy_from_slice(&1u16.to_le_bytes());
+        fat16[16] = 2;
+        fat16[17..19].copy_from_slice(&512u16.to_le_bytes());
+        fat16[19..21].copy_from_slice(&20_000u16.to_le_bytes());
+        fat16[22..24].copy_from_slice(&80u16.to_le_bytes());
+        fat16[510] = 0x55;
+        fat16[511] = 0xAA;
+        assert!(parse_fat_bpb(&fat16).is_ok());
+
+        // FAT16's FAT32-size/reserved field must be zero.
+        fat16[36..40].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
+
+        // A BPB cannot advertise more than two FAT copies.
+        fat16[36..40].fill(0);
+        fat16[16] = 3;
+        assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
+
+        // Cluster size is limited to 128 sectors (64 KiB).
+        fat16[16] = 2;
+        fat16[13] = 256u16 as u8; // wraps to zero, also invalid
+        assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
+    }
+
+    #[test]
     fn null_abar_and_invalid_port_rejected() {
         let mut out = [0u8; 512];
         let mut ws = AhciDmaWorkspace::new();
