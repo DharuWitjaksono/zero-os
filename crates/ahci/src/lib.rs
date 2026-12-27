@@ -413,6 +413,10 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     }
     let total_16 = read_le16(sector, 19) as u32;
     let total_32 = read_le32(sector, 32);
+    // BPB_TotSec16 and BPB_TotSec32 are mutually exclusive representations.
+    if total_16 != 0 && total_32 != 0 {
+        return Err(AhciError::InvalidBpb);
+    }
     let total_sectors = if total_16 != 0 { total_16 } else { total_32 };
     let fat_16 = read_le16(sector, 22) as u32;
     let fat_32 = read_le32(sector, 36);
@@ -566,6 +570,11 @@ mod tests {
         sector[511] = 0xAA;
         let info = parse_fat_bpb(&sector).expect("valid FAT32 BPB");
         assert_eq!(info.bytes_per_sector, 512);
+
+        // The 16-bit and 32-bit total-sector fields must not both be populated.
+        sector[19..21].copy_from_slice(&65_535u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        sector[19..21].copy_from_slice(&0u16.to_le_bytes());
         assert_eq!(info.sectors_per_cluster, 8);
         assert_eq!(info.reserved_sectors, 32);
         assert_eq!(info.num_fats, 2);
