@@ -10,6 +10,7 @@ minimal = []
 desktop = ["dep:zero-compositor", "dep:zero-shell"]
 test-panic = []
 qemu-debug-exit = []
+pe-loader-test = []
 
 [dependencies]
 boot-info = { path = "../../crates/boot-info" }

@@ -1,6 +1,13 @@
 //! Deterministic clean-room synthetic PE32+ fixture builder for Stage 8b-3.
 //!
-//! Pure `#![no_std]`, zero-dependency, `#![forbid(unsafe_code)]`.
+//! Provenance (`docs/stage-08b-pe-loader-spec.md`):
+//! - Generator source: `crates/zero-pe/src/fixture_8b.rs::build_stage8b_fixture()`
+//!   (pure `#![no_std]`, zero external dependencies, `#![forbid(unsafe_code)]`,
+//!   authored clean-room inside this repository under the repository license).
+//! - Verification / regeneration command: `cargo test --locked -p zero-pe fixture_8b`
+//! - Pinned SHA-256 digest:
+//!   `49176b71a07688ea286dbf4cfcca173f40955376dcffdc597f596d109c118c84`
+//!
 //! Produces a single fixed-base `x86_64` Console image with no imports,
 //! no relocations, and no TLS, covering all three permitted W^X page kinds:
 //! - `.text`  (`RX`):    minimal clean-room stub `mov eax, 4; syscall; ud2`
