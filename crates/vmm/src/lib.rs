@@ -622,6 +622,14 @@ struct MmioPdeLocation {
 /// Any huge-page splits for either alias are fully allocated and prepared before either parent
 /// entry is published. If the second split cannot be prepared, the first frame is returned and
 /// neither alias is changed. This prevents one alias becoming UC while the other remains WB.
+///
+/// # Safety
+/// `pml4_phys`, `phys_to_virt`, and allocator callbacks must satisfy the same requirements as
+/// `mark_mmio_page_uncached`. In addition, the caller must prevent every CPU and device-facing
+/// software path from accessing either alias until both aliases have been updated and the
+/// required local/remote TLB invalidations have completed. The page-table hierarchy must not be
+/// concurrently modified while this operation runs. The caller must also ensure the two aliases
+/// refer to the same physical MMIO page and use a compatible memory-type policy for all aliases.
 pub unsafe fn mark_mmio_page_pair_uncached<A, F, T>(
     pml4_phys: u64,
     virt_a: u64,
