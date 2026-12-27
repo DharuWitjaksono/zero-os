@@ -11,6 +11,7 @@ mod filer_test;
 mod hipc_test;
 mod monitor_test;
 mod pci_test;
+mod pe_loader_test;
 mod pe_test;
 mod percpu;
 mod ring3_test;
@@ -1182,6 +1183,10 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
 
     #[cfg(not(feature = "test-panic"))]
     {
+        // Stage 8b-3: kernel-owned synthetic PE32+ loader, transactional rollback matrix, and
+        // Ring 3 execution exiting cleanly via SyscallNumber::Exit = 4.
+        pe_loader_test::run_pe_loader_self_test();
+
         #[cfg(feature = "desktop")]
         {
             unsafe {

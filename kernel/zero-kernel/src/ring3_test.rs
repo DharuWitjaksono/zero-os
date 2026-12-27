@@ -459,3 +459,28 @@ pub unsafe fn run_ring3_irq_probe(user_code_va: u64, user_stack_top: u64) -> u64
     arch_x86::stop_ring3_irq_timer();
     RING3_SYSCALL_RET.load(Ordering::Acquire)
 }
+
+/// Execute a validated Stage 8b-3 synthetic PE32+ fixture in Ring 3 and return
+/// cleanly when the image invokes `syscall` with `RAX = SyscallNumber::Exit (4)`.
+///
+/// # Safety
+/// Caller must ensure `entry_va` points to a mapped executable user page and
+/// `user_stack_top` points to the top of a mapped writable user stack page in the
+/// active `CR3` address space.
+pub unsafe fn run_ring3_pe_entry(entry_va: u64, user_stack_top: u64) {
+    let syscall_kstack_top = (addr_of!(SYSCALL_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    let trap_kstack_top = (addr_of!(RING3_TRAP_KSTACKS[0].0) as u64) + SYSCALL_KSTACK_SIZE as u64;
+    percpu::set_syscall_kstack_top(0, syscall_kstack_top);
+    arch_x86::set_cpu_tss_rsp0(0, trap_kstack_top);
+
+    RING3_SYSCALL_RET.store(0, Ordering::Release);
+    RING3_PF_EXPECT_VA.store(0, Ordering::Release);
+
+    zero_ring3_launch(
+        entry_va,
+        user_stack_top,
+        USER_DATA_SELECTOR as u64,
+        USER_CODE_SELECTOR as u64,
+        0x002,
+    );
+}
