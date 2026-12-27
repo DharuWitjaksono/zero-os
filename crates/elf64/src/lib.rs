@@ -81,7 +81,8 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
         return Err("ERR: Invalid ELF program header table");
     }
 
-    let ph_off = usize::try_from(ehdr.e_phoff).map_err(|_| "ERR: Program header offset overflow")?;
+    let ph_off =
+        usize::try_from(ehdr.e_phoff).map_err(|_| "ERR: Program header offset overflow")?;
     let ph_total = (ehdr.e_phentsize as usize)
         .checked_mul(ehdr.e_phnum as usize)
         .ok_or("ERR: Program header size overflow")?;
@@ -161,7 +162,9 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
             .p_vaddr
             .checked_add(phdr.p_filesz)
             .ok_or("ERR: ELF virtual address overflow")?;
-        if (phdr.p_flags & PF_X) != 0 && ehdr.e_entry >= phdr.p_vaddr && ehdr.e_entry < file_vaddr_end
+        if (phdr.p_flags & PF_X) != 0
+            && ehdr.e_entry >= phdr.p_vaddr
+            && ehdr.e_entry < file_vaddr_end
         {
             entry_in_exec_segment = true;
         }
