@@ -1141,6 +1141,35 @@ mod tests {
     }
 
     #[test]
+    fn marking_mmio_rejects_reserved_ps_bit_in_pml4_entry() {
+        let mut arena = MockArena::new(4);
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let mut allocation_calls = 0usize;
+        let mut alloc = || {
+            allocation_calls += 1;
+            Some(2 * PAGE_SIZE)
+        };
+        let mut free = |_frame: u64| {};
+        let virt = 0x4000u64;
+
+        unsafe {
+            (&mut *p2v(0)).entries[pml4_index(virt)]
+                .set(PAGE_SIZE, PageFlags::PRESENT | PageFlags::HUGE_PAGE);
+            assert_eq!(
+                mark_mmio_page_uncached(
+                    0,
+                    virt,
+                    &mut alloc,
+                    &mut free,
+                    &mut p2v,
+                ),
+                Err(VmmError::HugePageEncountered)
+            );
+        }
+        assert_eq!(allocation_calls, 0);
+    }
+
+    #[test]
     fn marking_mmio_rejects_reserved_bits_in_large_page_pde() {
         let mut arena = MockArena::new(8);
         let mut next = 1u64;
