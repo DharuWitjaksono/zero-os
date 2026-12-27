@@ -12,6 +12,8 @@ pub const ENTRIES_PER_TABLE: usize = 512;
 // x86 PAT occupies bit 12 in a 2 MiB PDE but bit 7 in a 4 KiB PTE.
 const PAT_LARGE_PAGE: u64 = 1 << 12;
 const PAT_4K_PAGE: u64 = 1 << 7;
+// Bits 13..20 are reserved in a 2 MiB PDE; bit 12 is the large-page PAT bit.
+const HUGE_PAGE_2M_RESERVED_MASK: u64 = 0x1F_E000;
 
 pub struct PageFlags;
 
@@ -574,6 +576,9 @@ where
     }
     if pde.is_huge() {
         let huge_entry = *pde;
+        if huge_entry.0 & HUGE_PAGE_2M_RESERVED_MASK != 0 {
+            return Err(VmmError::InvalidPhysAddr);
+        }
         let pt_phys = alloc_frame().ok_or(VmmError::OutOfFrames)?;
         if let Err(err) = validate_phys_aligned(pt_phys) {
             free_frame(pt_phys);
@@ -689,6 +694,9 @@ where
         }
 
         let mapped_phys = if pde.is_huge() {
+            if pde.0 & HUGE_PAGE_2M_RESERVED_MASK != 0 {
+                return Err(VmmError::InvalidPhysAddr);
+            }
             (pde.phys_addr() & !HUGE_PAGE_2M_MASK) | (virt & HUGE_PAGE_2M_MASK)
         } else {
             let pt = &*phys_to_virt(pde.phys_addr());
