@@ -10,9 +10,11 @@
 - `zero-pe`: **VALIDATED** in `main @ cf030bd`.
 - Post-merge CI run #184: **7/7 SUCCESS** (run ID `52044625745`).
 
-## Stage 8b — [DEFER] / LOCKED
+## Stage 8b — SPEC DRAFT / NO IMPLEMENTATION
 
-No Stage 8b design or implementation is included in this closeout. The following remain deferred:
+Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md) — **SPEC DRAFT**; no Stage 8b implementation exists yet. The implementation and following items remain deferred:
+- SMEP/SMAP enforcement and per-CPU CPUID/CR4 validation are explicitly deferred to Stage 10; Stage 8b-3 is functional loader validation only, not the final hardware isolation security gate.
+- Stage 8b-3 must include Nth-allocation / Nth-mapping rollback fault injection and reproducible clean-room synthetic PE fixture provenance (generator + hashes).
 
 - PE loader implementation.
 - Validation of consistency among `SectionAlignment`, `FileAlignment`, `SizeOfImage`, and `SizeOfHeaders` (Stage 8b / loader PR).
