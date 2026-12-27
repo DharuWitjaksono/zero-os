@@ -171,32 +171,30 @@ fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize)
     // SAFETY: This runs after the BSP enables the kernel page tables and reads the active CR3.
     let pml4_phys = unsafe { read_cr3() & ADDR_MASK };
     let mut pmm = PMM.lock();
-    let pmm_cell = RefCell::new(&mut *pmm);
-    let mut alloc_frame = || pmm_cell.borrow_mut().alloc_frame();
-    let mut free_frame = |frame| {
-        pmm_cell
-            .borrow_mut()
-            .free_frame(frame)
-            .expect("VMM MMIO rollback failed to return a page-table frame to PMM");
-    };
-    let mut phys_to_virt = |phys: u64| phys as *mut PageTable;
-    // SAFETY: CR3 is the valid kernel PML4, PMM supplies zeroable table frames, and the direct map
-    // covers the complete checked physical range.
-    unsafe {
-        mark_mmio_range_uncached(
-            pml4_phys,
-            phys_start,
-            byte_len,
-            &mut alloc_frame,
-            &mut free_frame,
-            &mut phys_to_virt,
-        )
+    {
+        let pmm_cell = RefCell::new(&mut *pmm);
+        let mut alloc_frame = || pmm_cell.borrow_mut().alloc_frame();
+        let mut free_frame = |frame| {
+            pmm_cell
+                .borrow_mut()
+                .free_frame(frame)
+                .expect("VMM MMIO rollback failed to return a page-table frame to PMM");
+        };
+        let mut phys_to_virt = |phys: u64| phys as *mut PageTable;
+        // SAFETY: CR3 is the valid kernel PML4, PMM supplies zeroable table frames, and the direct map
+        // covers the complete checked physical range.
+        unsafe {
+            mark_mmio_range_uncached(
+                pml4_phys,
+                phys_start,
+                byte_len,
+                &mut alloc_frame,
+                &mut free_frame,
+                &mut phys_to_virt,
+            )
+        }
+        .expect("failed to set uncached MMIO page attributes");
     }
-    .expect("failed to set uncached MMIO page attributes");
-    drop(alloc_frame);
-    drop(free_frame);
-    drop(phys_to_virt);
-    drop(pmm_cell);
     drop(pmm);
 
     let mut page = first_page;
