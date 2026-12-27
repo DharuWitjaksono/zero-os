@@ -44,7 +44,7 @@ const fn build_valid_pe() -> [u8; PE_LEN] {
 
     bytes[0] = b'M';
     bytes[1] = b'Z';
-    bytes[LFANEW + 0] = b'P';
+    bytes[LFANEW] = b'P';
     bytes[LFANEW + 1] = b'E';
     bytes = with_u32(bytes, 0x3C, LFANEW as u32);
 
