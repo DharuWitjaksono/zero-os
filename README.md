@@ -13,6 +13,7 @@ Status di bawah merangkum capaian **Stage 1–7**. Label `VALIDATED` hanya berla
 - [Modular backlog dan indeks tracker](todo/README.md) — status serta tautan dokumentasi per tahap.
 - [Repository status snapshot](docs/REPO_STATUS_SNAPSHOT.md) — metadata GitHub yang cepat berubah; periksa tanggal snapshot sebelum digunakan.
 - [Verification contract](docs/VERIFICATION_CONTRACT.md) — aturan interpretasi hasil verifikasi.
+- [Visual evidence index](docs/evidence/README.md) — inventaris foto bukti, cakupan, dan aset visual yang belum tersedia.
 
 ## Prasyarat
 
@@ -56,14 +57,16 @@ CI juga menjalankan matriks QEMU `-smp 1/2/4` dengan RAM `1024M/2048M`. Dependen
 
 ## Bare-metal visual evidence
 
-Gambar berikut merupakan bukti historis dari closeout `v0.6.0-baremetal`; status Stage 6 yang lebih baru diringkas pada tabel di atas dan tracker Stage 6.
+Empat foto di bawah adalah aset visual yang saat ini tersimpan di repository. Foto ini mendokumentasikan diagnostik kernel dan closeout OOBE/bare-metal, bukan screenshot lengkap seluruh fitur Stage 1–7. Rincian cakupan serta aset yang belum tersedia ada di [indeks visual](docs/evidence/README.md).
 
 | Evidence | Commit | Keterangan |
 |---|---|---|
-| ![#GP diagnostic dump](docs/evidence/01-gp-diag-874a7c2.jpg) | `874a7c2` | Dump diagnostik `#GP(0x28)` saat investigasi selector GDT/STAR. |
-| ![09 MINIMAL OK](docs/evidence/04-minimal-ok-1907aea.jpg) | `1907aea` | Marker `09 MINIMAL OK` setelah koreksi `IA32_STAR`. |
-| ![Desktop OOBE left](docs/evidence/02-desktop-oobe-left.jpg) | `f4867c3` | Boot desktop dan tampilan awal OOBE. |
-| ![Desktop OOBE right](docs/evidence/03-desktop-oobe-right.jpg) | `f4867c3` | Input PS/2 menggeser indikator langkah OOBE. |
+| ![#GP diagnostic dump](docs/evidence/01-gp-diag-874a7c2.jpg) | `874a7c2` | Foto diagnostik exception saat investigasi GDT/STAR; ini rekaman debugging, bukan bukti boot sukses. |
+| ![09 MINIMAL OK](docs/evidence/04-minimal-ok-1907aea.jpg) | `1907aea` | Foto marker `09 MINIMAL OK` setelah koreksi `IA32_STAR`. |
+| ![Desktop OOBE initial state](docs/evidence/02-desktop-oobe-left.jpg) | `f4867c3` | Foto monitor yang mendokumentasikan state awal progress OOBE. |
+| ![Desktop OOBE later state](docs/evidence/03-desktop-oobe-right.jpg) | `f4867c3` | Foto monitor yang mendokumentasikan progress OOBE setelah input PS/2. |
+
+**Catatan visual:** foto OOBE adalah foto layar, bukan framebuffer screenshot langsung; sudut pengambilan dan pantulan membatasi keterbacaan. Video closeout yang disebut dalam catatan historis tidak disimpan di repository. Tidak ada foto Stage 1–5 atau Stage 7 yang saat ini tersedia sebagai artefak repository; validasi tahap-tahap tersebut ditunjukkan melalui test, serial log, dan CI.
 
 ## License
 

@@ -22,6 +22,13 @@
 
 **Explicitly skipped:** bare-metal AHCI testing, to avoid writes or other risk to the Windows system disk. QEMU AHCI coverage remains read-only as recorded in Stage 4.
 
+## Visual evidence
+
+- [Evidence index](../docs/evidence/README.md) — inventaris empat foto yang benar-benar tersimpan pada repository.
+- Foto OOBE `02-desktop-oobe-left.jpg` dan `03-desktop-oobe-right.jpg` adalah foto monitor untuk dua state progress; kualitasnya terbatas dan keduanya bukan clean framebuffer exports.
+- Tidak ada screenshot runtime desktop lengkap, Workspace Overview, Settings, atau aplikasi Stage 7 dalam direktori evidence saat ini.
+- PNG/SVG mockup yang disebut dalam spesifikasi Workspace Overview v1.3 tidak tersedia dalam tree repository yang diperiksa. Spesifikasi menyatakan mockup tersebut sebagai visual statis/proposed, bukan bukti runtime; jangan membuat klaim visual dari nama file yang belum ada.
+
 ## Design authority
 
 - [`DESIGN.md`](../DESIGN.md) is the current visual authority for **AURORA v0.6**.
