@@ -379,7 +379,7 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                         &mut free_table,
                         &mut p2v,
                     )
-                        .expect("VMM kernel map_4k failed");
+                    .expect("VMM kernel map_4k failed");
                     map_4k_with_rollback(
                         pml4_phys,
                         HIGHER_HALF_OFFSET + page,
@@ -411,7 +411,7 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                         &mut free_table,
                         &mut p2v,
                     )
-                        .expect("VMM low 2M map_4k failed");
+                    .expect("VMM low 2M map_4k failed");
                     page += PAGE_SIZE;
                 }
                 map_2m_with_rollback(
