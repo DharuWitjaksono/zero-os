@@ -461,9 +461,7 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
     let is_fat32 = root_entry_count == 0;
     // BPB_RootEntCnt and BPB_FATSz16 distinguish FAT32 from FAT12/16.
     // Reject hybrid layouts rather than silently selecting a fallback field.
-    if (is_fat32 && fat_16 != 0)
-        || (!is_fat32 && (fat_16 == 0 || fat_32 != 0 || root_entry_count % 16 != 0))
-    {
+    if (is_fat32 && fat_16 != 0) || (!is_fat32 && (fat_16 == 0 || root_entry_count % 16 != 0)) {
         return Err(AhciError::InvalidBpb);
     }
     let fat_size = if is_fat32 { fat_32 } else { fat_16 };
@@ -796,12 +794,14 @@ mod tests {
         fat16[511] = 0xAA;
         assert!(parse_fat_bpb(&fat16).is_ok());
 
-        // FAT16's FAT32-size/reserved field must be zero.
-        fat16[36..40].copy_from_slice(&1u32.to_le_bytes());
-        assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
+        // FAT16 offsets 36..43 are Extended BPB fields, not BPB_FATSz32.
+        fat16[36] = 0x80; // drive number
+        fat16[37] = 0;
+        fat16[38] = 0x29; // extended boot signature
+        fat16[39..43].copy_from_slice(&0x1234_5678u32.to_le_bytes()); // volume serial
+        assert!(parse_fat_bpb(&fat16).is_ok());
 
         // A BPB cannot advertise more than two FAT copies.
-        fat16[36..40].fill(0);
         fat16[16] = 3;
         assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
 
