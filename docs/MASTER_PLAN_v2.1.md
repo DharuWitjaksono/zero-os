@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED FOR CURRENT STATUS:** Dokumen ini dipertahankan sebagai rekaman desain v2.1. Untuk status konsolidasi Stage 1-12 terkini, gunakan [MASTER BLUEPRINT v2.4](MASTER_BLUEPRINT_v2.4.md). Jangan menggunakan status historis di file ini sebagai status repository saat ini.
+
 # ZERO OS — Master Blueprint v2.1 (Tahap 1–12)
 
 **Source:** `ZERO_OS_Master_Blueprint_v2.1_Clean.pdf` (25 Desember 2026) — edisi konsolidasi tunggal menggantikan Master Plan v1.0 (Tahap 1–8) & Blueprint Bit-Level Tahap 9–12.
