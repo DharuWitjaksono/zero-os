@@ -14,7 +14,7 @@
 
 Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md).
 - **8b-1 (strict layout validator):** **HOST-TESTED** — PR #28 merged (`main @ 36065bf`, 20/20 `zero-pe` host unit tests; no PE-loader QEMU/Ring 3 proof).
-- **8b-2 (pure `no_std` mapping plan):** **OPEN** — PR #29.
+- **8b-2 (pure `no_std` mapping plan):** **OPEN / REVIEW REQUIRED** — PR #29; the F-01 correction commit is present in the branch, but presence of a commit and green CI do not replace substantive review.
 - **8b-3 (PMM/VMM loader & Ring 3 test):** **NOT STARTED**.
 
 Remaining items and deferred gates:
@@ -29,7 +29,8 @@ Remaining items and deferred gates:
 
 ## Repository housekeeping
 
-- Stale branches `feat/stage-08-zero-pe` and `feat/stage-08-pe-test` were still present at closeout inspection; deletion is **pending manual removal**.
+- Merged PR branches still present at the latest administrative inventory: `docs/readme-stage-1-7-maintenance` (#30), `docs/stage-08a-closeout` (#25), `docs/stage-08b-spec-clarifications` (#32), `docs/stage-8b-status-sync-20261227` (#31), `feat/stage-08-pe-test` (#24), and `feat/stage-08-zero-pe` (#23). Deletion is **pending manual removal** because the connected GitHub actions available in this session do not expose remote branch deletion.
+- Preserve `docs/reconcile-audit-stage-0-6` for PR #1 (closed without merge) until an explicit archive/delete decision is made.
 - `docs/reconcile-audit-stage-0-6` remains out of scope and untouched.
 
 ## Still locked
