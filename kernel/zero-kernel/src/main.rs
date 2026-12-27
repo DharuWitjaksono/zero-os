@@ -35,8 +35,7 @@ use pmm::{BitmapPmm, PAGE_SIZE};
 use sync::Spinlock;
 use vmm::{
     clone_kernel_pml4, map_2m_with_rollback, map_4k_with_rollback, translate, translate_entry,
-    PageFlags, PageTable, ADDR_MASK,
-    HUGE_PAGE_2M_SIZE,
+    PageFlags, PageTable, ADDR_MASK, HUGE_PAGE_2M_SIZE,
 };
 
 // 16_384 * 64 frames * 4 KiB = 4 GiB physical RAM coverage (384 KiB for three bitmaps in .bss).
