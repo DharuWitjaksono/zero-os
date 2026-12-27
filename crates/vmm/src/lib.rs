@@ -1156,13 +1156,7 @@ mod tests {
             (&mut *p2v(0)).entries[pml4_index(virt)]
                 .set(PAGE_SIZE, PageFlags::PRESENT | PageFlags::HUGE_PAGE);
             assert_eq!(
-                mark_mmio_page_uncached(
-                    0,
-                    virt,
-                    &mut alloc,
-                    &mut free,
-                    &mut p2v,
-                ),
+                mark_mmio_page_uncached(0, virt, &mut alloc, &mut free, &mut p2v),
                 Err(VmmError::HugePageEncountered)
             );
         }
@@ -1199,13 +1193,7 @@ mod tests {
             };
             let mut free = |_frame: u64| {};
             assert_eq!(
-                mark_mmio_page_uncached(
-                    0,
-                    virt + PAGE_SIZE,
-                    &mut alloc_none,
-                    &mut free,
-                    &mut p2v,
-                ),
+                mark_mmio_page_uncached(0, virt + PAGE_SIZE, &mut alloc_none, &mut free, &mut p2v),
                 Err(VmmError::NotMapped)
             );
             assert_eq!(allocation_calls, 0);
