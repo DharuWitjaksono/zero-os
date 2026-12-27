@@ -119,15 +119,17 @@ unsafe fn wrmsr(msr: u32, val: u64) {
 /// # Safety
 /// `pml4_phys`, `alloc_frame`, and `phys_to_virt` must reference the active kernel page tables and
 /// a working physical-frame allocator for the duration of the remap.
-unsafe fn mark_mmio_range_uncached<A, T>(
+unsafe fn mark_mmio_range_uncached<A, F, T>(
     pml4_phys: u64,
     phys_start: u64,
     byte_len: u64,
     alloc_frame: &mut A,
+    free_frame: &mut F,
     phys_to_virt: &mut T,
 ) -> Result<(), vmm::VmmError>
 where
     A: FnMut() -> Option<u64>,
+    F: FnMut(u64),
     T: FnMut(u64) -> *mut PageTable,
 {
     let phys_end = phys_start
@@ -145,11 +147,12 @@ where
     while page < page_end {
         // SAFETY: Caller guarantees this PML4, allocator, and page-table access closure are valid.
         unsafe {
-            vmm::mark_mmio_page_uncached(pml4_phys, page, alloc_frame, phys_to_virt)?;
+            vmm::mark_mmio_page_uncached(pml4_phys, page, alloc_frame, free_frame, phys_to_virt)?;
             vmm::mark_mmio_page_uncached(
                 pml4_phys,
                 HIGHER_HALF_OFFSET + page,
                 alloc_frame,
+                free_frame,
                 phys_to_virt,
             )?;
         }
@@ -168,7 +171,14 @@ fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize)
     // SAFETY: This runs after the BSP enables the kernel page tables and reads the active CR3.
     let pml4_phys = unsafe { read_cr3() & ADDR_MASK };
     let mut pmm = PMM.lock();
-    let mut alloc_frame = || pmm.alloc_frame();
+    let pmm_cell = RefCell::new(&mut *pmm);
+    let mut alloc_frame = || pmm_cell.borrow_mut().alloc_frame();
+    let mut free_frame = |frame| {
+        pmm_cell
+            .borrow_mut()
+            .free_frame(frame)
+            .expect("VMM MMIO rollback failed to return a page-table frame to PMM");
+    };
     let mut phys_to_virt = |phys: u64| phys as *mut PageTable;
     // SAFETY: CR3 is the valid kernel PML4, PMM supplies zeroable table frames, and the direct map
     // covers the complete checked physical range.
@@ -178,6 +188,7 @@ fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize)
             phys_start,
             byte_len,
             &mut alloc_frame,
+            &mut free_frame,
             &mut phys_to_virt,
         )
     }
@@ -461,6 +472,7 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
                 boot_info.framebuffer.addr,
                 boot_info.framebuffer.size,
                 &mut alloc_table,
+                &mut free_table,
                 &mut p2v,
             )
             .expect("failed to set framebuffer uncached memory type");
