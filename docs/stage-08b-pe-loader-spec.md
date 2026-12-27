@@ -1,9 +1,9 @@
 # Stage 8b — Strict PE32+ Layout Validation & Minimal Loader
 
-- **Status:** `SPEC DRAFT` — specification only; no Stage 8b implementation exists.
-- **Baseline:** `main @ 6a547b80f2964d31a0ae5f754da547af027ed6be`.
+- **Status:** `PARTIAL` — **8b-1** `HOST-TESTED` (PR #28 merged); **8b-2** `OPEN` (PR #29); **8b-3** `NOT STARTED`.
+- **Baseline:** `main @ 031ec34` (PR #31 merged; see `docs/REPO_STATUS_SNAPSHOT.md` for live volatile PR/CI state).
 - **Scope:** one fixed-base `x86_64` PE32+ Console executable, no imports, no relocations, no TLS, executed in Ring 3.
-- **Boundary:** Stage 8a is VALIDATED/CLOSED and remains unchanged. This document specifies future work; it does not claim that Stage 8b code exists.
+- **Boundary:** Stage 8a is VALIDATED/CLOSED and remains unchanged. Stage 8b-1 has host-test coverage only; no PE-loader QEMU or Ring 3 runtime proof exists yet.
 
 ## 1. Scope
 
@@ -54,8 +54,12 @@ For every section:
 - Sections **MUST** be in strictly ascending `VirtualAddress` order.
 - Virtual extents **MUST NOT** overlap.
 - For each section with `SizeOfRawData > 0`, calculate the checked raw interval `[PointerToRawData, PointerToRawData + SizeOfRawData)`. It **MUST** fit inside `buf`.
+- For each section with `SizeOfRawData > 0`, `PointerToRawData` **MUST** satisfy `PointerToRawData >= SizeOfHeaders` and `PointerToRawData % FileAlignment == 0`. Pure BSS sections (`SizeOfRawData == 0`) are exempt.
 - Non-empty raw-file intervals **MUST NOT** overlap one another.
+- PE headers are **NOT** mapped in Stage 8b. The first section **MUST** satisfy `VirtualAddress >= align_up(SizeOfHeaders, 4096)` (using checked arithmetic).
 - BSS remains supported: `SizeOfRawData == 0 && VirtualSize > 0`. Its mapped bytes remain zero-filled.
+- Empty sections (`VirtualSize == 0 && SizeOfRawData == 0`) are skipped and emit 0 pages.
+- **F-01 rule:** Sections with `VirtualSize == 0 && SizeOfRawData > 0` **MUST** be rejected fail-closed rather than clamping copy length to zero bytes.
 
 Virtual-overlap and raw-overlap checks are independent; both are mandatory.
 
@@ -221,4 +225,8 @@ No PR may silently expand the first executable profile.
 
 ## 8. Status boundary
 
-This document is **SPEC DRAFT only**. It records intended architecture and PR boundaries; it does not mark any Stage 8b implementation, test, or QEMU execution complete. Stage 8b remains unimplemented until the implementation PRs are reviewed and validated.
+- **8b-1 (strict layout validator):** `HOST-TESTED` — merged via PR #28 (`main @ 36065bf`, 20/20 `zero-pe` host tests; no PE-loader QEMU/Ring 3 proof).
+- **8b-2 (pure `no_std` mapping plan):** `OPEN` — PR #29 (includes F-01 fix rejecting `VirtualSize == 0 && SizeOfRawData > 0`).
+- **8b-3 (PMM/VMM loader and Ring 3 test):** `NOT STARTED`.
+
+The three Section 2.4 clarifications (`VirtualAddress >= align_up(SizeOfHeaders, 4096)`, `PointerToRawData >= SizeOfHeaders && PointerToRawData % FileAlignment == 0` for `SizeOfRawData > 0`, and empty/zero-`VirtualSize` handling) are locked for follow-up hardening / 8b-3. No QEMU or Ring 3 PE-loader runtime proof is claimed until 8b-3 is implemented and validated.
