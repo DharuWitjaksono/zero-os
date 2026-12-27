@@ -1540,6 +1540,69 @@ mod tests {
     }
 
     #[test]
+    fn mapping_rejects_parent_permissions_that_block_leaf_access() {
+        let mut arena = MockArena::new(4);
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let mut allocation_calls = 0usize;
+        let mut alloc = || {
+            allocation_calls += 1;
+            Some(3 * PAGE_SIZE)
+        };
+        let mut free = |_frame: u64| {};
+
+        let cases = [
+            (
+                PageFlags::PRESENT,
+                PageFlags::WRITABLE,
+                VmmError::PrivilegeEscalation,
+            ),
+            (
+                PageFlags::PRESENT | PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                0,
+                VmmError::PrivilegeEscalation,
+            ),
+            (
+                PageFlags::PRESENT | PageFlags::WRITABLE,
+                PageFlags::USER_ACCESSIBLE | PageFlags::WRITABLE,
+                VmmError::PrivilegeEscalation,
+            ),
+        ];
+
+        unsafe {
+            for (parent_flags, leaf_flags, expected) in cases {
+                let root = &mut *p2v(0);
+                root.entries[pml4_index(0x4000)].set(PAGE_SIZE, parent_flags);
+
+                assert_eq!(
+                    map_4k_with_rollback(
+                        0,
+                        0x4000,
+                        8 * PAGE_SIZE,
+                        leaf_flags,
+                        &mut alloc,
+                        &mut free,
+                        &mut p2v,
+                    ),
+                    Err(expected)
+                );
+                assert_eq!(
+                    map_2m_with_rollback(
+                        0,
+                        0x20_0000,
+                        0x40_0000,
+                        leaf_flags,
+                        &mut alloc,
+                        &mut free,
+                        &mut p2v,
+                    ),
+                    Err(expected)
+                );
+            }
+        }
+        assert_eq!(allocation_calls, 0, "permission failure must not allocate tables");
+    }
+
+    #[test]
     fn map_4k_with_rollback_reclaims_partial_tables_on_oom() {
         const VIRT: u64 = 0x0000_0080_0020_1000;
         for fail_at in 0..3usize {
