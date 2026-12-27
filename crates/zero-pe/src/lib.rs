@@ -3,6 +3,12 @@
 
 //! Read-only, fail-closed PE32+ (`x86_64` Console) header parser for ZERO OS Stage 8a.
 
+pub mod mapping_plan;
+pub use mapping_plan::{
+    MappingPlan, MappingPlanError, PageMapping, PageMappingIter, PagePermissions, PageSource,
+    PAGE_SIZE_4K, PAGE_SIZE_4K_U64,
+};
+
 pub const DOS_MAGIC: u16 = 0x5A4D;
 pub const DOS_MIN_LEN: usize = 0x40;
 pub const E_LFANEW_OFFSET: usize = 0x3C;
