@@ -572,8 +572,14 @@ pub fn run_pe_loader_self_test() {
         );
         // The code page must already be mapped and the colliding .rdata frame allocated:
         // this proves the error occurs after partial loader progress, not in a preflight shortcut.
-        assert_eq!(ledger.mapped_count, 1, "expected one image page mapped before collision");
-        assert_eq!(ledger.image_count, 2, "expected both code and colliding .rdata frames allocated");
+        assert_eq!(
+            ledger.mapped_count, 1,
+            "expected one image page mapped before collision"
+        );
+        assert_eq!(
+            ledger.image_count, 2,
+            "expected both code and colliding .rdata frames allocated"
+        );
         unsafe {
             assert_eq!(ledger.rollback(pe_pml4), Ok(()));
             let mut p2v = |p: u64| p as *mut PageTable;
