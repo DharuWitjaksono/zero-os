@@ -741,9 +741,7 @@ where
         }
     };
 
-    let publish_split = |location: MmioPdeLocation,
-                         pt_phys: Option<u64>,
-                         phys_to_virt: &mut T| {
+    let publish_split = |location: MmioPdeLocation, pt_phys: Option<u64>, phys_to_virt: &mut T| {
         if let Some(pt_phys) = pt_phys {
             let parent = &mut *phys_to_virt(location.pd_phys);
             let parent_flags = PageFlags::PRESENT
@@ -755,21 +753,17 @@ where
     publish_split(a, split_a, phys_to_virt);
     publish_split(b, split_b, phys_to_virt);
 
-    let mark_leaf = |location: MmioPdeLocation,
-                     split: Option<u64>,
-                     virt: u64,
-                     phys_to_virt: &mut T| {
-        let pt_phys = split.unwrap_or_else(|| location.entry.phys_addr());
-        let pt = &mut *phys_to_virt(pt_phys);
-        let leaf = &mut pt.entries[pt_index(virt)];
-        // Both the original PTE and every generated PTE were checked/present before publication.
-        leaf.set(
-            leaf.phys_addr(),
-            (leaf.flags() & !PAT_4K_PAGE)
-                | PageFlags::WRITE_THROUGH
-                | PageFlags::NO_CACHE,
-        );
-    };
+    let mark_leaf =
+        |location: MmioPdeLocation, split: Option<u64>, virt: u64, phys_to_virt: &mut T| {
+            let pt_phys = split.unwrap_or_else(|| location.entry.phys_addr());
+            let pt = &mut *phys_to_virt(pt_phys);
+            let leaf = &mut pt.entries[pt_index(virt)];
+            // Both the original PTE and every generated PTE were checked/present before publication.
+            leaf.set(
+                leaf.phys_addr(),
+                (leaf.flags() & !PAT_4K_PAGE) | PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE,
+            );
+        };
     mark_leaf(a, split_a, virt_a, phys_to_virt);
     mark_leaf(b, split_b, virt_b, phys_to_virt);
 
@@ -1292,10 +1286,20 @@ mod tests {
                 Err(VmmError::OutOfFrames)
             );
             assert_eq!(freed, Some(5 * PAGE_SIZE));
-            assert_eq!(translate(0, virt_a + PAGE_SIZE, &mut p2v), Some(phys + PAGE_SIZE));
-            assert_eq!(translate(0, virt_b + PAGE_SIZE, &mut p2v), Some(phys + PAGE_SIZE));
-            assert!(translate_entry(0, virt_a + PAGE_SIZE, &mut p2v).unwrap().is_huge());
-            assert!(translate_entry(0, virt_b + PAGE_SIZE, &mut p2v).unwrap().is_huge());
+            assert_eq!(
+                translate(0, virt_a + PAGE_SIZE, &mut p2v),
+                Some(phys + PAGE_SIZE)
+            );
+            assert_eq!(
+                translate(0, virt_b + PAGE_SIZE, &mut p2v),
+                Some(phys + PAGE_SIZE)
+            );
+            assert!(translate_entry(0, virt_a + PAGE_SIZE, &mut p2v)
+                .unwrap()
+                .is_huge());
+            assert!(translate_entry(0, virt_b + PAGE_SIZE, &mut p2v)
+                .unwrap()
+                .is_huge());
         }
     }
 
@@ -1326,8 +1330,7 @@ mod tests {
             )
             .unwrap();
             let mut free = |_phys: u64| {};
-            mark_mmio_page_uncached(0, virt + PAGE_SIZE, &mut alloc, &mut free, &mut p2v)
-                .unwrap();
+            mark_mmio_page_uncached(0, virt + PAGE_SIZE, &mut alloc, &mut free, &mut p2v).unwrap();
             let mmio = translate_entry(0, virt + PAGE_SIZE, &mut p2v).unwrap();
             let neighbor = translate_entry(0, virt + 2 * PAGE_SIZE, &mut p2v).unwrap();
             assert_eq!(mmio.phys_addr(), phys + PAGE_SIZE);
@@ -1341,7 +1344,11 @@ mod tests {
             );
             assert_ne!(mmio.flags() & PageFlags::NO_EXECUTE, 0);
             assert_ne!(neighbor.flags() & PageFlags::NO_EXECUTE, 0);
-            assert_eq!(mmio.flags() & PAT_4K_PAGE, 0, "UC leaf must clear the PTE PAT bit");
+            assert_eq!(
+                mmio.flags() & PAT_4K_PAGE,
+                0,
+                "UC leaf must clear the PTE PAT bit"
+            );
             assert_ne!(
                 neighbor.flags() & PAT_4K_PAGE,
                 0,
