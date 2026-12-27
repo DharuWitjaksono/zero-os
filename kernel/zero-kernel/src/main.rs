@@ -10,6 +10,7 @@ mod fb_font;
 mod filer_test;
 mod hipc_test;
 mod monitor_test;
+mod pe_test;
 mod pci_test;
 mod percpu;
 mod ring3_test;
@@ -806,6 +807,8 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         );
         filer_test::run_filer_self_test();
         serial::print_line("FILER: list=ok stat=ok read=ok traversal_reject=true ro_reject=true oob_reject=true not_found_reject=true ok");
+        pe_test::run_pe_self_test();
+        serial::print_line("PE: valid=ok section=ok dos_magic_reject=true machine_reject=true signature_reject=true truncation_reject=true entrypoint_reject=true section_limit_reject=true ok");
     }
 
     fb::checkpoint(10, "04e POST");

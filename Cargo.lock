@@ -336,6 +336,7 @@ dependencies = [
  "zero-settings",
  "zero-shell",
  "zero-term",
+ "zero-pe",
 ]
 
 [[package]]
