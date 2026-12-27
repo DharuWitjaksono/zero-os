@@ -339,16 +339,20 @@ pub unsafe fn read_sector_ro(
     Ok(())
 }
 
-/// Extract the first active MBR partition LBA start if `sector` carries a valid `0x55AA` boot sig.
-///
-/// Validates all four 16-byte MBR partition entries (boot indicator must be `0x00` or `0x80`)
-/// and returns the LBA start of the first active (`0x80`) non-empty partition entry.
-pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
+/// A validated primary partition extent from an MBR partition table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MbrPartition {
+    pub lba_start: u32,
+    pub sector_count: u32,
+}
+
+/// Extract the first active primary MBR partition after validating all four entries.
+pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartition> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return None;
     }
 
-    let mut active_lba = None;
+    let mut active_partition = None;
     let mut extents = [(0u64, 0u64); 4];
     let mut extent_count = 0usize;
 
@@ -372,7 +376,7 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
             continue;
         }
 
-        // Reject zero-length partitions and 32-bit LBA end overflow before accepting an extent.
+        // Reject zero-length partitions and extents beyond the 32-bit MBR LBA address space.
         if lba_start == 0 || sector_count == 0 {
             return None;
         }
@@ -394,14 +398,22 @@ pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
 
         if boot_ind == 0x80 {
             // The MBR format permits at most one active partition.
-            if active_lba.is_some() {
+            if active_partition.is_some() {
                 return None;
             }
-            active_lba = Some(lba_start);
+            active_partition = Some(MbrPartition {
+                lba_start,
+                sector_count,
+            });
         }
     }
 
-    active_lba
+    active_partition
+}
+
+/// Backwards-compatible helper returning only the active partition's start LBA.
+pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
+    parse_mbr_first_partition_extent(sector).map(|partition| partition.lba_start)
 }
 
 /// Parse a FAT16/FAT32 BIOS Parameter Block (BPB) from a 512-byte boot sector.
