@@ -523,7 +523,8 @@ pub fn run_pe_loader_self_test() {
         assert_eq!(PMM.lock().free_frames(), baseline);
     }
 
-    // A-19 / A-29: Real vmm::map_4k error path (AlreadyMapped on second page) rolls back cleanly.
+    // A-19 / A-29: Force a real vmm::map_4k AlreadyMapped error after the code page maps;
+    // the loader ledger must unmap/free only its own progress and preserve the sentinel mapping.
     // Pre-map PE_RDATA_VA directly (bypassing validate_extra_user_page, which intentionally rejects
     // image-overlapping extra pages like stack/probe) to force a real VmmError::AlreadyMapped.
     {
@@ -583,6 +584,10 @@ pub fn run_pe_loader_self_test() {
         unsafe {
             assert_eq!(ledger.rollback(pe_pml4), Ok(()));
             let mut p2v = |p: u64| p as *mut PageTable;
+            assert!(
+                translate_entry(pe_pml4, STAGE8B_IMAGE_BASE + 0x1000, &mut p2v).is_none(),
+                "loader rollback left its successfully mapped code page installed"
+            );
             let sentinel_entry = translate_entry(pe_pml4, PE_RDATA_VA, &mut p2v)
                 .expect("loader rollback removed the pre-existing .rdata sentinel mapping");
             assert_eq!(
