@@ -523,6 +523,40 @@ pub fn run_pe_loader_self_test() {
         assert_eq!(PMM.lock().free_frames(), baseline);
     }
 
+    // A-19 / A-29: Real vmm::map_4k error path (AlreadyMapped on second page) rolls back cleanly.
+    {
+        let baseline = PMM.lock().free_frames();
+        let pe_pml4 = unsafe { alloc_private_pml4(kernel_pml4) };
+        let mut sentinel_ledger = LoadLedger::new();
+        let _sentinel_phys = unsafe {
+            map_transactional_user_page(
+                pe_pml4,
+                PE_RDATA_VA,
+                PageFlags::USER_ACCESSIBLE | PageFlags::NO_EXECUTE,
+                &mut sentinel_ledger,
+            )
+        }
+        .expect("pre-map PE_RDATA_VA sentinel failed");
+
+        let mut ledger = LoadLedger::new();
+        let res = unsafe { load_stage8b_image(pe_pml4, &fixture, FaultPoint::None, &mut ledger) };
+        assert_eq!(
+            res,
+            Err(PeLoadError::Vmm(VmmError::AlreadyMapped)),
+            "real map_4k AlreadyMapped error must propagate"
+        );
+        unsafe {
+            assert_eq!(ledger.rollback(pe_pml4), Ok(()));
+            assert_eq!(sentinel_ledger.rollback(pe_pml4), Ok(()));
+            free_private_pml4(pe_pml4);
+        }
+        assert_eq!(
+            PMM.lock().free_frames(),
+            baseline,
+            "PMM frame leak detected after real map_4k AlreadyMapped error"
+        );
+    }
+
     let _ = writeln!(
         crate::serial::SerialPort,
         "PE8B3_ROLLBACK: injected={} leaked=0 ok",
