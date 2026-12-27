@@ -1,8 +1,9 @@
 # Stage 8a — Console PE32+ Parser Spec (`zero-pe`)
 
-- **Status:** `SPEC DRAFT` (belum ada implementasi Rust di `main`)
-- **Baseline:** `main` @ `bb6c91c` (Stage 7d 4/4 `VALIDATED`, CI `#174` 7/7 `SUCCESS`)
-- **Target PR Kode Pertama:** crate `#![no_std]` host-testable `crates/zero-pe` (read-only & fail-closed)
+- **Status:** `IMPLEMENTED / VALIDATED` in `main`.
+- **Baseline:** `main` @ `cf030bd8fcb3f4cb7d2212a3f44da690968ff3d3` (PR #22, #23, and #24 merged; post-merge CI #184 7/7 SUCCESS, run ID `52044625745`).
+- **Implementation:** PR #23 merged at `b604dc2`; `zero-pe` is `#![no_std]` and `#![forbid(unsafe_code)]`, with 11/11 unit tests passing in `rust-checks` job `160654336598`.
+- **Kernel self-test:** PR #24 merged at `cf030bd`; `pe_test.rs` has 0 `unsafe`; CI #181 7/7 SUCCESS. Serial marker evidence: `FILER:` + `PE:` + `ZERO_BOOT_OK`, exit code `33`, at QEMU `1 CPU / 1024M` and `4 CPU / 2048M`.
 
 ## 1. Clean-Room Boundary
 - Spesifikasi murni mengacu pada format biner PE/COFF (Microsoft PE Format Specification / WDK Docs) dan perilaku black-box (`LiberNT`, `Wine`).
@@ -46,9 +47,18 @@ Minimal 1 fixture PE32+ Console valid + negative tests berikut:
 - Fixture valid tanpa Import Directory (`VirtualAddress == 0, Size == 0`) harus **PASS**.
 - Fixture valid dengan section BSS (`SizeOfRawData == 0 && VirtualSize > 0`) harus **PASS**.
 
-## 5. Locked `[DEFER]` di Luar PR #22 & `zero-pe` v0
+## 5. Locked `[DEFER]` di Luar Stage 8a
 - Eksekusi binary PE di Ring 3.
 - Syscall `NTDLL` / subset Win32.
 - GUI, GPU, dan audio.
 - Branch `docs/reconcile-audit-stage-0-6`.
-- Seluruh 5 item `[DEFER]` Stage 7 (termasuk bare-metal USB smoke test pada Rust `1.101.0` dan `ahci` tetap Ring 0 sampai Stage 9 IOMMU `AMD-Vi` / `Intel VT-d` aktif & tervalidasi).
+- Validasi konsistensi `SectionAlignment` / `FileAlignment` / `SizeOfImage` / `SizeOfHeaders` dan PE loader (Stage 8b).
+- `proptest` stable, `cargo-deny` lokal, dan bare-metal Rust `1.101.0` re-test.
+- Stage 9 BIOS `AMD-Vi` check.
+
+## 6. Closeout Checkpoint
+- PR #22 (`docs/stage-08-console-pe-spec`): **MERGED**.
+- PR #23 (`zero-pe` crate): **MERGED** (`b604dc2`; `#![no_std]`, `#![forbid(unsafe_code)]`, 11/11 unit tests).
+- PR #24 (`pe_test` kernel self-test): **MERGED** (`cf030bd`; CI #181 7/7 SUCCESS; QEMU markers and exit evidence as recorded above).
+- `zero-pe`: **VALIDATED** at `main @ cf030bd`.
+- Post-merge CI #184: **7/7 SUCCESS**, run ID `52044625745`.
