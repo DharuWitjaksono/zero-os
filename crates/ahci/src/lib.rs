@@ -576,6 +576,9 @@ mod tests {
         // FAT32 root_cluster < 2 rejected.
         sector[44..48].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        // root_cluster must also remain below cluster_count + 2 (65,992 here).
+        sector[44..48].copy_from_slice(&65_992u32.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
         sector[44..48].copy_from_slice(&2u32.to_le_bytes());
 
         // FAT32 must not advertise the FAT16 size field.
@@ -629,6 +632,8 @@ mod tests {
         assert_eq!(info.root_entry_count, 512);
         assert_eq!(info.root_cluster, 0);
         assert_eq!(info.fat_size, 80);
+        fat16[22..24].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&fat16), Err(AhciError::InvalidBpb));
     }
 
     #[test]
