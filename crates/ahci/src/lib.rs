@@ -516,6 +516,7 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
         // BPB_ExtFlags bits 4..6 and 8..15 are reserved. If mirroring is disabled,
         // the selected active FAT index must be within BPB_NumFATs.
         if (ext_flags & 0xFF70) != 0
+            || ((ext_flags & 0x0080) == 0 && (ext_flags & 0x000F) != 0)
             || ((ext_flags & 0x0080) != 0 && (ext_flags & 0x000F) >= num_fats as u16)
             || read_le16(sector, 42) != 0
             || sector[52..64].iter().any(|byte| *byte != 0)
@@ -726,6 +727,9 @@ mod tests {
 
         // Disabled mirroring may select only an existing FAT.
         sector[40..42].copy_from_slice(&0x0082u16.to_le_bytes());
+        assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        // With mirroring enabled, the active-FAT index nibble is reserved and must be zero.
+        sector[40..42].copy_from_slice(&0x0001u16.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
         sector[40..42].copy_from_slice(&0u16.to_le_bytes());
 
