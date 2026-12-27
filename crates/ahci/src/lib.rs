@@ -811,6 +811,7 @@ mod tests {
     fn rejects_fat_bpb_field_hybrids_and_invalid_geometry() {
         let mut fat16 = [0u8; 512];
         fat16[11..13].copy_from_slice(&512u16.to_le_bytes());
+        fat16[21] = 0xF8; // fixed-media descriptor
         fat16[13] = 1;
         fat16[14..16].copy_from_slice(&1u16.to_le_bytes());
         fat16[16] = 2;
