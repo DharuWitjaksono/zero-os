@@ -511,8 +511,6 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
     Ok(())
 }
 
-
-
 fn parse_section_at(table: &[u8], index: usize) -> Result<SectionHeader, PeError> {
     let off = index
         .checked_mul(SECTION_HEADER_LEN)
