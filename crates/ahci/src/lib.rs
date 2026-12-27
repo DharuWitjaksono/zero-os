@@ -594,6 +594,13 @@ mod tests {
         sector[510] = 0x55;
         sector[511] = 0xAA;
         assert_eq!(parse_mbr_first_partition(&sector), Some(2048));
+        assert_eq!(
+            parse_mbr_first_partition_extent(&sector),
+            Some(MbrPartition {
+                lba_start: 2048,
+                sector_count: 4096,
+            })
+        );
 
         // Entry 1 inactive, entry 2 active -> selects entry 2 after validating all entries.
         sector[446] = 0x00;
