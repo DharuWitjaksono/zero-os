@@ -430,7 +430,6 @@ mod tests {
             validate_elf(&img),
             Err("ERR: ELF PT_LOAD has unsupported permission flags")
         );
-
     }
 
     #[test]
