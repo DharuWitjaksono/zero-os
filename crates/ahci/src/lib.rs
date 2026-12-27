@@ -701,7 +701,7 @@ mod tests {
         sector[42..44].copy_from_slice(&0u16.to_le_bytes());
 
         // Disabled mirroring may select only an existing FAT.
-        sector[40..42].copy_from_slice(&0x0081u16.to_le_bytes());
+        sector[40..42].copy_from_slice(&0x0082u16.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
         sector[40..42].copy_from_slice(&0u16.to_le_bytes());
 
