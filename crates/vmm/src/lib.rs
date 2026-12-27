@@ -702,7 +702,7 @@ where
     if a.mapped_phys != b.mapped_phys {
         return Err(VmmError::InvalidPhysAddr);
     }
-    if a.pd_phys == b.pd_phys && a.index == b.index {
+    if virt_a == virt_b {
         return Err(VmmError::InvalidPhysAddr);
     }
 
@@ -1233,6 +1233,48 @@ mod tests {
             for virt in [virt_a + 2 * PAGE_SIZE, virt_b + 2 * PAGE_SIZE] {
                 let neighbor = translate_entry(0, virt, &mut p2v).unwrap();
                 assert_ne!(neighbor.flags() & PAT_4K_PAGE, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn marking_mmio_alias_pair_supports_two_leaves_in_the_same_page_table() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            if next >= 8 {
+                return None;
+            }
+            let frame = next * PAGE_SIZE;
+            next += 1;
+            Some(frame)
+        };
+        let mut p2v = |phys: u64| arena.ptr_of(phys);
+        let virt_a = 0x0020_0000u64;
+        let virt_b = virt_a + PAGE_SIZE;
+        let phys = 0x0040_0000u64;
+
+        unsafe {
+            map_4k(0, virt_a, phys, PageFlags::WRITABLE, &mut alloc, &mut p2v).unwrap();
+            map_4k(0, virt_b, phys, PageFlags::WRITABLE, &mut alloc, &mut p2v).unwrap();
+            let mut free = |_frame: u64| {};
+            mark_mmio_page_pair_uncached(
+                0,
+                virt_a,
+                virt_b,
+                &mut alloc,
+                &mut free,
+                &mut p2v,
+            )
+            .unwrap();
+
+            for virt in [virt_a, virt_b] {
+                let leaf = translate_entry(0, virt, &mut p2v).unwrap();
+                assert_eq!(leaf.phys_addr(), phys);
+                assert_eq!(
+                    leaf.flags() & (PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE),
+                    PageFlags::WRITE_THROUGH | PageFlags::NO_CACHE
+                );
             }
         }
     }
