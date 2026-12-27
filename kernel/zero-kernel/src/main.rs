@@ -26,6 +26,7 @@ mod term_test;
 
 use boot_info::{BootInfo, MemoryRegion};
 use core::arch::asm;
+use core::cell::RefCell;
 use core::fmt::Write;
 use core::mem::size_of;
 use core::panic::PanicInfo;
@@ -321,16 +322,17 @@ fn init_memory_and_switch_cr3(boot_info: &BootInfo, boot_info_ptr: *const BootIn
         core::ptr::write_bytes(pml4_phys as *mut u8, 0, PAGE_SIZE as usize);
     }
     let mut table_count = 0usize;
-    // Both closures share the PMM guard through a raw pointer so allocation and rollback-free
-    // callbacks can be passed together without overlapping Rust mutable borrows.
-    let pmm_ptr = &mut *pmm as *mut BitmapPmm<16_384>;
+    // Both callbacks share the PMM guard through checked interior mutability. The VMM
+    // allocator and rollback callbacks execute sequentially, so their RefCell borrows never overlap.
+    let pmm_cell = RefCell::new(&mut *pmm);
     let mut alloc_table = || -> Option<u64> {
-        let frame = unsafe { (*pmm_ptr).alloc_frame() }?;
+        let frame = pmm_cell.borrow_mut().alloc_frame()?;
         table_count += 1;
         Some(frame)
     };
-    let mut free_table = |frame| unsafe {
-        (*pmm_ptr)
+    let mut free_table = |frame| {
+        pmm_cell
+            .borrow_mut()
             .free_frame(frame)
             .expect("VMM rollback failed to return a page-table frame to PMM");
     };
@@ -1005,10 +1007,11 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
         let code_slice = slice::from_raw_parts_mut(code_phys as *mut u8, PAGE_SIZE as usize);
         ring3_test::write_user_stub(code_slice, ring3_test::secret_va());
 
-        let pmm_ptr = &mut *pmm as *mut BitmapPmm<16_384>;
-        let mut alloc_table = || unsafe { (*pmm_ptr).alloc_frame() };
-        let mut free_table = |frame| unsafe {
-            (*pmm_ptr)
+        let pmm_cell = RefCell::new(&mut *pmm);
+        let mut alloc_table = || pmm_cell.borrow_mut().alloc_frame();
+        let mut free_table = |frame| {
+            pmm_cell
+                .borrow_mut()
                 .free_frame(frame)
                 .expect("VMM rollback failed to return a page-table frame to PMM");
         };
@@ -1089,10 +1092,11 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             ring3_test::write_user_read_and_exit_stub(a_code, PROC_B_SECRET_VA);
             ring3_test::write_user_read_and_exit_stub(b_code, PROC_B_SECRET_VA);
 
-            let pmm_ptr = &mut *pmm as *mut BitmapPmm<16_384>;
-            let mut alloc_table = || unsafe { (*pmm_ptr).alloc_frame() };
-            let mut free_table = |frame| unsafe {
-                (*pmm_ptr)
+            let pmm_cell = RefCell::new(&mut *pmm);
+            let mut alloc_table = || pmm_cell.borrow_mut().alloc_frame();
+            let mut free_table = |frame| {
+                pmm_cell
+                    .borrow_mut()
                     .free_frame(frame)
                     .expect("VMM rollback failed to return a page-table frame to PMM");
             };
