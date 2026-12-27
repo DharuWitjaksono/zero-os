@@ -524,6 +524,7 @@ mod tests {
         sector[446] = 0x80; // active
         sector[446 + 4] = 0x0C; // FAT32 LBA
         sector[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+        sector[446 + 12..446 + 16].copy_from_slice(&4096u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), None);
         sector[510] = 0x55;
         sector[511] = 0xAA;
@@ -612,6 +613,22 @@ mod tests {
             parse_fat_bpb(&sector),
             Err(AhciError::UnsupportedSectorSize)
         );
+
+        // A structurally consistent FAT16 BPB remains accepted.
+        let mut fat16 = [0u8; 512];
+        fat16[11..13].copy_from_slice(&512u16.to_le_bytes());
+        fat16[13] = 1;
+        fat16[14..16].copy_from_slice(&1u16.to_le_bytes());
+        fat16[16] = 2;
+        fat16[17..19].copy_from_slice(&512u16.to_le_bytes());
+        fat16[19..21].copy_from_slice(&20_000u16.to_le_bytes());
+        fat16[22..24].copy_from_slice(&80u16.to_le_bytes());
+        fat16[510] = 0x55;
+        fat16[511] = 0xAA;
+        let info = parse_fat_bpb(&fat16).expect("valid FAT16 BPB");
+        assert_eq!(info.root_entry_count, 512);
+        assert_eq!(info.root_cluster, 0);
+        assert_eq!(info.fat_size, 80);
     }
 
     #[test]
