@@ -117,8 +117,8 @@ unsafe fn wrmsr(msr: u32, val: u64) {
 }
 
 /// # Safety
-/// `pml4_phys`, `alloc_frame`, and `phys_to_virt` must reference the active kernel page tables and
-/// a working physical-frame allocator for the duration of the remap.
+/// `pml4_phys`, both allocator callbacks, and `phys_to_virt` must reference the active kernel
+/// page tables and a working physical-frame allocator for the duration of the remap.
 unsafe fn mark_mmio_range_uncached<A, F, T>(
     pml4_phys: u64,
     phys_start: u64,
@@ -193,6 +193,10 @@ fn mark_runtime_mmio_uncached(phys_start: u64, byte_len: u64, remote_aps: usize)
         )
     }
     .expect("failed to set uncached MMIO page attributes");
+    drop(alloc_frame);
+    drop(free_frame);
+    drop(phys_to_virt);
+    drop(pmm_cell);
     drop(pmm);
 
     let mut page = first_page;
