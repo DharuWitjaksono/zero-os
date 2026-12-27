@@ -11,7 +11,8 @@ Status di bawah merangkum capaian **Stage 1–7**. Label `VALIDATED` hanya berla
 - [Master Blueprint v2.4](docs/MASTER_BLUEPRINT_v2.4.md) — arsitektur dan peta tahapan 1–12.
 - [DESIGN.md](DESIGN.md) — otoritas desain visual AURORA v0.6.
 - [Modular backlog dan indeks tracker](todo/README.md) — status serta tautan dokumentasi per tahap.
-- [Repository status snapshot](docs/REPO_STATUS_SNAPSHOT.md) — metadata GitHub yang cepat berubah; periksa tanggal snapshot sebelum digunakan.
+- [Repository status snapshot](docs/REPO_STATUS_SNAPSHOT.md) — checkpoint bertanggal, bukan status live.
+- [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — aturan source-of-truth, CI/PR gate, snapshot, dan branch lifecycle.
 - [Verification contract](docs/VERIFICATION_CONTRACT.md) — aturan interpretasi hasil verifikasi.
 - [Visual evidence index](docs/evidence/README.md) — inventaris foto bukti, cakupan, dan aset visual yang belum tersedia.
 
