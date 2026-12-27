@@ -4,6 +4,9 @@ use core::mem::size_of;
 
 pub const PT_LOAD: u32 = 1;
 pub const PF_X: u32 = 1;
+pub const PF_W: u32 = 2;
+pub const PF_R: u32 = 4;
+const PF_MASK: u32 = PF_R | PF_W | PF_X;
 pub const ELF_MAGIC: [u8; 4] = [0x7F, b'E', b'L', b'F'];
 pub const ELFCLASS64: u8 = 2;
 pub const ELFDATA2LSB: u8 = 1;
@@ -90,6 +93,9 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
 
     let ph_off =
         usize::try_from(ehdr.e_phoff).map_err(|_| "ERR: Program header offset overflow")?;
+    if ph_off < ehdr.e_ehsize as usize {
+        return Err("ERR: Program header table overlaps ELF header");
+    }
     let ph_total = (ehdr.e_phentsize as usize)
         .checked_mul(ehdr.e_phnum as usize)
         .ok_or("ERR: Program header size overflow")?;
@@ -113,6 +119,12 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
             unsafe { read_struct_unaligned(elf_bytes, off) }.ok_or("ERR: Truncated PHDR")?;
         if phdr.p_type != PT_LOAD {
             continue;
+        }
+        if (phdr.p_flags & !PF_MASK) != 0 || (phdr.p_flags & PF_R) == 0 {
+            return Err("ERR: ELF PT_LOAD has unsupported permission flags");
+        }
+        if (phdr.p_flags & (PF_W | PF_X)) == (PF_W | PF_X) {
+            return Err("ERR: ELF PT_LOAD violates W^X");
         }
         if load_count >= MAX_LOAD_SEGMENTS {
             return Err("ERR: Too many PT_LOAD segments");
@@ -386,6 +398,34 @@ mod tests {
         assert_eq!(
             validate_elf(&img),
             Err("ERR: ELF entry point not in executable PT_LOAD")
+        );
+    }
+
+    #[test]
+    fn malformed_program_header_table_and_permissions_rejected() {
+        let mut img = make_valid_image();
+        img[32..40].copy_from_slice(&32u64.to_le_bytes());
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: Program header table overlaps ELF header")
+        );
+
+        let mut img = make_valid_image();
+        img[64 + 4..64 + 8].copy_from_slice(&(PF_W | PF_X).to_le_bytes());
+        assert_eq!(validate_elf(&img), Err("ERR: ELF PT_LOAD violates W^X"));
+
+        let mut img = make_valid_image();
+        img[64 + 4..64 + 8].copy_from_slice(&(PF_R | 0x8).to_le_bytes());
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: ELF PT_LOAD has unsupported permission flags")
+        );
+
+        let mut img = make_valid_image();
+        img[64 + 4..64 + 8].copy_from_slice(&PF_W.to_le_bytes());
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: ELF PT_LOAD has unsupported permission flags")
         );
     }
 
