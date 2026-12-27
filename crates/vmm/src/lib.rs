@@ -268,15 +268,17 @@ where
     let mut allocated: [(u64, usize, u64, u64); 3] = [(0, 0, 0, 0); 3];
     let mut allocated_len = 0usize;
 
-    let rollback =
-        |allocated: &[(u64, usize, u64, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
-            for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
-                let parent = &mut *phys_to_virt(parent_phys);
-                // Restore the complete non-present entry, including software-defined bits.
-                parent.entries[idx].0 = old_entry;
-                free_frame(child_phys);
-            }
-        };
+    let rollback = |allocated: &[(u64, usize, u64, u64)],
+                    len: usize,
+                    free_frame: &mut F,
+                    phys_to_virt: &mut T| {
+        for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
+            let parent = &mut *phys_to_virt(parent_phys);
+            // Restore the complete non-present entry, including software-defined bits.
+            parent.entries[idx].0 = old_entry;
+            free_frame(child_phys);
+        }
+    };
 
     for idx in indices {
         let table = &mut *phys_to_virt(table_phys);
@@ -448,15 +450,17 @@ where
     let mut allocated: [(u64, usize, u64, u64); 2] = [(0, 0, 0, 0); 2];
     let mut allocated_len = 0usize;
 
-    let rollback =
-        |allocated: &[(u64, usize, u64, u64)], len: usize, free_frame: &mut F, phys_to_virt: &mut T| {
-            for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
-                let parent = &mut *phys_to_virt(parent_phys);
-                // Restore the complete non-present entry, including software-defined bits.
-                parent.entries[idx].0 = old_entry;
-                free_frame(child_phys);
-            }
-        };
+    let rollback = |allocated: &[(u64, usize, u64, u64)],
+                    len: usize,
+                    free_frame: &mut F,
+                    phys_to_virt: &mut T| {
+        for &(parent_phys, idx, child_phys, old_entry) in allocated[..len].iter().rev() {
+            let parent = &mut *phys_to_virt(parent_phys);
+            // Restore the complete non-present entry, including software-defined bits.
+            parent.entries[idx].0 = old_entry;
+            free_frame(child_phys);
+        }
+    };
 
     for idx in indices {
         let table = &mut *phys_to_virt(table_phys);
