@@ -595,17 +595,20 @@ mod tests {
         sector[32..36].copy_from_slice(&131_072u32.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
 
-        // FAT12 (< 4085 clusters) rejected.
+        // FAT12-sized data area (< 4085 clusters) rejected with otherwise consistent FAT16 fields.
         sector[17..19].copy_from_slice(&512u16.to_le_bytes());
+        sector[22..24].copy_from_slice(&10u16.to_le_bytes());
         sector[32..36].copy_from_slice(&4096u32.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
 
-        // Reserved + FAT area >= total_sectors rejected.
+        // Reserved + FAT area >= total_sectors rejected independently of cluster-count thresholds.
+        sector[22..24].copy_from_slice(&1024u16.to_le_bytes());
         sector[32..36].copy_from_slice(&1024u32.to_le_bytes());
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
 
         // Restore valid FAT32 to test power-of-two and sector size errors.
         sector[17..19].copy_from_slice(&0u16.to_le_bytes());
+        sector[22..24].copy_from_slice(&0u16.to_le_bytes());
         sector[32..36].copy_from_slice(&530_000u32.to_le_bytes());
         sector[13] = 3; // not power of two
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
