@@ -12,7 +12,7 @@ lang: "id-ID"
 Peta arsitektur, status implementasi, kontrak teknis, gate validasi, dan rencana eksekusi ZERO OS.
 
 > **Repository status:** `DharuWitjaksono/zero-os`. Baseline `main`, merge PR, dan status CI terbaru mengikuti [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md); blueprint ini tidak membekukan hash `main` di header.
-> **Stage 8:** 8a `VALIDATED`; 8b-1 `HOST-TESTED` (PR #28 merged); 8b-2 `OPEN / HOLD MERGE` (PR #29, menunggu perbaikan F-01); 8b-3 `NOT STARTED`; 8c `LOCKED`. Belum ada bukti PE loader QEMU/Ring 3.
+> **Stage 8:** 8a `VALIDATED`; 8b-1 `HOST-TESTED` (PR #28 merged); 8b-2 `OPEN / HOLD MERGE` (PR #29; fix F-01 sudah dikomit, menunggu review); 8b-3 `NOT STARTED`; 8c `LOCKED`. Belum ada bukti PE loader QEMU/Ring 3.
 
 ## Otoritas status dan aturan membaca bukti
 
@@ -41,7 +41,7 @@ Blueprint ini adalah satu-satunya ringkasan status tahap 1-12 yang dipelihara. K
 - Perjelas posisi bit dan nilai pada Second-Level PTE; tambahkan jalur ACPI `IVRS` untuk AMD-Vi sebagai pekerjaan Stage 9.
 - Jadikan Markdown ini sebagai sumber status konsolidasi; PDF adalah hasil render, bukan dokumen yang diedit terpisah.
 
-> **POSISI TERVERIFIKASI - 27 DESEMBER 2026 / T1-T7 berstatus VALIDATED dalam cakupan CI/QEMU masing-masing; Stage 8a (parser PE32+ + kernel runtime self-test) VALIDATED. Stage 8b-1 telah merged melalui PR #28 dan berstatus HOST-TESTED (20/20 unit test `zero-pe`; belum ada PE-loader QEMU/Ring 3 proof). Stage 8b-2 masih OPEN melalui PR #29 dengan HOLD MERGE sampai F-01 diperbaiki. Stage 8b-3 belum dimulai. Stage 8c dan T9-T12 belum diimplementasikan/divalidasi. Lihat `docs/REPO_STATUS_SNAPSHOT.md` untuk baseline dan CI terbaru.**
+> **POSISI TERVERIFIKASI - 27 DESEMBER 2026 / T1-T7 berstatus VALIDATED dalam cakupan CI/QEMU masing-masing; Stage 8a (parser PE32+ + kernel runtime self-test) VALIDATED. Stage 8b-1 telah merged melalui PR #28 dan berstatus HOST-TESTED (20/20 unit test `zero-pe`; belum ada PE-loader QEMU/Ring 3 proof). Stage 8b-2 masih OPEN melalui PR #29 dengan HOLD MERGE; commit koreksi F-01 sudah ada di branch dan menunggu review substansi. Stage 8b-3 belum dimulai. Stage 8c dan T9-T12 belum diimplementasikan/divalidasi. Lihat `docs/REPO_STATUS_SNAPSHOT.md` untuk baseline dan CI terbaru.**
 
 # 1. Pilar Arsitektur & Model B HBAS
 
@@ -91,7 +91,7 @@ Snapshot status repository pada 27 Desember 2026. VALIDATED selalu dibatasi pada
 | T5 | Network & drivers | Ring 0/QEMU; VirtIO-net, ARP/ICMP, DHCP/TCP scope. Bare-metal NIC, DNS/TLS, IOMMU terbuka. | VALIDATED (QEMU) |
 | T6 | Display, shell & OOBE | Bare-metal USB/OOBE d20e874, v0.6.1-baremetal, Rust 1.83.0. Touch/a11y/hotplug/DPI DEFER. | VALIDATED (scope) |
 | T7 | Native app ecosystem | 7a zero-abi; 7b sm lifecycle; 7c Rights/SHM; 7d monitor, term, settings, filer RO: 4/4. Closeout PR #21. | VALIDATED (4/4) |
-| T8 | Windows compatibility | 8a parser + kernel `pe_test` VALIDATED. 8b-1 strict layout validator merged via PR #28, HOST-TESTED (20/20 unit test `zero-pe`; belum ada PE-loader QEMU/Ring 3 proof). 8b-2 mapping plan OPEN di PR #29, HOLD MERGE menunggu fix F-01. 8b-3 NOT STARTED. 8c LOCKED. No Windows app execution delivered. | 8a VALIDATED / 8b-1 HOST-TESTED / 8b-2 HOLD MERGE / 8b-3 NOT STARTED |
+| T8 | Windows compatibility | 8a parser + kernel `pe_test` VALIDATED. 8b-1 strict layout validator merged via PR #28, HOST-TESTED (20/20 unit test `zero-pe`; belum ada PE-loader QEMU/Ring 3 proof). 8b-2 mapping plan OPEN di PR #29, HOLD MERGE; commit koreksi F-01 sudah ada dan menunggu review. 8b-3 NOT STARTED. 8c LOCKED. No Windows app execution delivered. | 8a VALIDATED / 8b-1 HOST-TESTED / 8b-2 HOLD MERGE / 8b-3 NOT STARTED |
 | T9 | Bare-metal drivers & IOMMU | Intel VT-d/AMD-Vi wajib aktif sebelum DMA Ring 3; MSI, hardware SMP logs, driver restart tests. | PLANNED |
 | T10 | Security & clean-room gate | cargo-deny dan anti-cheat-check.sh ci aktif; Miri, IPC fuzzing, full TokenID/APL/ACL belum selesai. | PLANNED |
 | T11 | Daily-driver UI/UX (AURORA) | Compositor/WM matang dan Horizon Launcher; perlu validasi visual/runtimes penuh dan bukti screenshot + SHA-256. | PLANNED |
@@ -133,7 +133,7 @@ Stage 7 closeout: PR #21 (bb6c91c), CI #174 / run 51947955914, 7/7 SUCCESS. Stat
 
 > **STATUS IMPLEMENTASI / 8b-1 `HOST-TESTED` — PR #28 MERGED.** Validator strict layout sudah masuk `main`; hasil pengujian yang tercatat adalah 20/20 unit test `zero-pe` lolos dan post-merge CI PR #28 7/7 SUCCESS. Cakupan ini adalah host test dan CI repository; belum merupakan bukti PE-loader QEMU atau eksekusi Ring 3.
 >
-> **8b-2 `OPEN / HOLD MERGE` — PR #29.** Mapping plan masih berada di PR terbuka. Merge ditahan sampai F-01 (ketidakkonsistenan kontrak ukuran section dan byte range yang disalin) diperbaiki dan diverifikasi. CI hijau tidak menutup temuan F-01.
+> **8b-2 `OPEN / HOLD MERGE` — PR #29.** Mapping plan masih berada di PR terbuka. Commit koreksi F-01 sudah tercatat pada branch PR #29. Merge tetap ditahan sampai perubahan pada head terbaru ditinjau dan hasil koreksinya diverifikasi; CI hijau tidak menggantikan review substansi.
 >
 > **8b-3 `NOT STARTED`.** Integrasi PMM/VMM, pemetaan aktual, rollback transaksional, dan bukti eksekusi Ring 3 belum dimulai. PR #26 tetap menjadi sumber spesifikasi Stage 8b (docs-only). CI dokumentasi maupun host test bukan validasi loader runtime. Baseline dan status workflow terbaru dicatat di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md).
 
@@ -296,7 +296,7 @@ Nilai berikut merekam kontrak/layout target. Nilai-nilai ini adalah desain atau 
 | Bare-metal USB smoke test pada Rust 1.101.0 | DEFER | Bukti bare-metal terakhir T6, v0.6.1-baremetal, Rust 1.83.0; re-test pinned toolchain belum dilakukan. |
 | zero-filer write, FAT32 write, AHCI write, SHM 4096 B | DEFER | Stage 7d filer tetap read-only; power-cut test diperlukan sebelum write scope. |
 | AHCI/NVMe/VirtIO-net ke Ring 3 | DEFER | Wajib menunggu Stage 9 IOMMU aktif dan tervalidasi. |
-| PE strict layout / mapping plan / loader | PARTIAL: 8b-1 `HOST-TESTED`; 8b-2 `OPEN / HOLD MERGE`; 8b-3 `NOT STARTED` | 8b-1 merged melalui PR #28; 20/20 host unit test `zero-pe`, tanpa bukti PE-loader QEMU/Ring 3. 8b-2 masih PR #29 dan menunggu perbaikan F-01. 8b-3 belum dimulai. SMEP/SMAP deferred T10; rollback fault injection + fixture provenance wajib di 8b-3. |
+| PE strict layout / mapping plan / loader | PARTIAL: 8b-1 `HOST-TESTED`; 8b-2 `OPEN / HOLD MERGE`; 8b-3 `NOT STARTED` | 8b-1 merged melalui PR #28; 20/20 host unit test `zero-pe`, tanpa bukti PE-loader QEMU/Ring 3. 8b-2 masih PR #29; commit koreksi F-01 sudah ada di branch dan menunggu review. 8b-3 belum dimulai. SMEP/SMAP deferred T10; rollback fault injection + fixture provenance wajib di 8b-3. |
 | proptest stable, cargo-deny lokal | DEFER | CI cargo-deny aktif; verifikasi lokal/proptest stable belum selesai. |
 | SMEP/SMAP per-CPU CPUID/CR4 + audited STAC/CLAC user-access policy | DEFER (Stage 10) | QEMU `qemu64` CI tidak meminta/mencatat fitur; dukungan dan aktivasi belum diverifikasi. Stage 8b-3 hanya functional Ring 3 proof. |
 | pcid -> sm; max_restarts -> Failed; AHCI root_cluster < 2 | DEFER | Utang Stage 7 tercatat di todo/stage-07-native-apps.md. |
@@ -317,7 +317,7 @@ Nilai berikut merekam kontrak/layout target. Nilai-nilai ini adalah desain atau 
 
 ## 10.2 Snapshot repository & CI
 
-Rincian yang cepat berubah - commit `main`, head PR, nomor/status workflow CI, dan status branch protection - dipelihara terpisah di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md). Snapshot tersebut wajib dibaca bersama tanggal pengambilannya dan harus disegarkan dari GitHub sebelum dipakai untuk keputusan operasional. Dokumen ini tidak menyimpan head PR atau status run CI yang dapat menjadi kedaluwarsa setelah commit berikutnya.
+Rincian operasional yang cepat berubah - commit `main`, head PR, nomor/status workflow CI, dan kondisi branch - dicatat sebagai checkpoint bertanggal di [`docs/REPO_STATUS_SNAPSHOT.md`](REPO_STATUS_SNAPSHOT.md). Snapshot bukan sumber status live dan tidak boleh diperlakukan sebagai jaminan keadaan saat ini; verifikasi kondisi operasional langsung melalui GitHub sebelum keputusan merge. Aturan lifecycle snapshot, pencocokan `head_sha`, dan branch cleanup ditetapkan di [`docs/REPO_ADMINISTRATION.md`](REPO_ADMINISTRATION.md).
 
 **PDF reproducibility — `[DEFER]`:** Pada snapshot repository yang dirujuk, direktori `docs/build/` belum ada. Pemeriksaan tree dan pencarian repository juga belum menemukan skrip render PDF, Lua filter, atau deklarasi versi Pandoc yang dipatok. Karena input build dan toolchain render belum tersedia sebagai artefak repository, PDF belum boleh diklaim reproducible. Gate ini baru dapat ditutup setelah skrip, filter, versi Pandoc, dan perintah build terdokumentasi serta tersedia di repo.
 
@@ -367,4 +367,5 @@ v2.3 (27 Desember 2026): menyelaraskan baseline main ke 6a547b8; menutup Stage 8
 - Menambahkan acceptance fault-injection untuk rollback pada alokasi/mapping ke-N serta provenance fixture PE sintetis yang diregenerasi CI dan diverifikasi SHA-256.
 - Menetapkan Markdown repo sebagai satu-satunya sumber status konsolidasi; PDF dihasilkan dari Markdown.
 - Status PR/head dan hasil CI yang bersifat volatil dipindahkan ke `docs/REPO_STATUS_SNAPSHOT.md`. Tidak ada klaim Stage 8b telah diimplementasikan.
-- Sinkronisasi lanjutan 27 Desember 2026: PR #27, #28, dan #30 telah merged. Stage 8b-1 berstatus HOST-TESTED (20/20 host unit test; belum ada PE-loader QEMU/Ring 3 proof). Stage 8b-2 tetap OPEN / HOLD MERGE melalui PR #29 karena F-01; 8b-3 NOT STARTED. Post-merge CI `main` tercatat lulus pada snapshot repository. PDF reproducibility ditandai `[DEFER]` karena `docs/build/` dan toolchain render belum tersedia.
+- Sinkronisasi lanjutan 27 Desember 2026: PR #27, #28, #30, dan #31 telah merged. Stage 8b-1 berstatus HOST-TESTED (20/20 host unit test; belum ada PE-loader QEMU/Ring 3 proof). Status 8b-2 diperbarui: koreksi F-01 telah dikomit pada branch PR #29 dan menunggu review; 8b-3 NOT STARTED. PDF reproducibility tetap `[DEFER]` karena `docs/build/` dan toolchain render belum tersedia.
+- Sinkronisasi 27 Desember 2026 berikutnya: PR #32 (klarifikasi kontrak layout section) merged. Stage 8b-2 tetap OPEN / HOLD MERGE sampai review substansi pada head terbaru selesai. Snapshot operasional bertanggal dan SOP administrasi dipisahkan dari status arsitektur agar perubahan PR/CI tidak memaksa pembaruan blueprint setiap kali ada push.

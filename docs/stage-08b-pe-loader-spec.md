@@ -1,7 +1,7 @@
 # Stage 8b — Strict PE32+ Layout Validation & Minimal Loader
 
-- **Status:** `PARTIAL` — **8b-1** `HOST-TESTED` (PR #28 merged); **8b-2** `OPEN` (PR #29); **8b-3** `NOT STARTED`.
-- **Baseline:** `main @ 031ec34` (PR #31 merged; see `docs/REPO_STATUS_SNAPSHOT.md` for live volatile PR/CI state).
+- **Status:** `PARTIAL` — **8b-1** `HOST-TESTED` (PR #28 merged); **8b-2** `OPEN / REVIEW REQUIRED` (PR #29; F-01 correction commit is present in the branch, pending substantive review); **8b-3** `NOT STARTED`.
+- **Repository checkpoint:** lihat `docs/REPO_STATUS_SNAPSHOT.md`; spesifikasi ini tidak membekukan hash `main` atau head PR.
 - **Scope:** one fixed-base `x86_64` PE32+ Console executable, no imports, no relocations, no TLS, executed in Ring 3.
 - **Boundary:** Stage 8a is VALIDATED/CLOSED and remains unchanged. Stage 8b-1 has host-test coverage only; no PE-loader QEMU or Ring 3 runtime proof exists yet.
 
@@ -226,7 +226,7 @@ No PR may silently expand the first executable profile.
 ## 8. Status boundary
 
 - **8b-1 (strict layout validator):** `HOST-TESTED` — merged via PR #28 (`main @ 36065bf`, 20/20 `zero-pe` host tests; no PE-loader QEMU/Ring 3 proof).
-- **8b-2 (pure `no_std` mapping plan):** `OPEN` — PR #29 (includes F-01 fix rejecting `VirtualSize == 0 && SizeOfRawData > 0`).
+- **8b-2 (pure `no_std` mapping plan):** `OPEN / REVIEW REQUIRED` — PR #29; the F-01 correction commit is present in the PR branch. Review the exact current head before deciding merge; the snapshot records the observed head and CI.
 - **8b-3 (PMM/VMM loader and Ring 3 test):** `NOT STARTED`.
 
 The three Section 2.4 clarifications (`VirtualAddress >= align_up(SizeOfHeaders, 4096)`, `PointerToRawData >= SizeOfHeaders && PointerToRawData % FileAlignment == 0` for `SizeOfRawData > 0`, and empty/zero-`VirtualSize` handling) are locked for follow-up hardening / 8b-3. No QEMU or Ring 3 PE-loader runtime proof is claimed until 8b-3 is implemented and validated.
