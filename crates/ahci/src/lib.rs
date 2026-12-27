@@ -638,6 +638,8 @@ mod tests {
         sector[32..36].copy_from_slice(&530_000u32.to_le_bytes()); // >= 65525 clusters
         sector[36..40].copy_from_slice(&1024u32.to_le_bytes());
         sector[44..48].copy_from_slice(&2u32.to_le_bytes()); // root_cluster = 2
+        sector[48..50].copy_from_slice(&1u16.to_le_bytes()); // FSInfo sector
+        sector[50..52].copy_from_slice(&6u16.to_le_bytes()); // backup boot sector
         assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidSignature));
 
         sector[510] = 0x55;
