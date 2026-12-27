@@ -1,4 +1,7 @@
-use zero_pe::{Pe32PlusHeader, PeError, SectionHeader, IMAGE_FILE_MACHINE_AMD64, IMAGE_SCN_MEM_EXECUTE, IMAGE_SUBSYSTEM_WINDOWS_CUI, MAX_SECTIONS, PE32_PLUS_MAGIC};
+use zero_pe::{
+    Pe32PlusHeader, PeError, SectionHeader, IMAGE_FILE_MACHINE_AMD64, IMAGE_SCN_MEM_EXECUTE,
+    IMAGE_SUBSYSTEM_WINDOWS_CUI, MAX_SECTIONS, PE32_PLUS_MAGIC,
+};
 
 const LFANEW: usize = 0x40;
 const COFF_OFFSET: usize = LFANEW + 4;
@@ -72,7 +75,11 @@ const fn build_valid_pe() -> [u8; PE_LEN] {
     bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 12, 0x1000);
     bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 16, 0x20);
     bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 20, 0x180);
-    bytes = with_u32(bytes, SECTION_TABLE_OFFSET + 36, IMAGE_SCN_MEM_EXECUTE | 0x4000_0020);
+    bytes = with_u32(
+        bytes,
+        SECTION_TABLE_OFFSET + 36,
+        IMAGE_SCN_MEM_EXECUTE | 0x4000_0020,
+    );
 
     bytes
 }
