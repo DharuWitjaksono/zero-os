@@ -727,6 +727,8 @@ pub unsafe extern "sysv64" fn _start(boot_info_ptr: *const BootInfo) -> ! {
             };
             let mut p2v = |phys: u64| phys as *mut PageTable;
             let mut alloc_unused = || -> Option<u64> { None };
+            // No intermediate table can be allocated for this existing trampoline path.
+            let mut free_unused = |_phys: u64| {};
             vmm::unmap_4k(pml4_phys, smp::TRAMPOLINE_PHYS, &mut p2v)
                 .expect("failed to unmap AP trampoline page");
             map_4k_with_rollback(
