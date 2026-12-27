@@ -442,7 +442,9 @@ pub fn validate_stage8b_layout(buf: &[u8]) -> Result<(), StrictLayoutError> {
 
         let permissions = section.characteristics
             & (IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE);
-        if permissions == (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE) {
+        if permissions & (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE)
+            == (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE)
+        {
             return Err(StrictLayoutError::WritableExecutableSection { index });
         }
         let read_only_executable = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
