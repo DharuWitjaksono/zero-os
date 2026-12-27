@@ -1158,7 +1158,7 @@ mod tests {
             );
             assert_eq!(freed, Some(bad_frame));
             assert_eq!(
-                translate(0, virt + PAGE_SIZE, &mut p2v),
+                unsafe { translate(0, virt + PAGE_SIZE, &mut p2v) },
                 Some(phys + PAGE_SIZE),
                 "failed split must leave the original huge mapping intact"
             );
