@@ -152,6 +152,21 @@ fn validate_phys_aligned(phys: u64) -> Result<(), VmmError> {
     Ok(())
 }
 
+#[inline]
+fn validate_parent_permissions(parent_flags: u64, leaf_flags: u64) -> Result<(), VmmError> {
+    let needs_user = (leaf_flags & PageFlags::USER_ACCESSIBLE) != 0;
+    let needs_write = (leaf_flags & PageFlags::WRITABLE) != 0;
+    let needs_execute = (leaf_flags & PageFlags::NO_EXECUTE) == 0;
+
+    if (needs_user && (parent_flags & PageFlags::USER_ACCESSIBLE) == 0)
+        || (needs_write && (parent_flags & PageFlags::WRITABLE) == 0)
+        || (needs_execute && (parent_flags & PageFlags::NO_EXECUTE) != 0)
+    {
+        return Err(VmmError::PrivilegeEscalation);
+    }
+    Ok(())
+}
+
 /// Map a 4 KiB page into a 4-level x86-64 page table.
 ///
 /// The function invalidates this virtual address on the current processor when built for the
@@ -209,9 +224,7 @@ where
             if entry.is_huge() {
                 return Err(VmmError::HugePageEncountered);
             }
-            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
-                return Err(VmmError::PrivilegeEscalation);
-            }
+            validate_parent_permissions(entry.flags(), flags)?;
             table_phys = entry.phys_addr();
         }
     }
@@ -309,9 +322,9 @@ where
                 rollback(&allocated, allocated_len, free_frame, phys_to_virt);
                 return Err(VmmError::HugePageEncountered);
             }
-            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
+            if let Err(err) = validate_parent_permissions(entry.flags(), flags) {
                 rollback(&allocated, allocated_len, free_frame, phys_to_virt);
-                return Err(VmmError::PrivilegeEscalation);
+                return Err(err);
             }
             table_phys = entry.phys_addr();
         }
@@ -392,9 +405,7 @@ where
             if entry.is_huge() {
                 return Err(VmmError::HugePageEncountered);
             }
-            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
-                return Err(VmmError::PrivilegeEscalation);
-            }
+            validate_parent_permissions(entry.flags(), flags)?;
             table_phys = entry.phys_addr();
         }
     }
@@ -491,9 +502,9 @@ where
                 rollback(&allocated, allocated_len, free_frame, phys_to_virt);
                 return Err(VmmError::HugePageEncountered);
             }
-            if user_flag != 0 && (entry.flags() & PageFlags::USER_ACCESSIBLE) == 0 {
+            if let Err(err) = validate_parent_permissions(entry.flags(), flags) {
                 rollback(&allocated, allocated_len, free_frame, phys_to_virt);
-                return Err(VmmError::PrivilegeEscalation);
+                return Err(err);
             }
             table_phys = entry.phys_addr();
         }
