@@ -33,7 +33,7 @@ Blueprint ini adalah satu-satunya ringkasan status tahap 1-12 yang dipelihara. K
 
 ## Perubahan utama dari v2.3
 
-- Sinkronisasi terhadap `main @ 6a547b8` dan branch PR #26 terbaru `a29dd1a` (PR tetap OPEN, docs-only).
+- Sinkronisasi terhadap `main @ 6a547b8` dan branch PR #26 terbaru `bd1b349` (PR tetap OPEN, docs-only).
 - Stage 8a tetap `VALIDATED`; Stage 8b spec kini memuat keputusan SMEP/SMAP, fault-injection rollback, dan provenance fixture sintetis.
 - Koreksi user PML4 range menjadi `PML4[1..256)` (batas atas eksklusif).
 - Koreksi T1: `BOOT_INFO_VERSION = 3`, bukan v2.
@@ -132,7 +132,7 @@ Status repo saat snapshot: main @ 6a547b80f2964d31a0ae5f754da547af027ed6be; CI p
 
 # 5. Stage 8b - strict PE32+ layout & minimal loader
 
-> **STATUS AKTUAL / SPEC DRAFT ONLY - PR #26 OPEN, docs-only, belum merged. PR #26 menambah docs/stage-08b-pe-loader-spec.md dan memperbarui todo/stage-08-win-compat-locked.md. CI PR run #188 (52060339763) selesai SUCCESS 7/7 pada head terbaru `a29dd1a`. Run #187 adalah run untuk head lama dan bukan bukti pada head terbaru. CI dokumentasi bukan validasi loader.**
+> **STATUS AKTUAL / SPEC DRAFT ONLY - PR #26 OPEN, docs-only, belum merged. PR #26 menambah docs/stage-08b-pe-loader-spec.md dan memperbarui todo/stage-08-win-compat-locked.md. CI PR run #190 (52061784571) masih IN_PROGRESS pada head terbaru `bd1b349`; run #188 (52060339763) SUCCESS 7/7 hanya menguji head sebelumnya `a29dd1a`. CI dokumentasi bukan validasi loader.**
 
 Rancangan membatasi executable pertama pada satu x86_64 PE32+ Console image fixed-base, no imports, no relocations, no TLS, dengan target eksekusi Ring 3. Ini bukan general-purpose Windows loader.
 
@@ -173,6 +173,10 @@ Stage 10 harus: (1) memeriksa `CPUID.(EAX=7, ECX=0):EBX[7]` untuk SMEP dan `EBX[
 
 Keberhasilan loader Stage 8b-3 hanya membuktikan **fungsi pemuatan dan eksekusi Ring 3 pada profil uji**, bukan validasi keamanan isolasi supervisor/user secara penuh.
 
+**Precondition keselamatan selama SMEP/SMAP di-DEFER:** jalur eksekusi 8b-3 hanya boleh berjalan melalui kernel-owned, test-only QEMU acceptance harness dan hanya boleh memuat fixture PE sintetis milik repository yang bytes serta SHA-256-nya diverifikasi CI. Dilarang menyediakan syscall/service PE loader umum, menerima path pilihan user atau byte PE dari caller, maupun mengeksekusi PE arbitrary/untrusted. Perluasan di luar satu fixture uji tepercaya diblokir sampai keputusan SMEP/SMAP Stage 10 dan kebijakan akses user-memory terkait diimplementasikan serta divalidasi. Pembatasan ini mengurangi exposure, bukan pengganti SMEP/SMAP.
+
+**Hash fixture wajib dikunci:** selain membandingkan output generator dan fixture checked-in, test wajib memuat literal expected SHA-256 dan gagal jika digest output generator ataupun fixture berubah. Hash tidak boleh diperbarui hanya untuk menerima perubahan fixture yang tidak direview; perubahan membutuhkan review provenance/fixture tersendiri.
+
 # 6. Stage 8b - directory profile, loader transaction & PR plan
 
 ## 6.1 Data-directory profile dan Exit ABI
@@ -188,8 +192,6 @@ Keberhasilan loader Stage 8b-3 hanya membuktikan **fungsi pemuatan dan eksekusi 
 
 - 11/11 host tests Stage 8a dan kernel pe_test harus tetap lulus tanpa perubahan perilaku.
 - PR 8b-1 tidak boleh memasukkan strict layout rules ke jalur parse() Stage 8a; jangan mengedit docs/stage-08-console-pe-spec.md.
-
-\newpage
 
 ## 6.3 Contract urutan loader PR 8b-3
 
@@ -213,7 +215,7 @@ Catatan implementasi: vmm::unmap_4k mengembalikan physical address lama tetapi t
 
 **Fault-injection wajib untuk PR 8b-3:** sediakan test-only failpoint deterministik pada alokasi frame image PMM ke-N, alokasi intermediate page-table frame ke-N, dan operasi map ke-N. Uji setiap posisi kegagalan sampai skenario sukses; sertakan kegagalan terlambat setelah beberapa halaman sudah terpetakan. Untuk setiap kegagalan, buktikan semua user mapping hilang, seluruh image/page-table frame yang dialokasikan sudah kembali, `pmm.free_frames()` sama dengan baseline pra-load, tidak ada frame kernel/proses lain yang dibebaskan, error awal dipertahankan dan rollback error ditampilkan terpisah. Tambahkan serial marker khusus; jalankan bukti kernel-level pada QEMU 1 CPU/1024M dan 4 CPU/2048M. Host-model tests saja tidak cukup untuk klaim reclamation kernel.
 
-**Provenance fixture PE:** executable pertama adalah fixture sintetis, bukan keluaran compiler aplikasi Windows umum dan bukan bukti kompatibilitas compiler. Generator Rust clean-room milik repository harus membangun PE32+ header/section sendiri dan menghasilkan stub exit minimal `mov eax, 4; syscall; ud2` sebagai byte yang ditinjau atau assembly clean-room. Simpan generator dan perintah regenerasi, toolchain ter-pinned, source/generator SHA-256, output PE SHA-256, serta lisensi/provenance. CI harus meregenerasi dan membandingkan byte/hash; dilarang mengunduh PE pihak ketiga atau memasukkan sample proprietary. Fixture compiler-produced di masa depan wajib mencatat compiler, target triple, flags, source, dan hash secara terpisah.
+**Provenance fixture PE:** executable pertama adalah fixture sintetis, bukan keluaran compiler aplikasi Windows umum dan bukan bukti kompatibilitas compiler. Generator Rust clean-room milik repository harus membangun PE32+ header/section sendiri dan menghasilkan stub exit minimal `mov eax, 4; syscall; ud2` sebagai byte yang ditinjau atau assembly clean-room. Simpan generator dan perintah regenerasi, toolchain ter-pinned, source/generator SHA-256, output PE SHA-256, serta lisensi/provenance. CI harus meregenerasi dan membandingkan byte/hash; test mengunci expected SHA-256 sebagai literal constant dan gagal pada setiap perubahan tak direview. Dilarang mengunduh PE pihak ketiga atau memasukkan sample proprietary. Fixture compiler-produced di masa depan wajib mencatat compiler, target triple, flags, source, dan hash secara terpisah.
 
 # 7. Rencana PR Stage 8b & Tahap 9
 
@@ -320,13 +322,11 @@ Nilai berikut merekam kontrak/layout target. Nilai-nilai ini adalah desain atau 
 |---|---|
 | main | 6a547b80f2964d31a0ae5f754da547af027ed6be; commit "docs(stage-08a): close out PE parser validation (#25)". |
 | Main CI | Run #186 / 52048481829; push event; completed SUCCESS; rust-checks + QEMU matrix. |
-| PR #26 | OPEN, not merged; branch `docs/stage-08b-pe-loader-spec` @ `a29dd1a0a3b6007a90cf900fd4269a39db5156d1`; 2 files, +226/-2; DOCS-ONLY. |
-| PR #26 CI | Run #188 / 52060339763; pull_request event; completed SUCCESS 7/7 on updated head `a29dd1a`. Previous run #187 / 52051664850 (7/7 SUCCESS) tested the earlier head `c631433`, not the updated head. |
+| PR #26 | OPEN, not merged; branch `docs/stage-08b-pe-loader-spec` @ `bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9`; 2 files, +228/-2; DOCS-ONLY. |
+| PR #26 CI | Run #190 / 52061784571; pull_request event; IN_PROGRESS at snapshot time on head `bd1b349`. Run #188 / 52060339763 (7/7 SUCCESS) tested the previous head `a29dd1a`, not this updated head. |
 | Other remote branches | feat/stage-08-zero-pe, feat/stage-08-pe-test, and merged docs/stage-08a-closeout remain present at snapshot; cleanup is pending. docs/reconcile-audit-stage-0-6 remains intentionally parked. |
 | Blueprint file | `docs/MASTER_PLAN_v2.1.md` is historical and is superseded for consolidated stage status by this v2.4 Markdown proposal. This Markdown is intended to become the single maintained status source; the PDF is a generated handoff artifact. |
 | Branch protection | v2.2 reports protect-main ruleset ID 30558850 active with 7 strict required checks/no bypass. Current API endpoint did not allow independent re-check; retain as REPORTED, not independently VERIFIED. |
-
-\newpage
 
 ## 10.3 Source of truth & references
 
@@ -342,7 +342,7 @@ PR #25 - Stage 8a closeout: https://github.com/DharuWitjaksono/zero-os/pull/25
 
 PR #26 - Stage 8b specification (OPEN): https://github.com/DharuWitjaksono/zero-os/pull/26
 
-Stage 8b spec file on PR branch: https://github.com/DharuWitjaksono/zero-os/blob/a29dd1a0a3b6007a90cf900fd4269a39db5156d1/docs/stage-08b-pe-loader-spec.md
+Stage 8b spec file on PR branch: https://github.com/DharuWitjaksono/zero-os/blob/bd1b349b77afc8d22e8d72ca5a3c4b8d12c6a1d9/docs/stage-08b-pe-loader-spec.md
 
 Stage 8a parser source: https://github.com/DharuWitjaksono/zero-os/blob/main/crates/zero-pe/src/lib.rs
 
@@ -372,4 +372,4 @@ v2.3 (27 Desember 2026): menyelaraskan baseline main ke 6a547b8; menutup Stage 8
 - Stage 8b: SMEP/SMAP secara eksplisit `[DEFER ke Stage 10]`; 8b-3 merupakan functional Ring 3 proof saja sampai hardening T10 tervalidasi.
 - Menambahkan acceptance fault-injection untuk rollback pada alokasi/mapping ke-N serta provenance fixture PE sintetis yang diregenerasi CI dan diverifikasi SHA-256.
 - Menetapkan Markdown repo sebagai satu-satunya sumber status konsolidasi; PDF dihasilkan dari Markdown.
-- Snapshot tetap `main @ 6a547b8`; PR #26 OPEN pada head `a29dd1a`, docs-only. CI run #188 selesai SUCCESS 7/7 pada head ini; tidak ada klaim Stage 8b telah diimplementasikan.
+- Snapshot tetap `main @ 6a547b8`; PR #26 OPEN pada head `bd1b349`, docs-only. CI run #190 masih IN_PROGRESS pada saat snapshot; CI #188 hanya berlaku untuk head sebelumnya `a29dd1a`. Tidak ada klaim Stage 8b telah diimplementasikan.
