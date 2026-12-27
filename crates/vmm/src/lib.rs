@@ -1198,7 +1198,7 @@ mod tests {
             );
             assert_eq!(allocation_calls, 0);
             let leaf = translate_entry(0, virt + PAGE_SIZE, &mut p2v);
-            assert_eq!(leaf, Err(VmmError::NotMapped));
+            assert_eq!(leaf, None);
         }
     }
 
