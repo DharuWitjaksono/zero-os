@@ -29,6 +29,7 @@ lapic = { path = "../../crates/lapic" }
 virtio-net = { path = "../../crates/virtio-net" }
 zero-abi = { path = "../../crates/zero-abi" }
 zero-filer = { path = "../../crates/zero-filer" }
+zero-pe = { path = "../../crates/zero-pe" }
 zero-monitor = { path = "../../crates/zero-monitor" }
 zero-settings = { path = "../../crates/zero-settings" }
 zero-term = { path = "../../crates/zero-term" }
