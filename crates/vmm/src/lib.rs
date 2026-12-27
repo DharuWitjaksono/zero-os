@@ -936,6 +936,61 @@ mod tests {
     }
 
     #[test]
+    fn marking_mmio_releases_invalid_split_frame_without_mutating_mapping() {
+        let mut arena = MockArena::new(8);
+        let mut next = 1u64;
+        let mut alloc = || {
+            let addr = next * PAGE_SIZE;
+            next += 1;
+            Some(addr)
+        };
+        let mut p2v = |p: u64| arena.ptr_of(p);
+        let virt = 0x0020_0000u64;
+        let phys = 0x0040_0000u64;
+
+        unsafe {
+            map_2m(
+                0,
+                virt,
+                phys,
+                PageFlags::WRITABLE | PageFlags::NO_EXECUTE,
+                &mut alloc,
+                &mut p2v,
+            )
+            .unwrap();
+        }
+
+        for (bad_frame, expected) in [
+            (0x3001u64, VmmError::UnalignedPhysAddr),
+            (ADDR_MASK + PAGE_SIZE, VmmError::InvalidPhysAddr),
+        ] {
+            let mut next_bad = Some(bad_frame);
+            let mut alloc_bad = || next_bad.take();
+            let mut freed = None;
+            let mut free = |frame| freed = Some(frame);
+
+            assert_eq!(
+                unsafe {
+                    mark_mmio_page_uncached(
+                        0,
+                        virt + PAGE_SIZE,
+                        &mut alloc_bad,
+                        &mut free,
+                        &mut p2v,
+                    )
+                },
+                Err(expected)
+            );
+            assert_eq!(freed, Some(bad_frame));
+            assert_eq!(
+                translate(0, virt + PAGE_SIZE, &mut p2v),
+                Some(phys + PAGE_SIZE),
+                "failed split must leave the original huge mapping intact"
+            );
+        }
+    }
+
+    #[test]
     fn marking_mmio_splits_huge_page_and_preserves_neighbor_mapping() {
         let mut arena = MockArena::new(8);
         let mut next = 1u64;
