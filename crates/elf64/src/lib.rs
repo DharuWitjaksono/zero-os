@@ -96,6 +96,9 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
     if ph_off < ehdr.e_ehsize as usize {
         return Err("ERR: Program header table overlaps ELF header");
     }
+    if (ph_off & 7) != 0 {
+        return Err("ERR: Program header table alignment invalid");
+    }
     let ph_total = (ehdr.e_phentsize as usize)
         .checked_mul(ehdr.e_phnum as usize)
         .ok_or("ERR: Program header size overflow")?;
@@ -408,6 +411,13 @@ mod tests {
         assert_eq!(
             validate_elf(&img),
             Err("ERR: Program header table overlaps ELF header")
+        );
+
+        let mut img = make_valid_image();
+        img[32..40].copy_from_slice(&65u64.to_le_bytes());
+        assert_eq!(
+            validate_elf(&img),
+            Err("ERR: Program header table alignment invalid")
         );
 
         let mut img = make_valid_image();
