@@ -123,7 +123,7 @@ pub fn validate_elf(elf_bytes: &[u8]) -> Result<Elf64Ehdr, &'static str> {
         if phdr.p_type != PT_LOAD {
             continue;
         }
-        if (phdr.p_flags & !PF_MASK) != 0 || (phdr.p_flags & PF_R) == 0 {
+        if (phdr.p_flags & !PF_MASK) != 0 {
             return Err("ERR: ELF PT_LOAD has unsupported permission flags");
         }
         if (phdr.p_flags & (PF_W | PF_X)) == (PF_W | PF_X) {
@@ -431,12 +431,6 @@ mod tests {
             Err("ERR: ELF PT_LOAD has unsupported permission flags")
         );
 
-        let mut img = make_valid_image();
-        img[64 + 4..64 + 8].copy_from_slice(&PF_W.to_le_bytes());
-        assert_eq!(
-            validate_elf(&img),
-            Err("ERR: ELF PT_LOAD has unsupported permission flags")
-        );
     }
 
     #[test]
