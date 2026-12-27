@@ -245,7 +245,7 @@ unsafe fn install_trampoline(pml4_phys: u64) {
         options(nomem, nostack, preserves_flags)
     );
     let require_nx = ((efer_hi as u64) << 32 | efer_lo as u64) & (1 << 11) != 0;
-    write_volatile(MB_REQUIRE_NX as *mut u32, u32::from(require_nx));
+    write_volatile(MB_REQUIRE_NX as *mut u32, if require_nx { 1 } else { 0 });
     write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 }
 
