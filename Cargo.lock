@@ -333,10 +333,10 @@ dependencies = [
  "zero-compositor",
  "zero-filer",
  "zero-monitor",
+ "zero-pe",
  "zero-settings",
  "zero-shell",
  "zero-term",
- "zero-pe",
 ]
 
 [[package]]
