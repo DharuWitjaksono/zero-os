@@ -13,6 +13,8 @@
 ## Stage 8b — SPEC DRAFT / NO IMPLEMENTATION
 
 Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md) — **SPEC DRAFT**; no Stage 8b implementation exists yet. The implementation and following items remain deferred:
+- SMEP/SMAP enforcement and per-CPU CPUID/CR4 validation are explicitly deferred to Stage 10; Stage 8b-3 is functional loader validation only, not the final hardware isolation security gate.
+- Stage 8b-3 must include Nth-allocation / Nth-mapping rollback fault injection and reproducible clean-room synthetic PE fixture provenance (generator + hashes).
 
 - PE loader implementation.
 - Validation of consistency among `SectionAlignment`, `FileAlignment`, `SizeOfImage`, and `SizeOfHeaders` (Stage 8b / loader PR).
