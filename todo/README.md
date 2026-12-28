@@ -1,26 +1,29 @@
-# ZERO OS — Stage 1–7 Documentation Index
+# ZERO OS Stage Tracker Index
 
-Indeks ini menghubungkan ringkasan status dengan tracker teknis per tahap. **Master Blueprint v2.4** tetap menjadi dokumen arsitektur lintas tahap; untuk status GitHub yang volatil, periksa [repository status snapshot](../docs/REPO_STATUS_SNAPSHOT.md) dan verifikasi langsung terhadap `main`.
+This index links each stage summary to its detailed tracker and acceptance references. The [Master Blueprint](../docs/MASTER_BLUEPRINT_v2.5.md) is the canonical cross-stage roadmap. Volatile GitHub information belongs in the dated [Repository Status Snapshot](../docs/REPO_STATUS_SNAPSHOT.md).
 
-> **Aturan status:** `VALIDATED` hanya berlaku untuk cakupan yang benar-benar diuji. Item `DEFER` tidak boleh dianggap selesai hanya karena milestone induknya memiliki status `VALIDATED`.
+## Status by stage
 
-| Tahap | Tracker / bukti utama | Status terverifikasi | Batas penting |
+| Stage | Tracker / specification | Current status | Important boundary |
 |---|---|---|---|
-| **1 — Boot / RG-01** | [RG-01](../docs/research-gates/RG-01.md) | **VALIDATED** — UEFI/ELF64/BootInfo dan QEMU + OVMF 4 MB. | Gate RG-01 tervalidasi; bukan klaim seluruh boot/hardware matrix produk final. |
-| **2 — Memory & scheduling** | [Stage 2](stage-02-memory-sched.md) | **VALIDATED** — PMM/VMM, paging, proteksi halaman, arch, scheduler. | Multi-core scheduler penuh tidak boleh diasumsikan selesai hanya dari AP bring-up/SMP self-test. |
-| **3 — IPC & capability** | [Stage 3](stage-03-ipc-capability.md) | **VALIDATED** — cap, HIPC TLS `0x100`, dan minimal `sm`. | Tetap patuhi hak akses, bounds, dan batas kontrak yang tercatat pada tracker. |
-| **4 — Storage & filesystem** | [Stage 4](stage-04-storage-fs.md) | **VALIDATED (read-only)** — ACPI, SHM, PCIe ECAM, AHCI dan filesystem lookup di QEMU. | Disk write, journaling, AML penuh, ACPI sleep, dan `ahci root_cluster < 2` tetap DEFER. |
-| **5 — Network & drivers** | [Stage 5](stage-05-network-drivers.md) | **VALIDATED (Ring 0 / QEMU)** — VirtIO-net, ARP/ICMP, DHCPv4, TCP echo melalui `smoltcp`. | Bare-metal NIC, DNS/TLS, IOMMU, dan isolasi driver DMA di Ring 3 belum tervalidasi. |
-| **6 — Display, shell & OOBE** | [Stage 6](stage-06-display-shell-oobe.md) | **VALIDATED (scope)** — bare-metal boot/OOBE `v0.6.1-baremetal`; host model 26/26. | Touch fisik, screen reader, hotplug, DPI fisik, dan retest bare-metal Rust 1.101.0 tetap belum selesai. |
-| **7 — ABI & native apps** | [Stage 7](stage-07-native-apps.md) · [Stage 7d spec](../docs/stage-07d-native-apps-spec.md) | **VALIDATED (7a–7d; 4/4 apps)** — zero-monitor, zero-term, zero-settings, zero-filer RO. | Filer masih in-memory/read-only; pcid, IOMMU/DMA isolation, dan max_restarts failure-path tetap DEFER. |
+| **1 — Boot / RG-01** | [RG-01](../docs/research-gates/RG-01.md) | **VALIDATED** — UEFI/ELF64/BootInfo and QEMU + OVMF acceptance. | Does not imply every hardware or release configuration is validated. |
+| **2 — Memory and scheduling** | [Stage 2](stage-02-memory-sched.md) | **VALIDATED** — PMM/VMM, paging, page protections, architecture, and scheduler foundations. | Do not infer complete production SMP scheduling from bring-up tests alone. |
+| **3 — IPC and capabilities** | [Stage 3](stage-03-ipc-capability.md) | **VALIDATED** — capability model, HIPC TLS 0x100, and minimal Service Manager. | Preserve rights, bounds, and ABI contracts. |
+| **4 — Storage and filesystem** | [Stage 4](stage-04-storage-fs.md) | **VALIDATED (read-only)** — ACPI, SHM, PCIe ECAM, AHCI, and filesystem lookup in QEMU. | Disk writes, journaling, full AML, ACPI sleep, and AHCI hardening remain deferred. |
+| **5 — Networking and drivers** | [Stage 5](stage-05-network-drivers.md) | **VALIDATED (Ring 0 / QEMU)** — VirtIO-net, ARP/ICMP, DHCPv4, and TCP echo through smoltcp. | Bare-metal NIC, DNS/TLS, IOMMU, and DMA isolation in Ring 3 are not validated. |
+| **6 — Display, shell, and OOBE** | [Stage 6](stage-06-display-shell-oobe.md) | **VALIDATED (limited scope)** — bare-metal boot/OOBE and host acceptance models. | Physical touch, screen-reader integration, hotplug, physical DPI, and pinned-toolchain retest remain open. |
+| **7 — ABI and native apps** | [Stage 7](stage-07-native-apps.md) · [Stage 7d specification](../docs/stage-07d-native-apps-spec.md) | **VALIDATED (7a–7d; 4/4 apps)**. | zero-filer remains an in-memory read-only fixture; DMA isolation remains a Stage 9 gate. |
+| **8 — Windows compatibility** | [Stage 8 tracker](stage-08-win-compat-locked.md) · [8a spec](../docs/stage-08-console-pe-spec.md) · [8b spec](../docs/stage-08b-pe-loader-spec.md) | **8a VALIDATED; 8b-1/8b-2 HOST-TESTED; 8b-3 VALIDATED (functional QEMU scope); 8c LOCKED.** | The 8b-3 test harness supports one repository-pinned synthetic fixture only. It is not general Windows compatibility. |
+| **9 — IOMMU and driver isolation** | [Master Blueprint](../docs/MASTER_BLUEPRINT_v2.5.md) | **PLANNED**. | DMA-capable drivers remain in Ring 0 until IOMMU validation. |
+| **10 — Security and clean-room** | [Master Blueprint](../docs/MASTER_BLUEPRINT_v2.5.md) | **PLANNED**. | SMEP/SMAP and the full user-memory access policy are not validated. |
+| **11 — AURORA daily-driver UX** | [DESIGN.md](../DESIGN.md) | **PLANNED**. | Stage 6 validation does not complete the full AURORA runtime UX. |
+| **12 — Safe installer and release 1.0** | [Master Blueprint](../docs/MASTER_BLUEPRINT_v2.5.md) | **PLANNED**. | Safe Live USB, signed A/B update, and reproducible release gates remain open. |
 
-## Aturan pemeliharaan tracker
+## Tracker maintenance rules
 
-1. Gunakan `[x]` hanya untuk pekerjaan yang benar-benar sudah ada pada `main` dan memiliki bukti sesuai jenis gate-nya.
-2. Untuk pekerjaan yang hanya diuji pada host/QEMU, tulis batas pengujian tersebut; jangan menyebutnya tervalidasi bare-metal.
-3. Pertahankan pekerjaan yang ditunda sebagai `[ ]` dengan alasan atau gate yang jelas.
-4. Jangan menyalin nomor CI/head PR ke ringkasan permanen tanpa tanggal atau sumber; angka tersebut dapat berubah dan harus diverifikasi ulang.
+1. Mark an item complete only when the implementation is present on main and evidence satisfies its acceptance criteria.
+2. State whether evidence is host-side, QEMU, Ring 3, or bare-metal.
+3. Keep deferred work unchecked and name the dependency or reason.
+4. Do not copy volatile CI run IDs or PR head SHAs into stable summaries without an observation date.
+5. Do not mark a complete stage as evidence that all long-term objectives for that stage are complete.
 
-## Tahap di luar indeks ini
-
-Stage 8 dan seterusnya memiliki tracker terpisah di folder `todo/` serta spesifikasi di `docs/`. Indeks Stage 1–7 ini tidak menyatakan status tahap-tahap tersebut.

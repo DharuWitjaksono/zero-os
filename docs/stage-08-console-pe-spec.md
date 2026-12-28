@@ -1,64 +1,59 @@
-# Stage 8a — Console PE32+ Parser Spec (`zero-pe`)
+# Stage 8a — Console PE32+ Parser Specification
 
-- **Status:** `IMPLEMENTED / VALIDATED` in `main`.
-- **Baseline:** `main` @ `cf030bd8fcb3f4cb7d2212a3f44da690968ff3d3` (PR #22, #23, and #24 merged; post-merge CI #184 7/7 SUCCESS, run ID `52044625745`).
-- **Implementation:** PR #23 merged at `b604dc2`; `zero-pe` is `#![no_std]` and `#![forbid(unsafe_code)]`, with 11/11 unit tests passing in `rust-checks` job `160654336598`.
-- **Kernel self-test:** PR #24 merged at `cf030bd`; `pe_test.rs` has 0 `unsafe`; CI #181 7/7 SUCCESS. Serial marker evidence: `FILER:` + `PE:` + `ZERO_BOOT_OK`, exit code `33`, at QEMU `1 CPU / 1024M` and `4 CPU / 2048M`.
+**Status:** IMPLEMENTED and VALIDATED within the read-only parser and kernel self-test scope.  
+**Implementation:** crates/zero-pe and kernel/zero-kernel/src/pe_test.rs.  
+**Boundary:** Stage 8a parses and validates a constrained PE32+ Console image. It does not load or execute a PE in Ring 3.
 
-## 1. Clean-Room Boundary
-- Spesifikasi murni mengacu pada format biner PE/COFF (Microsoft PE Format Specification / WDK Docs) dan perilaku black-box (`LiberNT`, `Wine`).
-- **Dilarang** menyalin, mendekompilasi, atau melakukan code laundering dari source proprietary, GPL, atau LGPL.
-- **Catatan hygiene PR kode `crates/zero-pe/Cargo.toml`:** wajib cantumkan `publish = false` dan `license = "MIT"` sejak commit pertama, serta jalankan `cargo fmt --all -- --check` di lokal sebelum push.
+## 1. Clean-room boundary
 
-## 2. Scope Minimum PR Kode Pertama (`zero-pe`)
-Parser **read-only & fail-closed** untuk header PE32+ (`x86_64` Console):
-- DOS header (`MZ`, magic `0x5A4D`, `e_lfanew` di offset `0x3C`).
-- PE signature (`PE\0\0`, 4 byte).
-- COFF File Header (20 byte): `Machine == 0x8664` (`AMD64`), `NumberOfSections`, `SizeOfOptionalHeader`.
-- Optional Header PE32+: magic `0x020B`, `AddressOfEntryPoint`, `Subsystem == 3` (`IMAGE_SUBSYSTEM_WINDOWS_CUI`), `NumberOfRvaAndSizes`.
-- Section Table (40 byte per entry): validasi batas file, rentang virtual, overlap, dan permission `IMAGE_SCN_MEM_EXECUTE` (`0x2000_0000`).
-- Import Directory (`DataDirectory[1]`): opsional / bounds-checked; **tidak** memuat DLL atau menyelesaikan thunk pada tahap ini.
+The parser is based on the public PE/COFF format contract and independently written tests. It must not copy, decompile, or derive implementation code from proprietary, GPL, or LGPL sources. LiberNT remains a black-box behavioral reference only.
 
-## 3. Lima Invariant Wajib PE32+ (Fail-Closed)
-1. **`#![forbid(unsafe_code)]` & little-endian eksplisit:**
-   Parse seluruh field menggunakan `from_le_bytes` dan slice bounds. Nol `unsafe`, nol pointer cast, nol `transmute` dari buffer eksternal.
-2. **Validasi `e_lfanew` & overflow:**
-   `e_lfanew` (`u32` di offset `0x3C`) wajib `>= 0x40`, dan `checked_add` terhadap `PE\0\0` (`4 B`) + COFF Header (`20 B`) + `SizeOfOptionalHeader` wajib `<= buf.len()`.
-3. **Bounds `DataDirectory`:**
-   Jangan langsung mengindeks Import Directory (index `1`) tanpa memastikan `NumberOfRvaAndSizes > 1` **dan** `SizeOfOptionalHeader` cukup menampung seluruh byte sampai akhir entry tersebut. Nilai `VirtualAddress == 0 || Size == 0` berarti "no imports" (valid), bukan otomatis corrupt.
-4. **Aturan Section & Entry Point:**
-   - Jika `SizeOfRawData > 0`, wajib `PointerToRawData.checked_add(SizeOfRawData) <= buf.len()`.
-   - Izinkan BSS (`SizeOfRawData == 0 && VirtualSize > 0`).
-   - Tolak overlap rentang virtual antar section.
-   - Pastikan `AddressOfEntryPoint` jatuh di dalam section yang memiliki flag `IMAGE_SCN_MEM_EXECUTE` (`0x2000_0000`).
-5. **Error eksplisit (no silent fallback):**
-   Semua pelanggaran mengembalikan varian `PeError` eksplisit (dilarang clamp, silent zero-fill, atau `unwrap_or(0)`).
+The zero-pe crate must remain no_std and forbid unsafe code. Keep publish=false and MIT licensing in the crate manifest.
 
-## 4. Negative Test Matrix Wajib (Host Unit Tests)
-Minimal 1 fixture PE32+ Console valid + negative tests berikut:
-- Buffer kosong / truncated di tiap batas header (DOS, PE, COFF, Optional, Section Table).
-- Bad DOS magic (`!= 0x5A4D`), bad PE signature (`!= PE\0\0`), bad Optional magic (`!= 0x020B`).
-- `Machine != 0x8664` dan `Subsystem != 3`.
-- `e_lfanew < 0x40` dan `e_lfanew` overflow (`u32::MAX` / melewati `buf.len()`).
-- `SizeOfOptionalHeader` lebih kecil dari jumlah `DataDirectory` yang diklaim `NumberOfRvaAndSizes`.
-- `PointerToRawData + SizeOfRawData` overflow / out-of-bounds.
-- Section virtual range overlap antar dua section.
-- `AddressOfEntryPoint` berada di luar semua section executable (`IMAGE_SCN_MEM_EXECUTE`).
-- Fixture valid tanpa Import Directory (`VirtualAddress == 0, Size == 0`) harus **PASS**.
-- Fixture valid dengan section BSS (`SizeOfRawData == 0 && VirtualSize > 0`) harus **PASS**.
+## 2. Minimum parser scope
 
-## 5. Locked `[DEFER]` di Luar Stage 8a
-- Eksekusi binary PE di Ring 3.
-- Syscall `NTDLL` / subset Win32.
-- GUI, GPU, dan audio.
-- Branch `docs/reconcile-audit-stage-0-6`.
-- Validasi konsistensi `SectionAlignment` / `FileAlignment` / `SizeOfImage` / `SizeOfHeaders` dan PE loader (Stage 8b).
-- `proptest` stable, `cargo-deny` lokal, dan bare-metal Rust `1.101.0` re-test.
-- Stage 9 BIOS `AMD-Vi` check.
+The read-only parser supports the x86-64 PE32+ Console profile:
 
-## 6. Closeout Checkpoint
-- PR #22 (`docs/stage-08-console-pe-spec`): **MERGED**.
-- PR #23 (`zero-pe` crate): **MERGED** (`b604dc2`; `#![no_std]`, `#![forbid(unsafe_code)]`, 11/11 unit tests).
-- PR #24 (`pe_test` kernel self-test): **MERGED** (`cf030bd`; CI #181 7/7 SUCCESS; QEMU markers and exit evidence as recorded above).
-- `zero-pe`: **VALIDATED** at `main @ cf030bd`.
-- Post-merge CI #184: **7/7 SUCCESS**, run ID `52044625745`.
+- DOS header: MZ magic 0x5A4D and e_lfanew at offset 0x3C.
+- PE signature: PE followed by two zero bytes.
+- COFF header: 20 bytes, Machine = 0x8664, section count, and optional-header size.
+- PE32+ Optional Header: magic 0x020B, entry point, Console subsystem = 3, and NumberOfRvaAndSizes.
+- Section table: 40 bytes per section, checked file bounds, virtual-range validation, overlap rejection, and executable-entry-point validation.
+- Import directory, when present in the parser profile, is bounds-checked but not loaded or resolved.
+
+## 3. Mandatory fail-closed invariants
+
+1. Parse little-endian fields explicitly with from_le_bytes and checked slices. Do not use unsafe pointer casts or transmute on untrusted input.
+2. Require e_lfanew >= 0x40. Use checked arithmetic for the PE signature, COFF header, optional header, and complete section table.
+3. Before reading a data-directory entry, verify both NumberOfRvaAndSizes and SizeOfOptionalHeader bounds. A completely empty directory pair is valid for the read-only parser.
+4. For each section with SizeOfRawData > 0, require PointerToRawData + SizeOfRawData to fit within the input buffer using checked arithmetic.
+5. Permit BSS where SizeOfRawData = 0 and VirtualSize > 0.
+6. Reject overlapping virtual section ranges.
+7. Require AddressOfEntryPoint to reside inside a section marked executable.
+8. Return explicit PeError variants. Do not silently clamp, zero-fill, or substitute a default for invalid metadata.
+
+## 4. Required negative and positive host tests
+
+The test matrix must cover:
+
+- Empty and truncated buffers at DOS, PE, COFF, Optional Header, and Section Table boundaries.
+- Invalid DOS magic, PE signature, Optional Header magic, Machine, and Subsystem.
+- e_lfanew below 0x40, overflow, and offsets beyond the input buffer.
+- A claimed data-directory array larger than SizeOfOptionalHeader permits.
+- Raw-data offset-plus-size overflow and out-of-bounds intervals.
+- Virtual section overlap.
+- Entry points outside executable sections.
+- A valid image with no Import Directory.
+- A valid BSS section.
+
+## 5. Explicitly out of scope
+
+- PE image mapping and execution in Ring 3.
+- DLL loading, import resolution, relocations, and TLS initialization.
+- Win32 system calls, GUI, GPU, and audio.
+- Stage 8b strict layout and loader behavior, which have a separate specification.
+- Stage 9 IOMMU and Stage 10 SMEP/SMAP security gates.
+
+## 6. Backward compatibility
+
+Keep zero_pe::Pe32PlusHeader::parse() and its Stage 8a behavior stable. Stage 8b adds a separate strict validation path; it must not silently change the Stage 8a parser contract.

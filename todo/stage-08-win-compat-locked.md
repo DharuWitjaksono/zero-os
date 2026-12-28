@@ -1,41 +1,43 @@
-# Stage 8 — Windows Compatibility Layer (LOCKED)
+# Stage 8 — Windows Compatibility
+
+Stage 8 is incremental and scope-controlled. The completed milestones do not imply general Windows application compatibility.
 
 ## Stage 8a — Console PE32+ parser: VALIDATED
 
-**Checkpoint:** `main @ cf030bd8fcb3f4cb7d2212a3f44da690968ff3d3`.
+The read-only PE32+ parser and kernel self-test are merged. The parser is no_std, forbids unsafe code, and has host tests plus kernel/QEMU self-test evidence. It does not load a PE image into Ring 3, resolve imports, process relocations, initialize TLS, or provide Win32.
 
-- PR #22, `docs/stage-08-console-pe-spec`: **MERGED**.
-- PR #23, `zero-pe` crate: **MERGED** at `b604dc2`; `#![no_std]`, `#![forbid(unsafe_code)]`; 11/11 unit tests passed in `rust-checks` job `160654336598`.
-- PR #24, `pe_test` kernel self-test: **MERGED** at `cf030bd`; `pe_test.rs` contains 0 `unsafe`. CI #181: 7/7 SUCCESS. QEMU serial evidence includes `FILER:`, `PE:`, and `ZERO_BOOT_OK`; boot test exit code `33` at `1 CPU / 1024M` and `4 CPU / 2048M`.
-- `zero-pe`: **VALIDATED** in `main @ cf030bd`.
-- Post-merge CI run #184: **7/7 SUCCESS** (run ID `52044625745`).
+See [Stage 8a specification](../docs/stage-08-console-pe-spec.md).
 
-## Stage 8b — PARTIAL (8b-1 HOST-TESTED / 8b-2 HOST-TESTED / 8b-3 NOT STARTED)
+## Stage 8b — strict layout, mapping plan, and test-only loader
 
-Specification: [Stage 8b PE Loader Spec](../docs/stage-08b-pe-loader-spec.md).
-- **8b-1 (strict layout validator):** **HOST-TESTED** — PR #28 merged (`main @ 36065bf`, 20/20 `zero-pe` host unit tests; no PE-loader QEMU/Ring 3 proof).
-- **8b-2 (pure `no_std` mapping plan):** **HOST-TESTED** — PR #29 merged (`main @ f162e42`, including F-01 fix `43b4a3a`; post-merge CI #222 `SUCCESS`; no PE-loader QEMU/Ring 3 proof).
-- **8b-3 (PMM/VMM loader & Ring 3 test):** **NOT STARTED**.
+| Substage | Status | Evidence boundary |
+|---|---|---|
+| 8b-1 — strict layout validator | HOST-TESTED | Separate validator and host-test coverage. |
+| 8b-2 — pure no_std mapping plan | HOST-TESTED | Deterministic 4 KiB plan; no PMM/VMM mutation in the pure planning layer. |
+| 8b-3 — kernel-owned PE loader | VALIDATED (functional QEMU scope) | One hash-locked synthetic fixture, EFER.NXE check, rollback ledger, deterministic allocation/mapping fault injection, Ring 3 execution, and Exit syscall path. |
 
-Remaining items and deferred gates:
-- SMEP/SMAP enforcement and per-CPU CPUID/CR4 validation are explicitly deferred to Stage 10; Stage 8b-3 is functional loader validation only, not the final hardware isolation security gate.
-- Stage 8b-3 must include Nth-allocation / Nth-mapping rollback fault injection and reproducible clean-room synthetic PE fixture provenance (generator + hashes).
-- Section 2.4 hardening clarifications for 8b-3: PE headers unmapped (`VirtualAddress >= align_up(SizeOfHeaders, 4096)`), `PointerToRawData >= SizeOfHeaders` & `% FileAlignment == 0` when `SizeOfRawData > 0`, skip empty sections, and reject `VirtualSize == 0 && SizeOfRawData > 0` fail-closed (F-01).
-- PE loader implementation (8b-3).
-- `proptest` stable.
-- Local `cargo-deny` verification.
-- Bare-metal Rust `1.101.0` re-test.
-- Stage 9: BIOS `AMD-Vi` availability/configuration check and fail-closed fallback gate when IOMMU is unavailable.
+PR #36 delivered the kernel-owned test harness and nine deterministic failure cases covering image allocation, intermediate page-table allocation, and leaf mapping. PR #37 added Clippy coverage for the pe-loader-test feature, multi-word PMM exhaustion/recovery, and a real VMM AlreadyMapped rollback check. The exact merge and CI evidence is recorded in the [Repository Status Snapshot](../docs/REPO_STATUS_SNAPSHOT.md).
+
+### Stage 8b safety boundary
+
+- The harness may execute only the repository-pinned synthetic fixture.
+- Do not expose a general PE-loading syscall or service.
+- Do not accept arbitrary or caller-supplied PE bytes.
+- EFER.NXE is required for the W^X claim.
+- SMEP/SMAP remain explicitly deferred to Stage 10.
+- Stage 8b-3 is functional loader validation, not complete supervisor/user isolation security validation.
+
+See [Stage 8b specification](../docs/stage-08b-pe-loader-spec.md).
+
+## Remaining locked milestones
+
+- **8c-1:** compiler-produced PE32+, relocations, import resolution, minimal NTDLL, and Win32 Console I/O.
+- **8c-2:** GPU 3D and audio support, after 8c-1.
+- Broader PE execution, arbitrary images, GUI support, and production compatibility remain out of scope.
+- Full process teardown/reaping may be handled in a later lifecycle milestone; failed-load rollback remains mandatory.
 
 ## Repository housekeeping
 
-- Previously merged source branches (PR #23, #24, #25, #29, #30, #31, #32, #33, and #34) have been deleted on `origin`.
-- Preserve `docs/reconcile-audit-stage-0-6` for PR #1 (closed without merge) until an explicit archive/delete decision is made.
-- `docs/reconcile-audit-stage-0-6` remains out of scope and untouched.
-
-## Still locked
-
-- `8c-1`: Compiler-produced PE32+, relocations, import table, and minimal `NTDLL` / Win32 Console I/O subset.
-- `8c-2`: GUI, GPU 3D, and audio support.
-- Execution of Windows PE binaries in Ring 3 beyond the Stage 8b-3 synthetic fixture.
-- Release-image packaging and *What Works Today* / *Known Issues* notes.
+- Preserve docs/reconcile-audit-stage-0-6. It remains parked and out of scope.
+- Source branches for merged PRs #36, #37, and #38 were still present at the 28 December 2026 checkpoint. See the snapshot for their exact heads.
+- Do not delete a branch until its merged PR and post-merge CI evidence have been verified.

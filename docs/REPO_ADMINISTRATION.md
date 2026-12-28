@@ -1,84 +1,129 @@
-# Repository Administration & Status Lifecycle
+# Repository Administration and Status Lifecycle
 
-**Purpose:** menetapkan aturan administrasi yang mencegah snapshot stale, klaim CI yang salah atribusi, branch yatim, dan merge sebelum gate review terpenuhi.
+**Purpose:** prevent stale status claims, incorrect CI attribution, orphaned branches, and merges that bypass the project review gate.
 
-## 1. Source of truth
+## 1. Source-of-truth hierarchy
 
-Gunakan urutan otoritas berikut:
+Use the following order of authority:
 
-1. **Merged `main`** adalah sumber kode dan kontrak yang berlaku.
-2. **Master Blueprint** adalah ringkasan status tahap yang relatif stabil. Ubah hanya ketika status tahap atau keputusan arsitektur berubah.
-3. **Tracker tahap** menyimpan detail pekerjaan dan acceptance criteria.
-4. **Repository Status Snapshot** adalah catatan observasi GitHub pada tanggal tertentu, bukan dashboard live.
-5. **GitHub API / halaman PR dan Actions** adalah sumber otoritatif untuk status live: head branch, review, checks, mergeability, dan workflow terbaru.
+1. **Merged main source and commit history** define the active implementation and contracts.
+2. **Subsystem specifications and stage trackers** define technical requirements and acceptance criteria.
+3. **The Master Blueprint** provides the stable, consolidated architecture and stage summary.
+4. **Merged pull requests and matching workflow/runtime evidence** substantiate changes and validation claims.
+5. **The Repository Status Snapshot** records a dated GitHub observation; it is not a live dashboard.
+6. **Open pull requests** are proposals, not implemented repository state.
 
-Jangan gunakan snapshot lama untuk menyatakan status PR/CI saat ini. Snapshot harus menyebut tanggal observasi dan SHA yang diamati.
+For live operational decisions, query GitHub directly and verify the exact branch, commit, checks, reviews, and merge state.
 
 ## 2. CI attribution gate
 
-Sebuah hasil CI hanya boleh dilekatkan pada PR atau commit bila seluruh syarat berikut cocok:
+A CI result may be attributed to a PR or commit only when all relevant fields match:
 
-- Workflow run memiliki `head_sha` yang sama persis dengan head PR/commit yang sedang dibahas.
-- Event run dicatat (`pull_request` atau `push`); keduanya bukan bukti yang saling menggantikan.
-- Jumlah dan nama required checks diperiksa, bukan hanya status ringkasan.
-- Untuk klaim post-merge, run harus berupa event `push` pada merge commit `main` yang tepat.
-- CI hijau membuktikan workflow yang dijalankan lulus; CI tidak otomatis membuktikan kebenaran semantik, audit selesai, atau runtime evidence yang tidak dijalankan.
+- The workflow run head SHA exactly matches the PR head or commit being discussed.
+- The triggering event is recorded. A pull_request run and a push run are not interchangeable.
+- All required checks are reviewed by name, not only the aggregate conclusion.
+- A post-merge claim uses a push workflow on the exact merge commit on main.
+- A passing workflow proves only the checks that ran. It does not prove semantic correctness, audit completion, or runtime behavior that was not exercised.
 
-Jangan menyalin nomor run dari snapshot terdahulu ke PR head baru.
+Never reuse an old run number for a new PR head.
 
-## 3. Pull-request merge gate
+## 3. Pull request review and merge gate
 
-Sebelum merge, catat dan periksa secara terpisah:
+Before merge, verify and record:
 
-1. PR state dan target branch.
-2. Exact head SHA yang diaudit.
-3. Changed-file scope dan diff stat.
-4. Required checks pada exact head.
-5. Review status dan unresolved review threads.
-6. Apakah branch sudah sinkron dengan `main` terbaru.
-7. Persetujuan eksplisit untuk merge bila proses proyek mensyaratkannya.
+1. PR state and target branch.
+2. Exact head SHA under review.
+3. Changed-file list and diff statistics.
+4. Required checks on that exact head.
+5. Review state and unresolved review threads.
+6. Whether the branch is current with main.
+7. Explicit maintainer approval where required by the project process.
 
-`mergeable=true` bukan pengganti review. PR dengan branch yang tertinggal dari `main` harus disinkronkan dan CI diulang pada head baru sebelum merge.
+A mergeable=true response is not a review result. A green run on another SHA is not valid evidence for the current head.
 
-Setelah merge, catat merge commit. Lalu periksa post-merge `push` workflow secara terpisah; jangan menyamakan PR CI dengan post-merge CI.
+The project limits substantive audit work to **two rounds**: the initial audit and a focused re-audit of the corrective diff plus regressions triggered by those corrections. Do not reopen unchanged code without new evidence. BLOCKER and HIGH findings must identify an exact location, a concrete failure mechanism, and a reproducer or explicit contract violation.
 
-## 4. Snapshot lifecycle — cegah self-referential churn
+After merge, record the merge commit and separately verify its push workflow. Do not treat PR CI as post-merge CI.
 
-Masalah lama berasal dari snapshot yang diwajibkan selalu mencerminkan commit `main` dan nomor CI terbaru. Memperbarui snapshot sendiri menghasilkan commit baru, sehingga nilai "current main SHA" di dalam snapshot langsung menjadi nilai sebelum snapshot tersebut. Aturan itu membuat dokumen terus tertinggal dan memicu pembaruan berulang.
+## 4. Status vocabulary
 
-Aturan baru:
+Use these labels consistently:
 
-- Snapshot adalah **dated checkpoint**, bukan live status file.
-- Simpan `main SHA at observation`, PR head SHA, CI run ID, event, dan hasil untuk membuktikan apa yang diamati.
-- Refresh pada milestone yang bermakna (misalnya closeout tahap atau audit repository), bukan pada setiap push atau transisi job.
-- Jangan menyebut nilai di snapshot sebagai keadaan live setelah tanggal observasi.
-- Untuk keputusan operasional, query GitHub lagi dan cocokkan `head_sha`.
-- Master Blueprint tidak boleh memuat nomor CI, hash PR head, atau status branch yang cepat berubah.
+- **IMPLEMENTED:** source code or configuration is present in the repository.
+- **BUILT:** the relevant target compiles successfully.
+- **TESTED:** the relevant automated or manual test passed.
+- **HOST-TESTED:** host-side tests passed; no kernel runtime claim is implied.
+- **VALIDATED:** the named end-to-end or runtime acceptance scenario passed, with evidence.
+- **SPECIFIED:** a documented design or contract exists, but implementation may not.
+- **PLANNED:** approved future work not yet implemented.
+- **DEFERRED:** intentionally postponed behind a named gate or dependency.
+- **NOT TESTED / UNKNOWN:** evidence is absent or insufficient.
 
-Dengan demikian tidak ada kebutuhan untuk membuat commit status baru setiap kali CI selesai.
+A stage can contain several statuses at once. Do not promote a subcomponent's status to the whole stage.
 
-## 5. Branch lifecycle
+## 5. Snapshot lifecycle
 
-At the observed repository settings, `delete_branch_on_merge=false` and `allow_update_branch=false`. This is the direct administrative cause of merged source branches remaining after merge and of PR branches not receiving an automatic base-branch update. Enable `delete_branch_on_merge` if automatic cleanup is desired; enable `allow_update_branch` if maintainers should be able to update PR branches from the GitHub UI. These are repository-level settings and must be changed by an account with repository administration access.
+A repository snapshot is a **dated checkpoint**, not a live status file.
 
-- `main` tidak boleh dihapus atau di-force-push.
-- Branch PR aktif dipertahankan sampai PR diselesaikan.
-- Setelah PR merged dan merge commit terverifikasi, hapus branch sumber untuk mengurangi branch yatim.
-- PR yang ditutup tanpa merge tidak dihapus otomatis; pertahankan sampai diputuskan sebagai arsip atau dibuang.
-- Jangan menghapus branch berdasarkan nama atau usia saja. Cocokkan nama branch dengan PR dan status merge terlebih dahulu.
-- Setelah penghapusan remote, jalankan `git fetch --prune` di clone lokal.
+Each snapshot should include:
 
-Daftar branch yatim yang teridentifikasi pada checkpoint terakhir ada di `docs/REPO_STATUS_SNAPSHOT.md`.
+- Observation date and timezone.
+- Main SHA at observation.
+- Open/merged PR and issue state, where relevant.
+- PR head SHA, workflow run ID, event, and result for important recent changes.
+- Repository settings and ruleset observations.
+- Branch housekeeping observations.
+- Explicit interpretation limits.
 
-## 6. Main ruleset dan review policy
+Refresh the snapshot at meaningful milestones, such as a stage closeout, repository audit, or release preparation. Do not update it on every push or individual CI job transition. The snapshot's own commit cannot truthfully contain its future final main SHA; avoid self-referential churn.
 
-Ruleset `protect-main` harus tetap aktif dan memeriksa tujuh required contexts dari workflow RG-01. Status ruleset dan kebijakan review harus diperiksa terpisah.
+The Master Blueprint should not contain volatile PR head SHAs, branch state, or workflow run IDs.
 
-Perlu diperhatikan: konfigurasi yang terbaca pada checkpoint ini mewajibkan tujuh status checks, tetapi `required_approving_review_count` bernilai `0`. Artinya, workflow CI diwajibkan, tetapi approval reviewer tidak diwajibkan oleh ruleset tersebut. Bila proyek menghendaki minimal satu approval, aturan itu harus diubah pada konfigurasi repository, bukan diasumsikan sudah berlaku.
+## 6. Branch lifecycle and repository settings
 
-## 7. Batas klaim
+At the 28 December 2026 observation:
 
-- `HOST-TESTED` bukan bukti QEMU loader, Ring 3, atau bare-metal.
-- CI RG-01 yang hijau bukan bukti bahwa PE loader sudah berjalan.
-- Commit perbaikan yang ada di branch bukan bukti bahwa temuan sudah ditinjau atau diterima.
-- PDF tidak disebut reproducible sebelum skrip render, Lua filter, versi Pandoc yang dipatok, dan perintah build tersedia di repository.
+- The repository setting delete_branch_on_merge is false. Merged source branches therefore remain until explicitly deleted.
+- allow_update_branch is false. GitHub does not provide the automatic update-branch action under this setting.
+- The active protect-main ruleset targets the default branch, blocks deletion and non-fast-forward updates, and requires seven status checks.
+- required_approving_review_count is 0. CI is enforced, but GitHub does not enforce a reviewer approval count.
+
+Branch policy:
+
+- Never delete or force-push main.
+- Keep active PR branches until the PR is merged or formally closed.
+- After merge, verify the merge commit and post-merge CI before deleting the source branch.
+- Preserve docs/reconcile-audit-stage-0-6 until the maintainer explicitly decides its disposition.
+- Do not delete a branch based only on its name or age. Match it to its PR and merge status first.
+- After remote branch cleanup, contributors should run git fetch --prune locally.
+
+The three source branches for merged PRs #36, #37, and #38 were still present at the 28 December checkpoint. The available GitHub connection used for this audit supports branch and ruleset reads but does not expose a remote branch-delete operation. Do not infer that those branches were deleted.
+
+## 7. Ruleset and review policy
+
+The active protect-main ruleset requires:
+
+- rust-checks
+- rg01-qemu-matrix (1, 1024M)
+- rg01-qemu-matrix (1, 2048M)
+- rg01-qemu-matrix (2, 1024M)
+- rg01-qemu-matrix (2, 2048M)
+- rg01-qemu-matrix (4, 1024M)
+- rg01-qemu-matrix (4, 2048M)
+
+The ruleset uses strict status checks and blocks branch deletion and non-fast-forward updates on the protected default branch. It currently requires zero approval reviews. The project review process may still require explicit maintainer approval before merge; do not assume GitHub enforces that requirement.
+
+Repository-level settings must be changed through an authorized GitHub administration action. This workflow does not silently change review requirements, auto-delete settings, or branch-update settings.
+
+## 8. Documentation and release hygiene
+
+- Maintained documentation must use professional US English.
+- The Master Blueprint is the canonical architecture and stage summary. Subsystem specs remain authoritative for their detailed contracts.
+- The dated snapshot is the only place for volatile GitHub operational details.
+- Historical plans must be clearly marked as superseded.
+- Every visual asset must be accurately labeled as a design mockup, monitor photograph, or direct runtime capture.
+- Do not claim reproducible PDF generation until the repository contains the pinned renderer, scripts, filters, and build command.
+
+## 9. Repository checkpoint
+
+At the 28 December 2026 checkpoint, the public MIT repository had no open pull requests and no open issues. The branch and workflow details are recorded in [REPO_STATUS_SNAPSHOT.md](REPO_STATUS_SNAPSHOT.md).

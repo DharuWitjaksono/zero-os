@@ -1,6 +1,6 @@
 # Stage 8b — Strict PE32+ Layout Validation & Minimal Loader
 
-- **Status:** `PARTIAL` — **8b-1** `HOST-TESTED` (PR #28 merged); **8b-2** `OPEN / REVIEW REQUIRED` (PR #29; F-01 correction commit is present in the branch, pending substantive review); **8b-3** `NOT STARTED`.
+- **Status:** 8b-1 HOST-TESTED; 8b-2 HOST-TESTED; 8b-3 VALIDATED for the constrained functional QEMU harness. See Section 8 and the dated Repository Status Snapshot for exact merged PR and CI evidence.
 - **Repository checkpoint:** lihat `docs/REPO_STATUS_SNAPSHOT.md`; spesifikasi ini tidak membekukan hash `main` atau head PR.
 - **Scope:** one fixed-base `x86_64` PE32+ Console executable, no imports, no relocations, no TLS, executed in Ring 3.
 - **Boundary:** Stage 8a is VALIDATED/CLOSED and remains unchanged. Stage 8b-1 has host-test coverage only; no PE-loader QEMU or Ring 3 runtime proof exists yet.
