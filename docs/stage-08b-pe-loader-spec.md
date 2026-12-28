@@ -1,9 +1,9 @@
 # Stage 8b — Strict PE32+ Layout Validation & Minimal Loader
 
-- **Status:** `PARTIAL` — **8b-1** `HOST-TESTED` (PR #28 merged); **8b-2** `OPEN / REVIEW REQUIRED` (PR #29; F-01 correction commit is present in the branch, pending substantive review); **8b-3** `NOT STARTED`.
-- **Repository checkpoint:** lihat `docs/REPO_STATUS_SNAPSHOT.md`; spesifikasi ini tidak membekukan hash `main` atau head PR.
+- **Status:** 8b-1 HOST-TESTED; 8b-2 HOST-TESTED; 8b-3 VALIDATED for the constrained functional QEMU harness. See Section 8 and the dated Repository Status Snapshot for exact merged PR and CI evidence.
+- **Repository checkpoint:** see `docs/REPO_STATUS_SNAPSHOT.md`. This specification does not freeze the current main SHA or PR head.
 - **Scope:** one fixed-base `x86_64` PE32+ Console executable, no imports, no relocations, no TLS, executed in Ring 3.
-- **Boundary:** Stage 8a is VALIDATED/CLOSED and remains unchanged. Stage 8b-1 has host-test coverage only; no PE-loader QEMU or Ring 3 runtime proof exists yet.
+- **Boundary:** Stage 8a is VALIDATED/CLOSED. Stage 8b-1 and 8b-2 are HOST-TESTED. Stage 8b-3 has functional QEMU/Ring 3 evidence for the single pinned synthetic fixture only; it is not general Windows compatibility or complete supervisor/user isolation validation.
 
 ## 1. Scope
 
@@ -223,10 +223,13 @@ No PR may silently expand the first executable profile.
 - Do not copy or launder proprietary, GPL, or LGPL code into the MIT core.
 - Behavioral comparison must remain observational and must not introduce borrowed implementation code.
 
-## 8. Status boundary
+## 8. Current status and evidence boundary
 
-- **8b-1 (strict layout validator):** `HOST-TESTED` — merged via PR #28 (`main @ 36065bf`, 20/20 `zero-pe` host tests; no PE-loader QEMU/Ring 3 proof).
-- **8b-2 (pure `no_std` mapping plan):** `OPEN / REVIEW REQUIRED` — PR #29; the F-01 correction commit is present in the PR branch. Review the exact current head before deciding merge; the snapshot records the observed head and CI.
-- **8b-3 (PMM/VMM loader and Ring 3 test):** `NOT STARTED`.
+- **8b-1 — HOST-TESTED:** the strict layout validator is merged through PR #28.
+- **8b-2 — HOST-TESTED:** the pure no_std mapping plan is merged through PR #29, including the F-01 zero-VirtualSize/raw-data rejection correction.
+- **8b-3 — VALIDATED (functional QEMU scope):** the kernel-owned, test-only loader is merged through PR #36. It includes a hash-locked synthetic fixture, an EFER.NXE runtime check, a rollback ledger, nine deterministic allocation/mapping fault-injection cases, Ring 3 execution, and exit through SyscallNumber::Exit = 4.
+- **Follow-up coverage:** PR #37 added Clippy coverage for the pe-loader-test feature, a multi-word PMM exhaustion/recovery test, and a real vmm::map_4k AlreadyMapped rollback check. Its PR checks and post-merge main checks passed.
 
-The three Section 2.4 clarifications (`VirtualAddress >= align_up(SizeOfHeaders, 4096)`, `PointerToRawData >= SizeOfHeaders && PointerToRawData % FileAlignment == 0` for `SizeOfRawData > 0`, and empty/zero-`VirtualSize` handling) are locked for follow-up hardening / 8b-3. No QEMU or Ring 3 PE-loader runtime proof is claimed until 8b-3 is implemented and validated.
+The Stage 8b-3 result does not validate general Windows PE compatibility, imports, relocations, TLS, Win32 GUI, GPU, audio, full normal-process teardown, SMEP/SMAP, or Stage 10 security hardening.
+
+The following layout clarifications remain normative and are implemented by the strict profile: PE headers are not mapped; the first mapped section begins at or above align_up(SizeOfHeaders, 4096); non-empty raw data begins at or after SizeOfHeaders and is FileAlignment-aligned; empty sections are skipped; and VirtualSize = 0 with non-zero raw data is rejected fail-closed.

@@ -2,28 +2,51 @@
 
 [![RG-01 Boot & CI](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DharuWitjaksono/zero-os/actions/workflows/ci.yml)
 
-**ZERO OS** adalah microkernel OS **100% Rust** dan clean-room dengan model **B-HBAS**, berfokus pada x86-64 terlebih dahulu. Repository ini memisahkan kontrak kernel/systems ZERO OS dari jalur UI/UX AURORA OS.
+**ZERO OS** is an experimental, clean-room, 100% Rust microkernel operating system. The initial target is x86-64. The kernel and systems architecture are deliberately separated from the AURORA OS, WinRust, and Horizon Launcher UI tracks.
 
-Status di bawah merangkum capaian **Stage 1–7**. Label `VALIDATED` hanya berlaku untuk skenario dan bukti yang disebutkan; label tersebut tidak berarti seluruh target jangka panjang suatu tahap sudah selesai.
+## Project status
 
-## Peta dokumentasi
+The status below reflects the repository checkpoint dated 28 December 2026. Every validation label is limited to the exact test scope listed. It does not imply production readiness or completion of the full long-term stage.
 
-- [Master Blueprint v2.4](docs/MASTER_BLUEPRINT_v2.4.md) — arsitektur dan peta tahapan 1–12.
-- [DESIGN.md](DESIGN.md) — otoritas desain visual AURORA v0.6.
-- [Modular backlog dan indeks tracker](todo/README.md) — status serta tautan dokumentasi per tahap.
-- [Repository status snapshot](docs/REPO_STATUS_SNAPSHOT.md) — checkpoint bertanggal, bukan status live.
-- [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — aturan source-of-truth, CI/PR gate, snapshot, dan branch lifecycle.
-- [Verification contract](docs/VERIFICATION_CONTRACT.md) — aturan interpretasi hasil verifikasi.
-- [Visual evidence index](docs/evidence/README.md) — inventaris foto bukti, cakupan, dan aset visual yang belum tersedia.
+| Stage | Delivered scope | Current status |
+|---|---|---|
+| **1 — UEFI boot / RG-01** | UEFI boot, ELF64 validation, BootInfo v3 handoff, serial markers, and positive/negative QEMU boot tests. | **VALIDATED** — QEMU + OVMF 4 MB; see [RG-01](docs/research-gates/RG-01.md). |
+| **2 — Memory and scheduling** | PMM/VMM foundations, x86-64 paging, CR3, page permissions, GDT/TSS/IDT, timer, scheduler, and SMP foundations. | **VALIDATED** — within the recorded Ring 0/QEMU CI scope. |
+| **3 — IPC and capabilities** | Object-handle-rights model, HIPC in TLS zone 0x100, and the minimal Service Manager. | **VALIDATED** — within the recorded Ring 0/QEMU self-test scope. |
+| **4 — Storage and filesystem** | ACPI parsing, shared memory, PCIe ECAM, AHCI DMA, and read-only filesystem lookup in QEMU. | **VALIDATED (read-only)** — disk writes, power-loss safety, full AML, and AHCI hardening remain deferred. |
+| **5 — Networking and drivers** | VirtIO-net, ARP/ICMP, DHCPv4, and TCP handshake/echo through smoltcp. | **VALIDATED (Ring 0 / QEMU)** — bare-metal NIC, DNS/TLS, and DMA isolation are not validated. |
+| **6 — Display, shell, and OOBE** | Bare-metal minimal and desktop-live boot, four-step OOBE, PS/2 input, desktop entry, and workspace switching. | **VALIDATED (limited scope)** — physical touch, screen-reader integration, hotplug, and physical DPI remain untested. |
+| **7 — ABI and native apps** | Versioned zero-abi, Service Manager lifecycle, Rights/SHM/syscall contract, and four native apps. | **VALIDATED (7a–7d; 4/4 apps)** — zero-filer remains an in-memory read-only fixture. |
+| **8a — Console PE32+ parser** | Read-only PE32+ parser and kernel self-test. | **VALIDATED** — parser and QEMU self-test scope only; no general Windows runtime. |
+| **8b-1 — Strict PE layout validation** | Separate strict validator with bounds, alignment, overlap, data-directory, and permission checks. | **HOST-TESTED** — host unit-test scope. |
+| **8b-2 — PE mapping plan** | Pure no_std 4 KiB mapping plan with source ranges, zero-fill ranges, and page permissions. | **HOST-TESTED** — host unit-test scope. |
+| **8b-3 — Test-only PE loader** | Kernel-owned loader for one hash-locked synthetic fixture, transactional failed-load rollback, and Ring 3 exit test. | **VALIDATED (functional QEMU scope)** — includes the documented 1-CPU/1024M and 4-CPU/2048M profiles. This is not general PE compatibility or complete supervisor/user isolation hardening. |
+| **8c-1 — Compiler-produced PE and imports** | Compiler-produced PE32+, relocations, import resolution, and a minimal NTDLL/Console I/O subset. | **LOCKED / NOT STARTED**. |
+| **8c-2 — GPU and audio compatibility** | GPU 3D and audio support. | **LOCKED / NOT STARTED**. |
+| **9 — Hardware isolation and IOMMU** | VT-d/AMD-Vi, DMA isolation, driver lifecycle, and broader hardware validation. | **PLANNED** — the IOMMU gate must pass before any DMA-capable driver moves to Ring 3. |
+| **10 — Security and clean-room gate** | SMEP/SMAP, audited user-memory access, fuzzing, Miri, and complete policy validation. | **PLANNED** — SMEP/SMAP remain explicitly deferred. |
+| **11 — AURORA daily-driver UX** | Mature compositor, window management, accessibility, and measured UI reliability. | **PLANNED** — separate from the ZERO OS kernel. |
+| **12 — Safe installer and release 1.0** | Live USB installer, signed A/B updates, reproducible release artifacts, and rollback. | **PLANNED**. |
 
-## Prasyarat
+For volatile GitHub state, including the current main SHA, merged PRs, CI run IDs, branch list, and repository ruleset, see the dated [Repository Status Snapshot](docs/REPO_STATUS_SNAPSHOT.md). Do not treat that snapshot as a live dashboard.
 
-- Rust toolchain melalui `rustup` dan [`rust-toolchain.toml`](rust-toolchain.toml).
-- `qemu-system-x86_64`, OVMF 4 MB, `zstd`, dan `python3`.
+## Documentation map
 
-## Verifikasi
+- [Documentation index](docs/DOCUMENTATION_INDEX.md) — canonical navigation and document ownership.
+- [Master Blueprint v2.5](docs/MASTER_BLUEPRINT_v2.5.md) — canonical architecture and stage roadmap.
+- [DESIGN.md](DESIGN.md) — current AURORA v0.6 visual and interaction authority.
+- [Contributing guide](CONTRIBUTING.md) — contributor workflow and engineering expectations.
+- [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — source of truth, PR/CI gates, snapshot lifecycle, and branch handling.
+- [Verification contract](docs/VERIFICATION_CONTRACT.md) — required validation evidence and status definitions.
+- [Stage trackers](todo/README.md) — stage-by-stage work items and deferred gates.
+- [Visual evidence index](docs/evidence/README.md) — committed photographs and their evidence limits.
+- [Historical plans](docs/MASTER_PLAN_v1.1.md) and [v2.1](docs/MASTER_PLAN_v2.1.md) — archived records, not current status sources.
 
-Perintah utama yang digunakan dalam workflow:
+## Build and verification environment
+
+The repository pins its Rust toolchain in rust-toolchain.toml. CI runs on ubuntu-24.04 with QEMU and OVMF 4 MB.
+
+Typical checks include:
 
 ```bash
 cargo fmt --all -- --check
@@ -32,43 +55,25 @@ cargo clippy --locked --workspace --exclude uefi-loader --exclude zero-kernel --
 cargo clippy --locked -p uefi-loader --target x86_64-unknown-uefi -- -D warnings
 cargo clippy --locked -p zero-kernel --target x86_64-unknown-none -- -D warnings
 cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,test-panic" -- -D warnings
+cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,pe-loader-test" -- -D warnings
 QEMU_CPUS=1 QEMU_MEM=1024M bash ./scripts/qemu-boot-test.sh
 ```
 
-CI juga menjalankan matriks QEMU `-smp 1/2/4` dengan RAM `1024M/2048M`. Dependency licensing dan crate sources diperiksa melalui `cargo-deny` sesuai `deny.toml`.
+The CI workflow also runs the six-case QEMU matrix: 1, 2, and 4 CPUs with 1024M and 2048M RAM. Dependency sources and licensing are checked through cargo-deny according to deny.toml. Passing CI proves only the checks actually run on the exact commit.
 
-## Status Stage 1–7
+## Engineering boundaries
 
-| Tahap | Ruang lingkup yang sudah dibuktikan | Status dan bukti |
-|---|---|---|
-| **1 — Boot / RG-01** | UEFI boot, validasi ELF64, handoff `BootInfo` (saat ini versi 3), serial marker, dan negative/panic boot test. | **VALIDATED** — QEMU + OVMF 4 MB; [CI run 50600584609](https://github.com/DharuWitjaksono/zero-os/actions/runs/50600584609). [Tracker RG-01](docs/research-gates/RG-01.md). |
-| **2 — Memory & scheduling** | PMM/VMM, paging x86-64, `CR3`, proteksi `RX/RO+NX/RW+NX`, GDT/TSS/IDT, timer, scheduler, dan fondasi SMP. | **VALIDATED** — Ring 0/QEMU; [CI run 50608128534](https://github.com/DharuWitjaksono/zero-os/actions/runs/50608128534). [Tracker Stage 2](todo/stage-02-memory-sched.md). |
-| **3 — IPC & capability** | Object–Handle–Rights, HIPC pada TLS `0x100`, dan minimal Service Manager (`sm`). | **VALIDATED** — Ring 0 self-test/QEMU; [CI run 50611060540](https://github.com/DharuWitjaksono/zero-os/actions/runs/50611060540). [Tracker Stage 3](todo/stage-03-ipc-capability.md). |
-| **4 — Storage & filesystem** | Parser tabel ACPI, SHM 4 KiB, PCIe ECAM, AHCI DMA dan jalur filesystem **read-only** pada QEMU. | **VALIDATED (RO)** — [CI evidence 50611828602–50642746526](https://github.com/DharuWitjaksono/zero-os/actions). Disk write, power-loss safety, dan hardening `ahci root_cluster < 2` belum termasuk. [Tracker Stage 4](todo/stage-04-storage-fs.md). |
-| **5 — Network & drivers** | VirtIO-net, ARP/ICMP, adapter `smoltcp`, DHCPv4, serta TCP handshake dan echo pada QEMU. Driver/network path masih berada di Ring 0. | **VALIDATED (Ring 0 / QEMU)** — [Tracker Stage 5](todo/stage-05-network-drivers.md). Bare-metal NIC, DNS/TLS, dan isolasi DMA dengan IOMMU belum tervalidasi. |
-| **6 — Display, shell & OOBE** | `zero-compositor`, `zero-shell`, shell desktop, OOBE empat langkah, input PS/2, dan perpindahan workspace; boot USB bare-metal `minimal` serta `desktop-live`. | **VALIDATED (scope)** — `v0.6.1-baremetal` / `d20e874`. Host acceptance model **26/26**; perangkat touch, screen reader, hotplug, dan DPI fisik belum diuji. [Tracker Stage 6](todo/stage-06-display-shell-oobe.md). |
-| **7 — ABI & native apps** | 7a `zero-abi`; 7b lifecycle `sm`; 7c Rights/SHM/SyscallNumber; 7d `zero-monitor`, `zero-term`, `zero-settings`, dan `zero-filer` read-only. | **VALIDATED (7a–7d; 4/4 apps)** — runtime self-test QEMU. `zero-filer` memakai in-memory fixture; FAT32/AHCI/SHM integration dan write belum termasuk. [Tracker Stage 7](todo/stage-07-native-apps.md) · [Stage 7d specification](docs/stage-07d-native-apps-spec.md). |
+- ZERO OS remains a 100% Rust, no_std, clean-room microkernel project.
+- Keep the kernel/system architecture separate from AURORA OS, WinRust, and Horizon Launcher.
+- AHCI, NVMe, and VirtIO-net DMA paths remain in Ring 0 until Stage 9 IOMMU support is implemented and validated.
+- Stage 8b-3 may execute only the repository-pinned synthetic fixture through its kernel-owned test harness. It does not expose a general PE-loading service.
+- SMEP/SMAP are deferred to Stage 10. Do not describe the Stage 8b-3 result as complete supervisor/user isolation.
+- Never copy or launder proprietary, GPL, or LGPL implementation code into the MIT core.
 
-### Batas validasi yang masih berlaku
+## Visual evidence
 
-- **Storage:** Stage 4 dan `zero-filer` Stage 7d tetap read-only. Jangan menyimpulkan operasi write atau integrasi penuh FAT/AHCI sudah selesai.
-- **Network:** hasil Stage 5 adalah bukti QEMU/Ring 0, bukan bukti driver NIC bare-metal atau DMA aman di Ring 3. IOMMU Stage 9 tetap menjadi gate.
-- **Display:** Stage 6 tervalidasi pada boot/OOBE scope yang disebutkan. Touch fisik, screen reader, hotplug, dan DPI fisik tetap `NOT TESTED`; detailnya ada di tracker Stage 6.
-- **Native apps:** 4/4 aplikasi lolos self-test pada scope QEMU yang dicatat. Pemisahan PCI (`pcid`), jalur `sm` restart-failure `max_restarts → Failed`, dan migrasi driver DMA tetap `DEFER`.
-
-## Bare-metal visual evidence
-
-Empat foto di bawah adalah aset visual yang saat ini tersimpan di repository. Foto ini mendokumentasikan diagnostik kernel dan closeout OOBE/bare-metal, bukan screenshot lengkap seluruh fitur Stage 1–7. Rincian cakupan serta aset yang belum tersedia ada di [indeks visual](docs/evidence/README.md).
-
-| Evidence | Commit | Keterangan |
-|---|---|---|
-| ![#GP diagnostic dump](docs/evidence/01-gp-diag-874a7c2.jpg) | `874a7c2` | Foto diagnostik exception saat investigasi GDT/STAR; ini rekaman debugging, bukan bukti boot sukses. |
-| ![09 MINIMAL OK](docs/evidence/04-minimal-ok-1907aea.jpg) | `1907aea` | Foto marker `09 MINIMAL OK` setelah koreksi `IA32_STAR`. |
-| ![Desktop OOBE initial state](docs/evidence/02-desktop-oobe-left.jpg) | `f4867c3` | Foto monitor yang mendokumentasikan state awal progress OOBE. |
-| ![Desktop OOBE later state](docs/evidence/03-desktop-oobe-right.jpg) | `f4867c3` | Foto monitor yang mendokumentasikan progress OOBE setelah input PS/2. |
-
-**Catatan visual:** foto OOBE adalah foto layar, bukan framebuffer screenshot langsung; sudut pengambilan dan pantulan membatasi keterbacaan. Video closeout yang disebut dalam catatan historis tidak disimpan di repository. Tidak ada foto Stage 1–5 atau Stage 7 yang saat ini tersedia sebagai artefak repository; validasi tahap-tahap tersebut ditunjukkan melalui test, serial log, dan CI.
+The repository currently contains four historical monitor photographs associated with the Stage 6 bare-metal closeout. They are not complete desktop screenshots. See the [evidence index](docs/evidence/README.md) for the inventory, stage coverage, and limitations.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

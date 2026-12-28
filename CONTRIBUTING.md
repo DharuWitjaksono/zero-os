@@ -1,0 +1,70 @@
+# Contributing to ZERO OS
+
+Thank you for considering a contribution. ZERO OS is an experimental, clean-room, 100% Rust microkernel project. Contributions must preserve its architecture, license boundaries, and evidence-based engineering process.
+
+## 1. Before making a change
+
+1. Read the [Master Blueprint](docs/MASTER_BLUEPRINT_v2.5.md), [Repository Administration SOP](docs/REPO_ADMINISTRATION.md), and [Verification Contract](docs/VERIFICATION_CONTRACT.md).
+2. Check the current main branch, open pull requests, and CI state. The repository status snapshot is dated and may be stale.
+3. Confirm that the proposed change belongs in ZERO OS rather than the separate AURORA OS, WinRust, or Horizon Launcher tracks.
+4. Keep the change narrowly scoped. Split unrelated work into separate pull requests.
+
+## 2. Branch and pull request workflow
+
+- Create a descriptive branch from the latest main.
+- Use prefixes such as feat/, fix/, docs/, or chore/.
+- Do not commit directly to main or force-push it.
+- Open a pull request against main and complete the repository PR template.
+- State exactly what changed, why it changed, and what was intentionally left out.
+- Include the exact head SHA and the CI run associated with that SHA. Distinguish pull_request checks from post-merge push checks.
+- Resolve review comments and update the branch from main when required. Re-run CI after any code or workflow change.
+- Do not merge solely because GitHub reports mergeable=true or because an unrelated CI run is green.
+
+## 3. Review and merge discipline
+
+The project uses a maximum of two substantive audit rounds:
+
+1. Initial review of the proposed diff.
+2. A focused re-review of the corrective diff and regressions introduced by those corrections.
+
+Do not reopen unchanged code without new evidence. A BLOCKER or HIGH finding must identify the exact file and location, the concrete failure mechanism, and a reproducer or explicit violated contract. Lower-severity findings must still be actionable and proportionate.
+
+Merge only after the exact PR head has passed all required checks, required review threads are resolved, the target branch is current, and the project maintainer has explicitly approved merge where the project process requires it. After merge, verify the push workflow on the merge commit.
+
+## 4. Rust and kernel requirements
+
+- Preserve no_std constraints and crate boundaries.
+- Keep unsafe code minimal, documented, and justified by a concrete safety invariant.
+- Use checked arithmetic for address, length, alignment, and range calculations.
+- Prefer explicit error types and fail-closed behavior over silent fallback.
+- Add positive and negative tests for contract boundaries.
+- Never use a passing host test as evidence of QEMU, Ring 3, or bare-metal behavior.
+- Keep DMA-capable drivers in Ring 0 until the Stage 9 IOMMU gate is implemented and validated.
+
+## 5. Clean-room policy
+
+Use public specifications, independently written tests, architectural descriptions, and observable external behavior. Do not copy, port, adapt, or translate source code from proprietary, GPL, or LGPL projects into the MIT core. Do not use AI to launder restricted implementation code. Document the source and license of any external reference or asset.
+
+## 6. Documentation requirements
+
+- Write maintained documentation in professional US English.
+- Prefer concise headings, descriptive tables, stable relative links, and explicit status definitions.
+- Separate current facts from historical records and future targets.
+- Label design-only statements as proposed or planned.
+- Keep exact commit SHAs, PR numbers, branch heads, and CI run IDs in the dated snapshot.
+- Never describe a feature as validated unless the required evidence exists for the exact scope.
+- Do not claim that a referenced image, PDF, or build artifact exists unless it is present in the repository.
+
+## 7. Verification checklist
+
+Run the checks relevant to the change. CI currently requires:
+
+- rust-checks
+- rg01-qemu-matrix (1, 1024M)
+- rg01-qemu-matrix (1, 2048M)
+- rg01-qemu-matrix (2, 1024M)
+- rg01-qemu-matrix (2, 2048M)
+- rg01-qemu-matrix (4, 1024M)
+- rg01-qemu-matrix (4, 2048M)
+
+A documentation-only change must not alter code, build configuration, or CI workflow unless that scope is explicitly approved and independently justified.
