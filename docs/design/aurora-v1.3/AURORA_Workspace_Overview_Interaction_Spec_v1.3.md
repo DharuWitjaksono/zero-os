@@ -7,14 +7,15 @@
 **Signature interaction:** Context Anchor  
 **Method:** Design Anything v0.7.0 + Unslop Anything v0.11.0 (selected procedures)  
 **Revision:** 1.3  
-**Status:** PROPOSED — Input & Display Validation Draft  
+**Status:** HISTORICAL PROPOSAL — not an implementation or validation record.  
+**Authority:** [`DESIGN.md`](../../../DESIGN.md) is the current AURORA v0.6 visual authority; this v1.3 document does not override it.  
 **Implementation target:** Native desktop UI, implemented in Rust
 
 ---
 
 ## 0. Evidence boundary
 
-This revision defines keyboard, touch, multi-monitor, mixed-scaling and display-disconnect behavior. It adds static vector mockups and acceptance tests. The mockups are not runtime captures.
+This revision proposes keyboard, touch, multi-monitor, mixed-scaling, and display-disconnect behavior. It defines acceptance tests but does not establish implementation or runtime validation. The referenced PNG/SVG mockup assets are not present in the repository tree at the 28 December 2026 checkpoint.
 
 **Not tested:** native keyboard event delivery, focus manager behavior, touch hardware, gesture arbitration, screen-reader output, actual display enumeration, DPI transforms, hotplug, window relocation, or native renderer clipping. All dimensions and timings below are proposed logical-pixel values until verified on target hardware.
 
@@ -285,14 +286,16 @@ These are proposed test fixtures, not supported-hardware claims.
 
 No visual score is assigned; only static vector mockups exist.
 
-## 10. Artifacts
+## 10. Proposed artifacts — not committed
+
+The following names describe proposed exports only. No corresponding PNG or SVG files were present in the repository tree at the 28 December 2026 checkpoint:
 
 - `AURORA_Keyboard_Focus_Validation.png` — keyboard focus and navigation.
-- `AURORA_Touch_Interaction_Validation.png` — tap, long-press, drag and fallback.
+- `AURORA_Touch_Interaction_Validation.png` — tap, long-press, drag, and fallback.
 - `AURORA_Multi_Monitor_Workspace_Validation.png` — one workspace across two displays.
 - `AURORA_Display_Scaling_Context_Anchor.png` — display-local transform and anchored placement.
-- `AURORA_Keyboard_Touch_MultiMonitor_Validation_Board.png` — all four visuals.
-- Matching `.svg` files are editable sources.
+- `AURORA_Keyboard_Touch_MultiMonitor_Validation_Board.png` — proposed combined overview.
+- Matching `.svg` editable source files are also proposed, not committed.
 
 ## 11. Current status
 
