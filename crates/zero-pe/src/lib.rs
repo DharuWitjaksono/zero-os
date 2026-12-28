@@ -6,6 +6,7 @@
 pub mod fixture_8b;
 pub mod fixture_8c;
 pub mod mapping_plan;
+pub mod reloc;
 pub mod stage8c_policy;
 pub use fixture_8b::{
     build_stage8b_fixture, sha256_bytes, STAGE8B_ENTRY_POINT_RVA, STAGE8B_ENTRY_POINT_VA,
@@ -16,6 +17,11 @@ pub use fixture_8c::{STAGE8C_HELLO_LEN, STAGE8C_HELLO_PE, STAGE8C_HELLO_SHA256};
 pub use mapping_plan::{
     MappingPlan, MappingPlanError, PageMapping, PageMappingIter, PagePermissions, PageSource,
     PAGE_SIZE_4K, PAGE_SIZE_4K_U64,
+};
+pub use reloc::{
+    apply_base_relocations, validate_base_relocations, RelocError, RelocStats,
+    IMAGE_REL_BASED_ABSOLUTE, IMAGE_REL_BASED_DIR64, RELOC_BLOCK_HEADER_LEN, RELOC_DIR64_WIDTH,
+    RELOC_ENTRY_LEN,
 };
 pub use stage8c_policy::{
     parse_stage8c_directories, Stage8cDirectories, Stage8cDirectoryError, DATA_DIR_BASERELOC_INDEX,
