@@ -459,6 +459,24 @@ mod tests {
     }
 
     #[test]
+    fn madt_rejects_more_than_256_enabled_xapic_entries() {
+        let total = SDT_HEADER_LEN + 8 + 257 * 8;
+        let mut buf = vec![0u8; total];
+        buf[0..4].copy_from_slice(b"APIC");
+        buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
+        for idx in 0..257usize {
+            let off = SDT_HEADER_LEN + 8 + idx * 8;
+            buf[off] = 0;
+            buf[off + 1] = 8;
+            buf[off + 3] = idx as u8;
+            buf[off + 4..off + 8].copy_from_slice(&1u32.to_le_bytes());
+        }
+        fix_checksum(&mut buf, 9);
+
+        assert_eq!(parse_madt_bytes(&buf), Err(AcpiError::InvalidLength));
+    }
+
+    #[test]
     fn mcfg_parses_ecam_base_and_rejects_bad_length() {
         let total = SDT_HEADER_LEN + 8 + 16;
         let mut buf = [0u8; SDT_HEADER_LEN + 8 + 16];
