@@ -379,7 +379,10 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
         }
 
         // This probe expects a FAT16/FAT32 VBR; skip protective GPT, Linux, and extended containers.
-        let fat_compatible = matches!(part_type, 0x04 | 0x06 | 0x0B | 0x0C | 0x0E | 0x16 | 0x1B | 0x1C | 0xEF);
+        let fat_compatible = matches!(
+            part_type,
+            0x04 | 0x06 | 0x0B | 0x0C | 0x0E | 0x16 | 0x1B | 0x1C | 0xEF
+        );
 
         let lba_start = read_le32(sector, off + 8);
         let sector_count = read_le32(sector, off + 12);
