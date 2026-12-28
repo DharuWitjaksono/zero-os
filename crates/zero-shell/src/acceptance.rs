@@ -99,7 +99,15 @@ impl DisplayInfo {
 
     /// Convert a logical pixel measurement using this display's DPI scale.
     pub const fn to_physical_px(&self, logical_px: u32) -> u32 {
-        (logical_px.saturating_mul(self.scale_percent as u32) + 50) / 100
+        // Keep the intermediate in u64: saturating u32 multiplication would distort
+        // large measurements before the final result can be clamped to the API range.
+        let scaled = (logical_px as u64) * (self.scale_percent as u64) + 50;
+        let physical = scaled / 100;
+        if physical > u32::MAX as u64 {
+            u32::MAX
+        } else {
+            physical as u32
+        }
     }
 
     /// Portrait displays reflow preview groups vertically; landscape horizontally.
@@ -668,6 +676,7 @@ mod tests {
         // DPI-01: per-display logical -> physical scaling.
         assert_eq!(d100.to_physical_px(44), 44);
         assert_eq!(d150_neg.to_physical_px(44), 66);
+        assert_eq!(d150_neg.to_physical_px(u32::MAX), u32::MAX);
         // DPI-02 & DPI-03: edge anchor stays strictly inside trigger display (incl. negative X).
         let edge_anchor = Rect::new(-100, 1000, 220, 140);
         let clamped = d150_neg.clamp_anchor(edge_anchor);

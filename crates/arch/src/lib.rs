@@ -1,6 +1,7 @@
 #![no_std]
 
 use core::mem::size_of;
+use core::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 pub const KERNEL_CODE_SELECTOR: u16 = 0x08;
 pub const KERNEL_DATA_SELECTOR: u16 = 0x10;
@@ -275,6 +276,171 @@ pub const fn pit_divisor(hz: u32) -> Result<u16, ArchError> {
     Ok(div as u16)
 }
 
+const TLB_MODE_INVLP: u8 = 0;
+const TLB_MODE_FLUSH_CACHE: u8 = 1;
+
+/// Requested operation carried by a generation-tagged TLB shootdown transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlbShootdownOp {
+    Invlpg(u64),
+    FlushCacheAndTlb,
+}
+
+#[inline]
+const fn pack_ack_state(generation: u32, ack_mask: u32) -> u64 {
+    ((generation as u64) << 32) | (ack_mask as u64)
+}
+
+#[inline]
+const fn unpack_ack_state(state: u64) -> (u32, u32) {
+    ((state >> 32) as u32, state as u32)
+}
+
+/// Generation-tagged, per-CPU idempotent TLB/cache shootdown protocol state.
+///
+/// Layout of `ack_state`:
+/// - bits `[63:32]`: non-zero transaction generation (`0` means idle / closed)
+/// - bits `[31:0]`: per-CPU ACK bitmask (`1 << cpu_id`, idempotent for duplicate/late IPIs)
+pub struct TlbShootdownState {
+    next_gen: AtomicU32,
+    active_gen: AtomicU32,
+    mode: AtomicU8,
+    va: AtomicU64,
+    ack_state: AtomicU64,
+}
+
+impl Default for TlbShootdownState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TlbShootdownState {
+    pub const fn new() -> Self {
+        Self {
+            next_gen: AtomicU32::new(1),
+            active_gen: AtomicU32::new(0),
+            mode: AtomicU8::new(TLB_MODE_INVLP),
+            va: AtomicU64::new(0),
+            ack_state: AtomicU64::new(0),
+        }
+    }
+
+    fn alloc_gen(&self) -> u32 {
+        loop {
+            let cur = self.next_gen.load(Ordering::Relaxed);
+            let next = if cur == u32::MAX { 1 } else { cur + 1 };
+            if self
+                .next_gen
+                .compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                return cur;
+            }
+        }
+    }
+
+    /// Publish a new shootdown transaction and return its non-zero generation ID.
+    /// Caller must hold the shootdown initiator lock.
+    pub fn begin(&self, op: TlbShootdownOp) -> u32 {
+        match op {
+            TlbShootdownOp::Invlpg(va) => {
+                self.mode.store(TLB_MODE_INVLP, Ordering::Release);
+                self.va.store(va, Ordering::Release);
+            }
+            TlbShootdownOp::FlushCacheAndTlb => {
+                self.mode.store(TLB_MODE_FLUSH_CACHE, Ordering::Release);
+                self.va.store(0, Ordering::Release);
+            }
+        }
+        let gen = self.alloc_gen();
+        self.ack_state
+            .store(pack_ack_state(gen, 0), Ordering::Release);
+        self.active_gen.store(gen, Ordering::Release);
+        gen
+    }
+
+    /// Read a consistent snapshot of the currently active transaction, or `None` if idle/racing.
+    pub fn current_request(&self) -> Option<(u32, TlbShootdownOp)> {
+        let gen = self.active_gen.load(Ordering::Acquire);
+        if gen == 0 {
+            return None;
+        }
+        let mode = self.mode.load(Ordering::Acquire);
+        let va = self.va.load(Ordering::Acquire);
+        if self.active_gen.load(Ordering::Acquire) != gen {
+            return None;
+        }
+        let op = if mode == TLB_MODE_FLUSH_CACHE {
+            TlbShootdownOp::FlushCacheAndTlb
+        } else {
+            TlbShootdownOp::Invlpg(va)
+        };
+        Some((gen, op))
+    }
+
+    /// Record a per-CPU ACK for `gen`. Returns `true` only if `gen` is still active and
+    /// `cpu_id` had not already acknowledged it.
+    pub fn ack(&self, gen: u32, cpu_id: usize) -> bool {
+        if gen == 0 || cpu_id >= 32 {
+            return false;
+        }
+        let bit = 1u32 << cpu_id;
+        loop {
+            let cur = self.ack_state.load(Ordering::Acquire);
+            let (cur_gen, cur_mask) = unpack_ack_state(cur);
+            if cur_gen != gen || (cur_mask & bit) != 0 {
+                return false;
+            }
+            let next = pack_ack_state(gen, cur_mask | bit);
+            if self
+                .ack_state
+                .compare_exchange_weak(cur, next, Ordering::Release, Ordering::Acquire)
+                .is_ok()
+            {
+                return true;
+            }
+        }
+    }
+
+    /// Return the number of distinct CPUs that have acknowledged `gen`.
+    pub fn ack_count(&self, gen: u32) -> u64 {
+        if gen == 0 {
+            return 0;
+        }
+        let (cur_gen, cur_mask) = unpack_ack_state(self.ack_state.load(Ordering::Acquire));
+        if cur_gen != gen {
+            0
+        } else {
+            u64::from(cur_mask.count_ones())
+        }
+    }
+
+    /// Close `gen` on completion, IPI send failure, or timeout so late IPIs cannot ACK it.
+    pub fn finish(&self, gen: u32) {
+        if gen == 0 {
+            return;
+        }
+        let _ = self
+            .active_gen
+            .compare_exchange(gen, 0, Ordering::Release, Ordering::Acquire);
+        loop {
+            let cur = self.ack_state.load(Ordering::Acquire);
+            let (cur_gen, _) = unpack_ack_state(cur);
+            if cur_gen != gen {
+                break;
+            }
+            if self
+                .ack_state
+                .compare_exchange_weak(cur, 0, Ordering::Release, Ordering::Acquire)
+                .is_ok()
+            {
+                break;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,5 +530,54 @@ mod tests {
             pit_divisor(PIT_BASE_HZ + 1),
             Err(ArchError::InvalidPitFrequency)
         );
+    }
+
+    #[test]
+    fn tlb_shootdown_tracks_generation_and_rejects_late_or_duplicate_acks() {
+        let state = TlbShootdownState::new();
+        assert_eq!(state.current_request(), None);
+
+        // Transaction 1: cache+TLB flush times out with only 1 of 3 APs acknowledging.
+        let gen1 = state.begin(TlbShootdownOp::FlushCacheAndTlb);
+        assert_eq!(
+            state.current_request(),
+            Some((gen1, TlbShootdownOp::FlushCacheAndTlb))
+        );
+        assert!(state.ack(gen1, 1));
+        assert!(!state.ack(gen1, 1)); // duplicate from same CPU is ignored
+        assert_eq!(state.ack_count(gen1), 1);
+        state.finish(gen1);
+
+        // Late IPI arriving after timeout sees no active transaction and cannot ACK gen1.
+        assert_eq!(state.current_request(), None);
+        assert!(!state.ack(gen1, 2));
+        assert_eq!(state.ack_count(gen1), 0);
+
+        // Transaction 2: INVLPG starts; a stale ACK from gen1 cannot pollute gen2.
+        let gen2 = state.begin(TlbShootdownOp::Invlpg(0x4000));
+        assert_ne!(gen1, gen2);
+        assert_eq!(
+            state.current_request(),
+            Some((gen2, TlbShootdownOp::Invlpg(0x4000)))
+        );
+        assert!(!state.ack(gen1, 2));
+        assert_eq!(state.ack_count(gen2), 0);
+        assert!(state.ack(gen2, 1));
+        assert!(state.ack(gen2, 2));
+        assert_eq!(state.ack_count(gen2), 2);
+        assert!(!state.ack(gen2, 32)); // out-of-range CPU id rejected
+        state.finish(gen2);
+    }
+
+    #[test]
+    fn tlb_shootdown_generation_wrap_skips_zero() {
+        let state = TlbShootdownState::new();
+        state.next_gen.store(u32::MAX, Ordering::Relaxed);
+        let g1 = state.begin(TlbShootdownOp::Invlpg(0x1000));
+        assert_eq!(g1, u32::MAX);
+        state.finish(g1);
+        let g2 = state.begin(TlbShootdownOp::FlushCacheAndTlb);
+        assert_eq!(g2, 1);
+        state.finish(g2);
     }
 }

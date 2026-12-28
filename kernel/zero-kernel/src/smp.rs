@@ -19,9 +19,17 @@ const MB_ENTRY_ADDR: u64 = 0x8108;
 const MB_STACK_TOP: u64 = 0x8110;
 const MB_CPU_ID: u64 = 0x8118;
 const MB_APIC_ID: u64 = 0x8120;
+const MB_REQUIRE_NX: u64 = 0x8128;
+const MB_AP_FEATURE_ERROR: u64 = 0x8130;
 
 const AP_STACK_BYTES: usize = 16 * 1024;
 const ITERS_PER_CPU: u64 = 1000;
+const PIT_CH0_PORT: u16 = 0x40;
+const PIT_COMMAND_PORT: u16 = 0x43;
+const PIT_RELOAD_100_HZ: u32 = 11_931;
+const INIT_ASSERT_WAIT_PIT_STEPS: u32 = 23_864; // mode-3 count decrements by 2 per PIT clock
+const SIPI_GAP_WAIT_PIT_STEPS: u32 = 478; // approximately 200 us at 2 count steps per PIT clock
+const AP_STARTUP_TIMEOUT_PIT_STEPS: u32 = 2_386_364; // approximately 1 second
 
 static LAPIC_BASE: AtomicU64 = AtomicU64::new(lapic::DEFAULT_LAPIC_BASE);
 static AP_READY: AtomicBool = AtomicBool::new(false);
@@ -72,9 +80,31 @@ global_asm!(
     "mov cr4, eax",
     "mov eax, [0x8100]",
     "mov cr3, eax",
+    // NX is a per-CPU feature. The BSP communicates whether NXE is required
+    // before SIPI; an AP lacking NX must stop before enabling paging with NX PTEs.
+    "mov esi, 0x100",
+    "mov eax, 0x80000000",
+    "cpuid",
+    "cmp eax, 0x80000001",
+    "jb 2f",
+    "mov eax, 0x80000001",
+    "cpuid",
+    "bt edx, 20",
+    "jc 1f",
+    "2:",
+    "cmp dword ptr [0x8128], 0",
+    "je 3f",
+    "mov dword ptr [0x8130], 1",
+    "cli",
+    "4:",
+    "hlt",
+    "jmp 4b",
+    "1:",
+    "or esi, 0x800",
+    "3:",
     "mov ecx, 0xC0000080",
     "rdmsr",
-    "or eax, 0x900",
+    "or eax, esi",
     "wrmsr",
     "mov ecx, 0x277",
     "mov eax, 0x00070406",
@@ -110,6 +140,22 @@ extern "C" {
     static ap_trampoline_end: u8;
 }
 
+#[cfg(test)]
+mod timing_tests {
+    use super::pit_counter_delta;
+
+    #[test]
+    fn pit_delta_handles_countdown_and_reload() {
+        assert_eq!(pit_counter_delta(10_000, 9_000, 11_931), 1_000);
+        assert_eq!(pit_counter_delta(100, 11_900, 11_931), 131);
+        // Mode 3 odd reload (11_931) loads N - 1 = 11_930 on wrap.
+        assert_eq!(pit_counter_delta(1, 11_930, 11_931), 2);
+        assert_eq!(pit_counter_delta(0, 11_930, 11_931), 1);
+        // Out-of-range latched sample must not underflow/wrap to u32::MAX.
+        assert_eq!(pit_counter_delta(100, 65_000, 11_931), 0);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmpResult {
     pub online_cpus: usize,
@@ -119,10 +165,102 @@ pub struct SmpResult {
 }
 
 #[inline]
-fn spin_delay(iters: u32) {
-    for _ in 0..iters {
+fn pit_counter_delta(previous: u16, current: u16, reload: u32) -> u32 {
+    if current <= previous {
+        u32::from(previous - current)
+    } else {
+        (u32::from(previous) + reload).saturating_sub(u32::from(current))
+    }
+}
+
+/// Read a latched channel-0 PIT count without depending on IRQ delivery.
+#[inline]
+unsafe fn read_pit_channel0() -> u16 {
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") PIT_COMMAND_PORT,
+        in("al") 0x00u8,
+        options(nomem, nostack, preserves_flags)
+    );
+    let low: u8;
+    let high: u8;
+    core::arch::asm!(
+        "in al, dx",
+        in("dx") PIT_CH0_PORT,
+        out("al") low,
+        options(nomem, nostack, preserves_flags)
+    );
+    core::arch::asm!(
+        "in al, dx",
+        in("dx") PIT_CH0_PORT,
+        out("al") high,
+        options(nomem, nostack, preserves_flags)
+    );
+    u16::from_le_bytes([low, high])
+}
+
+/// Wait for measured PIT input-clock progress; this remains functional with IF=0.
+unsafe fn wait_pit_counter_steps(target: u32) {
+    let mut previous = read_pit_channel0();
+    let mut elapsed = 0u32;
+    while elapsed < target {
+        let current = read_pit_channel0();
+        elapsed = elapsed.saturating_add(pit_counter_delta(previous, current, PIT_RELOAD_100_HZ));
+        previous = current;
         core::hint::spin_loop();
     }
+}
+
+/// Poll a condition with a hardware-timed deadline instead of a CPU-speed-dependent spin count.
+unsafe fn wait_until_pit_counter_steps<F>(target: u32, mut condition: F) -> bool
+where
+    F: FnMut() -> bool,
+{
+    let mut previous = read_pit_channel0();
+    let mut elapsed = 0u32;
+    while elapsed < target {
+        if condition() {
+            return true;
+        }
+        let current = read_pit_channel0();
+        elapsed = elapsed.saturating_add(pit_counter_delta(previous, current, PIT_RELOAD_100_HZ));
+        previous = current;
+        core::hint::spin_loop();
+    }
+    condition()
+}
+
+/// Mask legacy PIC delivery for the complete INIT/SIPI startup protocol.
+unsafe fn mask_legacy_pic() {
+    core::arch::asm!("cli", options(nomem, nostack));
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0x21u16,
+        in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags)
+    );
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0xA1u16,
+        in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags)
+    );
+}
+
+/// Restore the kernel's configured PIT-only legacy PIC routing.
+unsafe fn restore_legacy_pic() {
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0x21u16,
+        in("al") 0xFEu8,
+        options(nomem, nostack, preserves_flags)
+    );
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0xA1u16,
+        in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags)
+    );
 }
 
 fn bump_counters(cpu_id: usize) {
@@ -147,7 +285,7 @@ extern "sysv64" fn ap_entry(cpu_id: u64, apic_id: u64) -> ! {
     assert!(gs_ok, "AP PerCpu GS_BASE init failed");
     // SAFETY: `base` is the validated identity-mapped xAPIC MMIO page.
     unsafe {
-        let _ = lapic::enable(base, 0xFF);
+        lapic::enable(base, 0xFF).expect("AP Local APIC enable failed");
     }
     AP_READY.store(true, Ordering::Release);
     bump_counters(cpu_id as usize);
@@ -209,6 +347,20 @@ unsafe fn install_trampoline(pml4_phys: u64) {
         MB_ENTRY_ADDR as *mut u64,
         ap_entry as *const () as usize as u64,
     );
+
+    // If the BSP enabled NXE, every AP sharing its page tables must support NX.
+    let efer_lo: u32;
+    let efer_hi: u32;
+    core::arch::asm!(
+        "rdmsr",
+        in("ecx") 0xC000_0080u32,
+        out("eax") efer_lo,
+        out("edx") efer_hi,
+        options(nomem, nostack, preserves_flags)
+    );
+    let require_nx = ((efer_hi as u64) << 32 | efer_lo as u64) & (1 << 11) != 0;
+    write_volatile(MB_REQUIRE_NX as *mut u32, if require_nx { 1 } else { 0 });
+    write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 }
 
 /// Bring up all enabled Application Processors listed in `madt` via INIT-SIPI-SIPI
@@ -223,6 +375,9 @@ pub unsafe fn bring_up_aps(
     madt: MadtSummary,
     pml4_phys: u64,
 ) -> SmpResult {
+    // Keep BSP interrupts disabled and mask legacy PIC delivery while the AP startup
+    // protocol is in progress. PIT channel 0 is polled directly for calibrated waits.
+    mask_legacy_pic();
     LAPIC_BASE.store(lapic_base, Ordering::Release);
     arch_x86::set_lapic_base(lapic_base);
     SMP_COUNTER.store(0, Ordering::Release);
@@ -233,12 +388,39 @@ pub unsafe fn bring_up_aps(
     install_trampoline(pml4_phys);
     crate::fb::checkpoint(5, "04.2 IPI");
 
-    let total_madt = madt.local_apic_count.min(percpu::MAX_CPUS);
+    let total_madt = madt.local_apic_count;
+    assert!(
+        total_madt <= madt.local_apic_ids.len(),
+        "MADT Local APIC count exceeds parser capacity"
+    );
+    let madt_ids = &madt.local_apic_ids[..total_madt];
+    let mut bsp_seen = false;
+    for (idx, &apic_id) in madt_ids.iter().enumerate() {
+        if apic_id == bsp_apic_id {
+            if bsp_seen {
+                panic!("MADT contains duplicate BSP Local APIC ID {}", bsp_apic_id);
+            }
+            bsp_seen = true;
+        }
+        if madt_ids[..idx].contains(&apic_id) {
+            panic!("MADT contains duplicate Local APIC ID {}", apic_id);
+        }
+    }
+    if !bsp_seen {
+        panic!(
+            "BSP Local APIC ID {} is absent from all {} MADT processor entries",
+            bsp_apic_id, total_madt
+        );
+    }
+
+    let expected_cpus = total_madt.clamp(1, percpu::MAX_CPUS);
     let mut online_cpus = 1usize;
     let mut expected_mask = 1u64; // bit 0 for BSP
 
     let mut next_cpu_id = 1usize;
-    for &apic_id in madt.local_apic_ids.iter().take(total_madt) {
+    // Reserve logical CPU 0 for the BSP, even when firmware lists it after AP entries.
+    // Start at most MAX_CPUS - 1 APs; remaining valid MADT processors stay offline.
+    for &apic_id in madt_ids {
         if apic_id == bsp_apic_id {
             continue;
         }
@@ -254,43 +436,60 @@ pub unsafe fn bring_up_aps(
         write_volatile(MB_CPU_ID as *mut u64, cpu_id as u64);
         write_volatile(MB_APIC_ID as *mut u64, apic_id as u64);
         AP_READY.store(false, Ordering::Release);
+        write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 
         lapic::send_init_ipi(lapic_base, apic_id, true).expect("INIT assert failed");
-        spin_delay(20_000);
+        wait_pit_counter_steps(INIT_ASSERT_WAIT_PIT_STEPS);
         lapic::send_init_ipi(lapic_base, apic_id, false).expect("INIT deassert failed");
-        spin_delay(10_000);
+        wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
 
         lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
-        spin_delay(10_000);
+        wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
         if !AP_READY.load(Ordering::Acquire) {
+            // The preceding PIT wait already satisfies the minimum inter-SIPI delay.
             lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
         }
 
-        let mut spins = 0u32;
-        while !AP_READY.load(Ordering::Acquire) && spins < 5_000_000 {
-            core::hint::spin_loop();
-            spins += 1;
+        let ap_ready = wait_until_pit_counter_steps(AP_STARTUP_TIMEOUT_PIT_STEPS, || {
+            AP_READY.load(Ordering::Acquire)
+        });
+        if core::ptr::read_volatile(MB_AP_FEATURE_ERROR as *const u32) != 0 {
+            panic!(
+                "AP {} lacks NX support required by BSP page tables",
+                apic_id
+            );
         }
-        if AP_READY.load(Ordering::Acquire) {
-            online_cpus += 1;
-            expected_mask |= 1u64 << cpu_id;
+        if !ap_ready {
+            // Do not reuse the shared trampoline mailbox for another AP: a late AP could
+            // otherwise consume the next CPU's stack/ID and falsely satisfy AP_READY.
+            panic!(
+                "AP {} failed to reach ready state before startup timeout",
+                apic_id
+            );
         }
+        online_cpus += 1;
+        expected_mask |= 1u64 << cpu_id;
     }
 
     // BSP participates in the same contended atomic + Spinlock workload.
     bump_counters(0);
 
-    let mut spins = 0u32;
-    while (SMP_DONE_MASK.load(Ordering::Acquire) & expected_mask) != expected_mask
-        && spins < 5_000_000
-    {
-        core::hint::spin_loop();
-        spins += 1;
+    let smp_complete = wait_until_pit_counter_steps(AP_STARTUP_TIMEOUT_PIT_STEPS, || {
+        (SMP_DONE_MASK.load(Ordering::Acquire) & expected_mask) == expected_mask
+    });
+    let completed_mask = SMP_DONE_MASK.load(Ordering::Acquire);
+    if !smp_complete || (completed_mask & expected_mask) != expected_mask {
+        panic!(
+            "SMP AP initialization incomplete: completed=0x{:x} expected=0x{:x}",
+            completed_mask, expected_mask
+        );
     }
+
+    restore_legacy_pic();
 
     SmpResult {
         online_cpus,
-        expected_cpus: total_madt.max(1),
+        expected_cpus,
         atomic_count: SMP_COUNTER.load(Ordering::Acquire),
         lock_count: *SMP_LOCK.lock(),
     }

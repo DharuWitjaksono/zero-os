@@ -11,18 +11,21 @@ pub enum PmmError {
     OutOfRange,
     DoubleFree,
     NotTracked,
+    ReservedFrame,
 }
 
 /// 4 KiB frame-based bitmap Physical Memory Manager (PMM).
 ///
 /// Bit convention:
-/// - `1` = free frame (usable and unallocated)
-/// - `0` = allocated / reserved / outside bitmap range
+/// - `free_bitmap`: `1` = free frame (usable and unallocated), `0` = allocated / reserved / outside range
+/// - `usable_bitmap`: `1` = usable frame from UEFI memory map (above 1 MiB)
+/// - `reserved_bitmap`: `1` = frame reserved via `reserve_range()` (must never be freed via `free_frame()`)
 ///
-/// Use `WORDS = 16_384` (256 KiB in `.bss` across `free_bitmap` and `usable_bitmap`) to cover 4 GiB of physical RAM.
+/// Use `WORDS = 16_384` (384 KiB in `.bss` across the three bitmaps) to cover 4 GiB of physical RAM.
 pub struct BitmapPmm<const WORDS: usize> {
     free_bitmap: [u64; WORDS],
     usable_bitmap: [u64; WORDS],
+    reserved_bitmap: [u64; WORDS],
     total_usable: usize,
     free_count: usize,
 }
@@ -40,6 +43,7 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
         Self {
             free_bitmap: [0; WORDS],
             usable_bitmap: [0; WORDS],
+            reserved_bitmap: [0; WORDS],
             total_usable: 0,
             free_count: 0,
         }
@@ -64,6 +68,7 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
     pub fn init_from_regions(&mut self, regions: &[MemoryRegion]) {
         self.free_bitmap = [0; WORDS];
         self.usable_bitmap = [0; WORDS];
+        self.reserved_bitmap = [0; WORDS];
         self.total_usable = 0;
         self.free_count = 0;
 
@@ -124,6 +129,9 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
         }
         let word_idx = frame / 64;
         let mask = 1u64 << (frame % 64);
+        if (self.reserved_bitmap[word_idx] & mask) != 0 {
+            return Err(PmmError::ReservedFrame);
+        }
         if (self.usable_bitmap[word_idx] & mask) == 0 {
             return Err(PmmError::NotTracked);
         }
@@ -149,6 +157,7 @@ impl<const WORDS: usize> BitmapPmm<WORDS> {
     fn mark_used(&mut self, frame: usize) {
         let word_idx = frame / 64;
         let mask = 1u64 << (frame % 64);
+        self.reserved_bitmap[word_idx] |= mask;
         if (self.free_bitmap[word_idx] & mask) != 0 {
             self.free_bitmap[word_idx] &= !mask;
             self.free_count -= 1;
@@ -213,6 +222,24 @@ mod tests {
         assert_eq!(pmm.free_frame(0x80_0000), Err(PmmError::OutOfRange));
         assert_eq!(pmm.free_frame(0x20_4000), Err(PmmError::NotTracked));
         assert_eq!(pmm.free_frame(0x20_0000), Err(PmmError::DoubleFree));
+    }
+
+    #[test]
+    fn rejects_freeing_reserved_frame_within_usable_range() {
+        let mut pmm: BitmapPmm<16> = BitmapPmm::new();
+        let regions = [reg(0x20_0000, 4, MemoryRegionKind::Usable)];
+        pmm.init_from_regions(&regions);
+        pmm.reserve_range(0x20_0000, 0x20_2000);
+        assert_eq!(pmm.free_frames(), 2);
+
+        assert_eq!(pmm.free_frame(0x20_0000), Err(PmmError::ReservedFrame));
+        assert_eq!(pmm.free_frame(0x20_1000), Err(PmmError::ReservedFrame));
+        assert_eq!(pmm.free_frames(), 2);
+
+        let a = pmm.alloc_frame().unwrap();
+        assert_eq!(a, 0x20_2000);
+        assert_eq!(pmm.free_frame(a), Ok(()));
+        assert_eq!(pmm.free_frames(), 2);
     }
 
     #[test]
