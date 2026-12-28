@@ -33,7 +33,8 @@ pub struct SdtHeader {
     pub checksum: u8,
 }
 
-pub const MAX_LOCAL_APICS: usize = 8;
+// xAPIC IDs are 8-bit, so at most 256 distinct processor IDs can exist.
+pub const MAX_LOCAL_APICS: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MadtSummary {
@@ -201,9 +202,12 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
             0 if entry_len >= 8 => {
                 let proc_flags = read_u32_le(bytes, off + 4)?;
                 if (proc_flags & 0x3) != 0 {
-                    if local_apic_count < MAX_LOCAL_APICS {
-                        local_apic_ids[local_apic_count] = bytes[off + 3];
+                    if local_apic_count == MAX_LOCAL_APICS {
+                        // More than 256 enabled/online-capable xAPIC entries cannot be
+                        // represented by unique 8-bit APIC IDs; reject instead of truncating.
+                        return Err(AcpiError::InvalidLength);
                     }
+                    local_apic_ids[local_apic_count] = bytes[off + 3];
                     local_apic_count += 1;
                 }
             }
@@ -429,6 +433,29 @@ mod tests {
         assert_eq!(madt.local_apic_ids[0], 3);
         assert_eq!(madt.io_apic_count, 1);
         assert_eq!(madt.io_apic_addr, 0xFEC0_0000);
+    }
+
+
+    #[test]
+    fn madt_preserves_processor_entries_beyond_first_eight() {
+        let total = SDT_HEADER_LEN + 8 + 9 * 8;
+        let mut buf = vec![0u8; total];
+        buf[0..4].copy_from_slice(b"APIC");
+        buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
+        buf[SDT_HEADER_LEN..SDT_HEADER_LEN + 4]
+            .copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+        for id in 0..9u8 {
+            let off = SDT_HEADER_LEN + 8 + usize::from(id) * 8;
+            buf[off] = 0;
+            buf[off + 1] = 8;
+            buf[off + 3] = id;
+            buf[off + 4..off + 8].copy_from_slice(&1u32.to_le_bytes());
+        }
+        fix_checksum(&mut buf, 9);
+
+        let madt = parse_madt_bytes(&buf).unwrap();
+        assert_eq!(madt.local_apic_count, 9);
+        assert_eq!(madt.local_apic_ids[8], 8);
     }
 
     #[test]
