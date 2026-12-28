@@ -11,7 +11,7 @@ This document is the English-language canonical repository version of *SOP Stand
 
 The merge standard is not “zero imperfections forever.” A PR is mergeable when it is free of fatal defects in the active execution path, supported by real execution evidence, and limited to its approved scope.
 
-Once every merge gate in Section 5 passes, close the audit and squash-merge. Reviewers and AI agents must not hold a PR for hypothetical scenarios, speculative future requirements, or unrelated refactoring.
+Once all six merge gates in Section 6 pass, close the audit and squash-merge. Reviewers and AI agents must not hold a PR for hypothetical scenarios, speculative future requirements, or unrelated refactoring.
 
 ## 2. Evidence burden: no speculation, no unsupported claims
 
