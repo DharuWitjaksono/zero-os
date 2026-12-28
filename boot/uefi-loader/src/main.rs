@@ -165,11 +165,12 @@ fn main() -> Status {
     }
 
     let pages = file_size.div_ceil(4096);
-    let buf_ptr = match boot::allocate_pages(AllocateType::AnyPages, MemoryType::LOADER_DATA, pages)
-    {
-        Ok(ptr) => ptr.as_ptr(),
-        Err(_) => return Status::OUT_OF_RESOURCES,
-    };
+    let buf_non_null =
+        match boot::allocate_pages(AllocateType::AnyPages, MemoryType::LOADER_DATA, pages) {
+            Ok(ptr) => ptr,
+            Err(_) => return Status::OUT_OF_RESOURCES,
+        };
+    let buf_ptr = buf_non_null.as_ptr();
 
     let elf_bytes = unsafe { slice::from_raw_parts_mut(buf_ptr, file_size) };
     let mut total_read = 0usize;
@@ -177,11 +178,13 @@ fn main() -> Status {
         match regular_file.read(&mut elf_bytes[total_read..]) {
             Ok(0) => {
                 serial_write("ERR: Unexpected EOF while reading kernel ELF\n");
+                let _ = unsafe { boot::free_pages(buf_non_null, pages) };
                 return Status::LOAD_ERROR;
             }
             Ok(n) => total_read += n,
             Err(_) => {
                 serial_write("ERR: Failed to read kernel ELF\n");
+                let _ = unsafe { boot::free_pages(buf_non_null, pages) };
                 return Status::LOAD_ERROR;
             }
         }
@@ -196,13 +199,16 @@ fn main() -> Status {
         Err(msg) => {
             serial_write(msg);
             serial_write("\n");
+            let _ = unsafe { boot::free_pages(buf_non_null, pages) };
             return Status::LOAD_ERROR;
         }
     };
 
     for i in 0..(ehdr.e_phnum as usize) {
         let off = (ehdr.e_phoff as usize) + i * (ehdr.e_phentsize as usize);
-        let phdr: Elf64Phdr = read_struct_unaligned(elf_bytes, off).unwrap();
+        // SAFETY: `Elf64Phdr` is `#[repr(C)]` with only plain integer fields (every bit pattern
+        // is valid), and `validate_elf` already verified program header bounds.
+        let phdr: Elf64Phdr = unsafe { read_struct_unaligned(elf_bytes, off) }.unwrap();
         if phdr.p_type != PT_LOAD {
             continue;
         }
@@ -216,6 +222,7 @@ fn main() -> Status {
             Ok(ptr) => ptr.as_ptr(),
             Err(_) => {
                 serial_write("ERR: Failed to allocate segment pages\n");
+                let _ = unsafe { boot::free_pages(buf_non_null, pages) };
                 return Status::OUT_OF_RESOURCES;
             }
         };
@@ -229,6 +236,10 @@ fn main() -> Status {
             );
         }
     }
+
+    // Release the temporary LOADER_DATA ELF staging buffer before exit_boot_services() so it
+    // returns to CONVENTIONAL (Usable) memory rather than leaking as Reserved.
+    let _ = unsafe { boot::free_pages(buf_non_null, pages) };
 
     let stack_base = match boot::allocate_pages(
         AllocateType::AnyPages,
