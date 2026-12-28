@@ -2,7 +2,7 @@
 
 **Observation date:** 28 December 2026  
 **Repository:** DharuWitjaksono/zero-os  
-**Snapshot type:** dated GitHub checkpoint, not a live dashboard. Query GitHub again before merge, release, or branch-cleanup decisions.
+**Snapshot type:** dated GitHub checkpoint, not a live dashboard. The listed zero-open-PR state was observed before documentation PR #39 was opened at 04:55 UTC on 28 December 2026. Query GitHub again before merge, release, or branch-cleanup decisions.
 
 ## 1. Main baseline
 
