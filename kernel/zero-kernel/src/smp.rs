@@ -445,7 +445,7 @@ pub unsafe fn bring_up_aps(
         lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
         wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
         if !AP_READY.load(Ordering::Acquire) {
-            wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
+            // The preceding PIT wait already satisfies the minimum inter-SIPI delay.
             lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
         }
 
