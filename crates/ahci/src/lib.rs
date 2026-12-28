@@ -353,6 +353,7 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
     }
 
     let mut active_partition = None;
+    let mut first_valid_partition = None;
     let mut extents = [(0u64, 0u64); 4];
     let mut extent_count = 0usize;
 
@@ -365,16 +366,17 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
         }
 
         let part_type = entry[4];
-        let lba_start = read_le32(sector, off + 8);
-        let sector_count = read_le32(sector, off + 12);
-
-        // A type-zero entry is unused and must be zero in all 16 bytes, including CHS.
+        // A zero partition type marks an unused slot. Its CHS/LBA payload is not
+        // authoritative; require only that an unused entry is not marked active.
         if part_type == 0 {
-            if entry.iter().any(|byte| *byte != 0) {
+            if boot_ind != 0x00 {
                 return None;
             }
             continue;
         }
+
+        let lba_start = read_le32(sector, off + 8);
+        let sector_count = read_le32(sector, off + 12);
 
         // Reject zero-length partitions and extents beyond the 32-bit MBR LBA address space.
         if lba_start == 0 || sector_count == 0 {
@@ -396,19 +398,25 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
         extents[extent_count] = (start_lba, end_lba);
         extent_count += 1;
 
+        let partition = MbrPartition {
+            lba_start,
+            sector_count,
+        };
+        if first_valid_partition.is_none() {
+            first_valid_partition = Some(partition);
+        }
         if boot_ind == 0x80 {
             // The MBR format permits at most one active partition.
             if active_partition.is_some() {
                 return None;
             }
-            active_partition = Some(MbrPartition {
-                lba_start,
-                sector_count,
-            });
+            active_partition = Some(partition);
         }
     }
 
-    active_partition
+    // Prefer the BIOS-active partition, but support valid data disks whose entries
+    // are all inactive (0x00), as is common for UEFI/GPT-hybrid and removable media.
+    active_partition.or(first_valid_partition)
 }
 
 /// Backwards-compatible helper returning only the active partition's start LBA.
@@ -624,6 +632,11 @@ mod tests {
         sector[e2 + 12..e2 + 16].copy_from_slice(&4096u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
 
+        // If no entry is marked active, fall back to the first valid partition.
+        sector[e2] = 0x00;
+        assert_eq!(parse_mbr_first_partition(&sector), Some(2048));
+        sector[e2] = 0x80;
+
         // Invalid boot indicator in a later entry must reject even after an active entry.
         sector[446 + 32] = 0x01;
         assert_eq!(parse_mbr_first_partition(&sector), None);
@@ -633,10 +646,10 @@ mod tests {
         sector[446] = 0x80;
         assert_eq!(parse_mbr_first_partition(&sector), None);
 
-        // An unused entry with non-zero CHS bytes is malformed, not empty.
+        // Unused type-zero entries may contain stale CHS/LBA bytes; ignore their payload.
         sector[446] = 0x00;
         sector[446 + 32 + 1] = 1;
-        assert_eq!(parse_mbr_first_partition(&sector), None);
+        assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
         sector[446 + 32 + 1] = 0;
 
         // LBA end overflow and overlapping primary extents must be rejected.
