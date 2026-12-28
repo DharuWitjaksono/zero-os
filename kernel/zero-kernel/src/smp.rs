@@ -27,8 +27,8 @@ const ITERS_PER_CPU: u64 = 1000;
 const PIT_CH0_PORT: u16 = 0x40;
 const PIT_COMMAND_PORT: u16 = 0x43;
 const PIT_RELOAD_100_HZ: u32 = 11_931;
-const INIT_ASSERT_WAIT_PIT_CLOCKS: u32 = 11_932; // approximately 10 ms
-const SIPI_GAP_WAIT_PIT_CLOCKS: u32 = 239; // approximately 200 us
+const INIT_ASSERT_WAIT_PIT_STEPS: u32 = 23_864; // mode-3 count decrements by 2 per PIT clock
+const SIPI_GAP_WAIT_PIT_STEPS: u32 = 478; // approximately 200 us at 2 count steps per PIT clock
 
 static LAPIC_BASE: AtomicU64 = AtomicU64::new(lapic::DEFAULT_LAPIC_BASE);
 static AP_READY: AtomicBool = AtomicBool::new(false);
@@ -186,7 +186,7 @@ unsafe fn read_pit_channel0() -> u16 {
 }
 
 /// Wait for measured PIT input-clock progress; this remains functional with IF=0.
-unsafe fn wait_pit_clocks(target: u32) {
+unsafe fn wait_pit_counter_steps(target: u32) {
     let mut previous = read_pit_channel0();
     let mut elapsed = 0u32;
     while elapsed < target {
@@ -389,14 +389,14 @@ pub unsafe fn bring_up_aps(
         write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 
         lapic::send_init_ipi(lapic_base, apic_id, true).expect("INIT assert failed");
-        wait_pit_clocks(INIT_ASSERT_WAIT_PIT_CLOCKS);
+        wait_pit_counter_steps(INIT_ASSERT_WAIT_PIT_STEPS);
         lapic::send_init_ipi(lapic_base, apic_id, false).expect("INIT deassert failed");
-        wait_pit_clocks(SIPI_GAP_WAIT_PIT_CLOCKS);
+        wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
 
         lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
-        wait_pit_clocks(SIPI_GAP_WAIT_PIT_CLOCKS);
+        wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
         if !AP_READY.load(Ordering::Acquire) {
-            wait_pit_clocks(SIPI_GAP_WAIT_PIT_CLOCKS);
+            wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
             lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
         }
 
