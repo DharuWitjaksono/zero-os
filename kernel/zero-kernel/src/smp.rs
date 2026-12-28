@@ -24,6 +24,11 @@ const MB_AP_FEATURE_ERROR: u64 = 0x8130;
 
 const AP_STACK_BYTES: usize = 16 * 1024;
 const ITERS_PER_CPU: u64 = 1000;
+const PIT_CH0_PORT: u16 = 0x40;
+const PIT_COMMAND_PORT: u16 = 0x43;
+const PIT_RELOAD_100_HZ: u32 = 11_931;
+const INIT_ASSERT_WAIT_PIT_CLOCKS: u32 = 11_932; // approximately 10 ms
+const SIPI_GAP_WAIT_PIT_CLOCKS: u32 = 239; // approximately 200 us
 
 static LAPIC_BASE: AtomicU64 = AtomicU64::new(lapic::DEFAULT_LAPIC_BASE);
 static AP_READY: AtomicBool = AtomicBool::new(false);
@@ -134,6 +139,17 @@ extern "C" {
     static ap_trampoline_end: u8;
 }
 
+#[cfg(test)]
+mod timing_tests {
+    use super::pit_counter_delta;
+
+    #[test]
+    fn pit_delta_handles_countdown_and_reload() {
+        assert_eq!(pit_counter_delta(10_000, 9_000, 11_931), 1_000);
+        assert_eq!(pit_counter_delta(100, 11_900, 11_931), 131);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmpResult {
     pub online_cpus: usize,
@@ -143,10 +159,59 @@ pub struct SmpResult {
 }
 
 #[inline]
-fn spin_delay(iters: u32) {
-    for _ in 0..iters {
+fn pit_counter_delta(previous: u16, current: u16, reload: u32) -> u32 {
+    if current <= previous {
+        u32::from(previous - current)
+    } else {
+        u32::from(previous) + reload - u32::from(current)
+    }
+}
+
+/// Read a latched channel-0 PIT count without depending on IRQ delivery.
+#[inline]
+unsafe fn read_pit_channel0() -> u16 {
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") PIT_COMMAND_PORT,
+        in("al") 0x00u8,
+        options(nomem, nostack, preserves_flags)
+    );
+    let low: u8;
+    let high: u8;
+    core::arch::asm!("in al, dx", in("dx") PIT_CH0_PORT, out("al") low,
+        options(nomem, nostack, preserves_flags));
+    core::arch::asm!("in al, dx", in("dx") PIT_CH0_PORT, out("al") high,
+        options(nomem, nostack, preserves_flags));
+    u16::from_le_bytes([low, high])
+}
+
+/// Wait for measured PIT input-clock progress; this remains functional with IF=0.
+unsafe fn wait_pit_clocks(target: u32) {
+    let mut previous = read_pit_channel0();
+    let mut elapsed = 0u32;
+    while elapsed < target {
+        let current = read_pit_channel0();
+        elapsed = elapsed.saturating_add(pit_counter_delta(previous, current, PIT_RELOAD_100_HZ));
+        previous = current;
         core::hint::spin_loop();
     }
+}
+
+/// Mask legacy PIC delivery for the complete INIT/SIPI startup protocol.
+unsafe fn mask_legacy_pic() {
+    core::arch::asm!("cli", options(nomem, nostack));
+    core::arch::asm!("out dx, al", in("dx") 0x21u16, in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags));
+    core::arch::asm!("out dx, al", in("dx") 0xA1u16, in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags));
+}
+
+/// Restore the kernel's configured PIT-only legacy PIC routing.
+unsafe fn restore_legacy_pic() {
+    core::arch::asm!("out dx, al", in("dx") 0x21u16, in("al") 0xFEu8,
+        options(nomem, nostack, preserves_flags));
+    core::arch::asm!("out dx, al", in("dx") 0xA1u16, in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags));
 }
 
 fn bump_counters(cpu_id: usize) {
@@ -261,6 +326,9 @@ pub unsafe fn bring_up_aps(
     madt: MadtSummary,
     pml4_phys: u64,
 ) -> SmpResult {
+    // Keep BSP interrupts disabled and mask legacy PIC delivery while the AP startup
+    // protocol is in progress. PIT channel 0 is polled directly for calibrated waits.
+    mask_legacy_pic();
     LAPIC_BASE.store(lapic_base, Ordering::Release);
     arch_x86::set_lapic_base(lapic_base);
     SMP_COUNTER.store(0, Ordering::Release);
@@ -321,13 +389,14 @@ pub unsafe fn bring_up_aps(
         write_volatile(MB_AP_FEATURE_ERROR as *mut u32, 0);
 
         lapic::send_init_ipi(lapic_base, apic_id, true).expect("INIT assert failed");
-        spin_delay(20_000);
+        wait_pit_clocks(INIT_ASSERT_WAIT_PIT_CLOCKS);
         lapic::send_init_ipi(lapic_base, apic_id, false).expect("INIT deassert failed");
-        spin_delay(10_000);
+        wait_pit_clocks(SIPI_GAP_WAIT_PIT_CLOCKS);
 
         lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
-        spin_delay(10_000);
+        wait_pit_clocks(SIPI_GAP_WAIT_PIT_CLOCKS);
         if !AP_READY.load(Ordering::Acquire) {
+            wait_pit_clocks(SIPI_GAP_WAIT_PIT_CLOCKS);
             lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
         }
 
@@ -371,6 +440,8 @@ pub unsafe fn bring_up_aps(
             completed_mask, expected_mask
         );
     }
+
+    restore_legacy_pic();
 
     SmpResult {
         online_cpus,
