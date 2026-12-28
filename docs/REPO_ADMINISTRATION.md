@@ -81,7 +81,7 @@ The Master Blueprint should not contain volatile PR head SHAs, branch state, or 
 
 ## 6. Branch lifecycle and repository settings
 
-At the 28 December 2026 observation:
+At the 28 December 2026 observation, before documentation PR #39 was opened at 04:55 UTC:
 
 - The repository setting delete_branch_on_merge is false. Merged source branches therefore remain until explicitly deleted.
 - allow_update_branch is false. GitHub does not provide the automatic update-branch action under this setting.
