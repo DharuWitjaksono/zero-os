@@ -4,15 +4,22 @@
 //! Read-only, fail-closed PE32+ (`x86_64` Console) header parser for ZERO OS Stage 8a.
 
 pub mod fixture_8b;
+pub mod fixture_8c;
 pub mod mapping_plan;
+pub mod stage8c_policy;
 pub use fixture_8b::{
     build_stage8b_fixture, sha256_bytes, STAGE8B_ENTRY_POINT_RVA, STAGE8B_ENTRY_POINT_VA,
     STAGE8B_EXIT_STUB, STAGE8B_FIXTURE_LEN, STAGE8B_FIXTURE_SHA256, STAGE8B_IMAGE_BASE,
     STAGE8B_SIZE_OF_HEADERS, STAGE8B_SIZE_OF_IMAGE,
 };
+pub use fixture_8c::{STAGE8C_HELLO_LEN, STAGE8C_HELLO_PE, STAGE8C_HELLO_SHA256};
 pub use mapping_plan::{
     MappingPlan, MappingPlanError, PageMapping, PageMappingIter, PagePermissions, PageSource,
     PAGE_SIZE_4K, PAGE_SIZE_4K_U64,
+};
+pub use stage8c_policy::{
+    parse_stage8c_directories, Stage8cDirectories, Stage8cDirectoryError, DATA_DIR_BASERELOC_INDEX,
+    DATA_DIR_TLS_INDEX, STAGE8C_MIN_DATA_DIRS,
 };
 
 pub const DOS_MAGIC: u16 = 0x5A4D;
