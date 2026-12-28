@@ -200,11 +200,7 @@ unsafe fn wait_pit_counter_steps(target: u32) {
     let mut elapsed = 0u32;
     while elapsed < target {
         let current = read_pit_channel0();
-        elapsed = elapsed.saturating_add(pit_counter_delta(
-            previous,
-            current,
-            PIT_RELOAD_100_HZ,
-        ));
+        elapsed = elapsed.saturating_add(pit_counter_delta(previous, current, PIT_RELOAD_100_HZ));
         previous = current;
         core::hint::spin_loop();
     }
@@ -412,7 +408,7 @@ pub unsafe fn bring_up_aps(
         );
     }
 
-    let expected_cpus = total_madt.min(percpu::MAX_CPUS).max(1);
+    let expected_cpus = total_madt.clamp(1, percpu::MAX_CPUS);
     let mut online_cpus = 1usize;
     let mut expected_mask = 1u64; // bit 0 for BSP
 

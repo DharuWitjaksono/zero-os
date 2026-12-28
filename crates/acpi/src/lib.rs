@@ -438,7 +438,7 @@ mod tests {
     #[test]
     fn madt_preserves_processor_entries_beyond_first_eight() {
         let total = SDT_HEADER_LEN + 8 + 9 * 8;
-        let mut buf = vec![0u8; total];
+        let mut buf = [0u8; SDT_HEADER_LEN + 8 + 9 * 8];
         buf[0..4].copy_from_slice(b"APIC");
         buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
         buf[SDT_HEADER_LEN..SDT_HEADER_LEN + 4].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn madt_rejects_more_than_256_enabled_xapic_entries() {
         let total = SDT_HEADER_LEN + 8 + 257 * 8;
-        let mut buf = vec![0u8; total];
+        let mut buf = [0u8; SDT_HEADER_LEN + 8 + 257 * 8];
         buf[0..4].copy_from_slice(b"APIC");
         buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
         for idx in 0..257usize {

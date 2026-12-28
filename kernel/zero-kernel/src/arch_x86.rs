@@ -711,6 +711,7 @@ pub unsafe fn trigger_mmio_cache_tlb_shootdown(
     TLB_SHOOTDOWN_ACKS.store(0, Ordering::Release);
     TLB_SHOOTDOWN_FLUSH_CACHE.store(true, Ordering::Release);
     if lapic::send_fixed_ipi_all_excluding_self(base, TLB_SHOOTDOWN_VECTOR).is_err() {
+        TLB_SHOOTDOWN_FLUSH_CACHE.store(false, Ordering::Release);
         return Err(TlbShootdownError::IpiFailed);
     }
 
@@ -721,13 +722,13 @@ pub unsafe fn trigger_mmio_cache_tlb_shootdown(
         spins += 1;
     }
     let acks = TLB_SHOOTDOWN_ACKS.load(Ordering::Acquire);
+    TLB_SHOOTDOWN_FLUSH_CACHE.store(false, Ordering::Release);
     if acks < target {
         return Err(TlbShootdownError::Timeout {
             acks,
             expected: target,
         });
     }
-    TLB_SHOOTDOWN_FLUSH_CACHE.store(false, Ordering::Release);
     Ok(acks)
 }
 
