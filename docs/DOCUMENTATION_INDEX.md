@@ -11,6 +11,7 @@ This page is the navigation hub for maintained ZERO OS documentation. All mainta
 | [DESIGN.md](../DESIGN.md) | AURORA v0.6 visual and interaction specification. | Current AURORA visual authority. |
 | [Contributing Guide](../CONTRIBUTING.md) | Contributor workflow, review expectations, and evidence standards. | Contributor process. |
 | [Repository Administration SOP](REPO_ADMINISTRATION.md) | GitHub governance, PR/CI attribution, snapshot lifecycle, and branch housekeeping. | Repository administration process. |
+| [Standard PR Merge SOP v1.3](PR_MERGE_SOP_v1.3.md) | Evidence requirements, audit stop rules, PR sizing, risk handling, six merge gates, and post-merge controls. | **Mandatory PR review and merge policy for PR #40 onward.**
 | [Verification Contract](VERIFICATION_CONTRACT.md) | Required evidence for implementation, tests, and runtime claims. | Verification policy. |
 | [Repository Status Snapshot](REPO_STATUS_SNAPSHOT.md) | Dated observation of main, PRs, CI, branches, and repository settings. | Historical operational checkpoint only. |
 

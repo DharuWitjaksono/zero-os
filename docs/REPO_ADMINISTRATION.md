@@ -10,8 +10,9 @@ Use the following order of authority:
 2. **Subsystem specifications and stage trackers** define technical requirements and acceptance criteria.
 3. **The Master Blueprint** provides the stable, consolidated architecture and stage summary.
 4. **Merged pull requests and matching workflow/runtime evidence** substantiate changes and validation claims.
-5. **The Repository Status Snapshot** records a dated GitHub observation; it is not a live dashboard.
-6. **Open pull requests** are proposals, not implemented repository state.
+5. **The Standard PR Merge SOP v1.3** is the mandatory review and merge policy for PR #40 onward. It governs evidence quality, audit limits, PR scope, merge gates, and post-merge sequencing.
+6. **The Repository Status Snapshot** records a dated GitHub observation; it is not a live dashboard.
+7. **Open pull requests** are proposals, not implemented repository state.
 
 For live operational decisions, query GitHub directly and verify the exact branch, commit, checks, reviews, and merge state.
 
@@ -27,23 +28,21 @@ A CI result may be attributed to a PR or commit only when all relevant fields ma
 
 Never reuse an old run number for a new PR head.
 
-## 3. Pull request review and merge gate
+## 3. Mandatory PR review and merge policy
 
-Before merge, verify and record:
+The [Standard PR Merge SOP v1.3](PR_MERGE_SOP_v1.3.md) is the normative and mandatory policy for every PR from #40 onward. It supersedes informal reviewer preferences where they conflict with its evidence, audit, scope, and merge-gate requirements.
 
-1. PR state and target branch.
-2. Exact head SHA under review.
-3. Changed-file list and diff statistics.
-4. Required checks on that exact head.
-5. Review state and unresolved review threads.
-6. Whether the branch is current with main.
-7. Explicit maintainer approval where required by the project process.
+Operational requirements:
 
-A mergeable=true response is not a review result. A green run on another SHA is not valid evidence for the current head.
+1. **Establish the exact review target.** Record PR state, base branch, exact head SHA, changed-file list, diff statistics, required checks for that SHA, review state, unresolved threads, and synchronization with the latest `main`.
+2. **Apply the complete evidence burden.** A BLOCKER / HIGH finding is valid only when it has an exact location, a concrete technical mechanism, a reproducer or explicit violated contract, an active-gate impact, and a permanent fix with a regression test. Unsupported or future-stage concerns are **[DEFER]**.
+3. **Stop after two substantive audit rounds.** Re-audit only the corrective diff and regressions it triggers. Do not reopen unchanged code without new evidence.
+4. **Keep PRs atomic.** From PR #40 onward, the default is one subsystem and approximately 100–400 changed lines. Split unrelated or over-broad work, subject only to the documented hotfix and inseparable cross-crate ABI/trait exceptions.
+5. **Pass all six merge gates.** The six gates in the SOP are mandatory: clean/in-scope diff; no valid open BLOCKER / HIGH; green CI without skipped required targets; precise negative tests; truthful validation status; and traceable **[DEFER]** entries.
+6. **Use the required defer ledger.** Record non-fatal or future-stage work in the exact format `ID | closure stage | file or issue number`. Do not use it to hold an otherwise complete PR.
+7. **Squash-merge only after the gates pass.** A `mergeable=true` response is not a review result. CI for another SHA is not valid evidence for the current head.
 
-The project limits substantive audit work to **two rounds**: the initial audit and a focused re-audit of the corrective diff plus regressions triggered by those corrections. Do not reopen unchanged code without new evidence. BLOCKER and HIGH findings must identify an exact location, a concrete failure mechanism, and a reproducer or explicit contract violation.
-
-After merge, record the merge commit and separately verify its push workflow. Do not treat PR CI as post-merge CI.
+After merge, record the merge commit and verify one successful post-merge push workflow on `main` before creating the next branch. If that workflow fails, revert the responsible merge commit first and deliver the correction in a separate PR. PR CI is not post-merge CI.
 
 ## 4. Status vocabulary
 
