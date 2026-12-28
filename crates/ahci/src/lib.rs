@@ -558,15 +558,22 @@ pub fn parse_fat_bpb(sector: &[u8; 512]) -> Result<FatBpbInfo, AhciError> {
             return Err(AhciError::InvalidBpb);
         }
 
-        // FAT32 reserves cluster numbers at and above 0x0FFFFFF7 for metadata/markers.
-        if cluster_count > 0x0FFF_FFF5 {
+        // FAT32 valid data cluster numbers span 2..=0x0FFF_FFF5 (0x0FFF_FFF4 clusters total);
+        // 0x0FFF_FFF6 (reserved), 0x0FFF_FFF7 (bad), and 0x0FFF_FFF8..=0x0FFF_FFFF (EOC) are excluded.
+        const FAT32_MAX_CLUSTER_COUNT: u64 = 0x0FFF_FFF4;
+        if cluster_count > FAT32_MAX_CLUSTER_COUNT {
             return Err(AhciError::InvalidBpb);
         }
     }
 
     let root_cluster = if is_fat32 {
+        const FAT32_MIN_DATA_CLUSTER: u32 = 2;
+        const FAT32_MAX_VALID_CLUSTER: u32 = 0x0FFF_FFF5;
         let rc = read_le32(sector, 44);
-        if (rc & 0xF000_0000) != 0 || rc < 2 || (rc as u64) >= cluster_count.saturating_add(2) {
+        if (rc & 0xF000_0000) != 0
+            || !(FAT32_MIN_DATA_CLUSTER..=FAT32_MAX_VALID_CLUSTER).contains(&rc)
+            || (rc as u64) >= cluster_count.saturating_add(2)
+        {
             return Err(AhciError::InvalidBpb);
         }
         rc
@@ -957,5 +964,41 @@ mod tests {
         assert_eq!(found.attr, 0x10);
         assert_eq!(found.first_cluster, 3);
         assert_eq!(find_dir_entry_83(&dir, b"MISSING    "), None);
+    }
+
+    #[test]
+    fn fat32_rejects_reserved_and_special_root_clusters() {
+        let mut sector = [0u8; 512];
+        sector[510] = 0x55;
+        sector[511] = 0xAA;
+        sector[11..13].copy_from_slice(&512u16.to_le_bytes()); // bytes_per_sector
+        sector[13] = 1; // sectors_per_cluster
+        sector[14..16].copy_from_slice(&32u16.to_le_bytes()); // reserved_sectors
+        sector[16] = 2; // num_fats
+        sector[17..19].copy_from_slice(&0u16.to_le_bytes()); // root_entry_count = 0 (FAT32)
+        sector[21] = 0xF8; // media
+        sector[32..36].copy_from_slice(&70_000u32.to_le_bytes()); // total_sectors
+        sector[36..40].copy_from_slice(&600u32.to_le_bytes()); // fat_size (covers ~76800 entries)
+        sector[48..50].copy_from_slice(&1u16.to_le_bytes()); // fs_info sector
+        sector[50..52].copy_from_slice(&6u16.to_le_bytes()); // backup_boot sector
+
+        // Baseline valid root cluster = 2 succeeds.
+        sector[44..48].copy_from_slice(&2u32.to_le_bytes());
+        assert!(parse_fat_bpb(&sector).is_ok());
+
+        // Special/reserved/out-of-range/top-nibble-dirty root clusters must fail closed.
+        for bad_rc in [
+            0u32,
+            1,
+            0x0FFF_FFF6,
+            0x0FFF_FFF7,
+            0x0FFF_FFF8,
+            0x0FFF_FFFF,
+            0x1000_0002,
+            70_000,
+        ] {
+            sector[44..48].copy_from_slice(&bad_rc.to_le_bytes());
+            assert_eq!(parse_fat_bpb(&sector), Err(AhciError::InvalidBpb));
+        }
     }
 }

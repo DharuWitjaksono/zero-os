@@ -15,6 +15,31 @@ const PAT_4K_PAGE: u64 = 1 << 7;
 // Bits 13..20 are reserved in a 2 MiB PDE; bit 12 is the large-page PAT bit.
 const HUGE_PAGE_2M_RESERVED_MASK: u64 = 0x1F_E000;
 
+// Permitted leaf flags for 4 KiB PTEs (bits [51:12] belong strictly to the physical frame address).
+const ALLOWED_4K_FLAGS: u64 = PageFlags::PRESENT
+    | PageFlags::WRITABLE
+    | PageFlags::USER_ACCESSIBLE
+    | PageFlags::WRITE_THROUGH
+    | PageFlags::NO_CACHE
+    | PageFlags::ACCESSED
+    | PageFlags::DIRTY
+    | PAT_4K_PAGE
+    | PageFlags::GLOBAL
+    | PageFlags::NO_EXECUTE;
+
+// Permitted leaf flags for 2 MiB PDEs (bit 7 is PS, bit 12 is PAT; bits [51:13] must stay clear).
+const ALLOWED_2M_FLAGS: u64 = PageFlags::PRESENT
+    | PageFlags::WRITABLE
+    | PageFlags::USER_ACCESSIBLE
+    | PageFlags::WRITE_THROUGH
+    | PageFlags::NO_CACHE
+    | PageFlags::ACCESSED
+    | PageFlags::DIRTY
+    | PageFlags::HUGE_PAGE
+    | PageFlags::GLOBAL
+    | PAT_LARGE_PAGE
+    | PageFlags::NO_EXECUTE;
+
 pub struct PageFlags;
 
 impl PageFlags {
@@ -35,6 +60,7 @@ pub enum VmmError {
     UnalignedVirtAddr,
     UnalignedPhysAddr,
     InvalidPhysAddr,
+    InvalidFlags,
     NonCanonicalVirtAddr,
     PrivilegeEscalation,
     AlreadyMapped,
@@ -155,6 +181,22 @@ fn validate_phys_aligned(phys: u64) -> Result<(), VmmError> {
 }
 
 #[inline]
+fn validate_4k_flags(flags: u64) -> Result<(), VmmError> {
+    if (flags & !ALLOWED_4K_FLAGS) != 0 {
+        return Err(VmmError::InvalidFlags);
+    }
+    Ok(())
+}
+
+#[inline]
+fn validate_2m_flags(flags: u64) -> Result<(), VmmError> {
+    if (flags & !ALLOWED_2M_FLAGS) != 0 {
+        return Err(VmmError::InvalidFlags);
+    }
+    Ok(())
+}
+
+#[inline]
 fn validate_parent_permissions(parent_flags: u64, leaf_flags: u64) -> Result<(), VmmError> {
     let needs_user = (leaf_flags & PageFlags::USER_ACCESSIBLE) != 0;
     let needs_write = (leaf_flags & PageFlags::WRITABLE) != 0;
@@ -205,6 +247,7 @@ where
     }
     validate_phys_aligned(pml4_phys)?;
     validate_phys_aligned(phys)?;
+    validate_4k_flags(flags)?;
 
     let user_flag = flags & PageFlags::USER_ACCESSIBLE;
     let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
@@ -278,6 +321,7 @@ where
     }
     validate_phys_aligned(pml4_phys)?;
     validate_phys_aligned(phys)?;
+    validate_4k_flags(flags)?;
 
     let user_flag = flags & PageFlags::USER_ACCESSIBLE;
     let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
@@ -386,6 +430,7 @@ where
     }
     validate_phys_aligned(pml4_phys)?;
     validate_phys_aligned(phys)?;
+    validate_2m_flags(flags)?;
 
     let user_flag = flags & PageFlags::USER_ACCESSIBLE;
     let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
@@ -458,6 +503,7 @@ where
     }
     validate_phys_aligned(pml4_phys)?;
     validate_phys_aligned(phys)?;
+    validate_2m_flags(flags)?;
 
     let user_flag = flags & PageFlags::USER_ACCESSIBLE;
     let intermediate_flags = PageFlags::PRESENT | PageFlags::WRITABLE | user_flag;
@@ -1839,5 +1885,76 @@ mod tests {
                 assert!(!frames[1].entries[pdpt_index(VIRT)].is_present());
             }
         }
+    }
+
+    #[test]
+    fn rejects_invalid_address_and_reserved_bits_in_leaf_flags() {
+        let mut frames = [const { PageTable::new() }; 8];
+        let max_frames = frames.len();
+        let pml4_phys = 0x10_0000u64;
+        let mut next = 1usize;
+        let mut alloc = || {
+            if next >= max_frames {
+                return None;
+            }
+            let phys = pml4_phys + (next as u64) * PAGE_SIZE;
+            next += 1;
+            Some(phys)
+        };
+        let mut free = |_phys: u64| {};
+        let mut p2v = |phys: u64| {
+            let idx = ((phys - pml4_phys) / PAGE_SIZE) as usize;
+            &mut frames[idx] as *mut PageTable
+        };
+
+        // 4 KiB PTE: physical address bits [51:12] (including bit 12) and reserved bit 52 must fail.
+        for bad in [1u64 << 12, 1u64 << 21, 1u64 << 51, 1u64 << 52, 1u64 << 9] {
+            let flags = PageFlags::WRITABLE | bad;
+            assert_eq!(
+                unsafe { map_4k(pml4_phys, 0x4000, 0x20_0000, flags, &mut alloc, &mut p2v,) },
+                Err(VmmError::InvalidFlags)
+            );
+            assert_eq!(
+                unsafe {
+                    map_4k_with_rollback(
+                        pml4_phys, 0x4000, 0x20_0000, flags, &mut alloc, &mut free, &mut p2v,
+                    )
+                },
+                Err(VmmError::InvalidFlags)
+            );
+        }
+
+        // 2 MiB PDE: bits [51:13] and reserved bit 52 must fail; bit 12 (PAT) is permitted.
+        for bad in [1u64 << 13, 1u64 << 20, 1u64 << 21, 1u64 << 52] {
+            let flags = PageFlags::WRITABLE | bad;
+            assert_eq!(
+                unsafe { map_2m(pml4_phys, 0x20_0000, 0x40_0000, flags, &mut alloc, &mut p2v,) },
+                Err(VmmError::InvalidFlags)
+            );
+            assert_eq!(
+                unsafe {
+                    map_2m_with_rollback(
+                        pml4_phys, 0x20_0000, 0x40_0000, flags, &mut alloc, &mut free, &mut p2v,
+                    )
+                },
+                Err(VmmError::InvalidFlags)
+            );
+        }
+
+        // Bit 12 (PAT) is valid on a 2 MiB PDE.
+        assert_eq!(
+            unsafe {
+                map_2m_with_rollback(
+                    pml4_phys,
+                    0x20_0000,
+                    0x40_0000,
+                    PageFlags::WRITABLE | PAT_LARGE_PAGE,
+                    &mut alloc,
+                    &mut free,
+                    &mut p2v,
+                )
+            },
+            Ok(())
+        );
     }
 }
