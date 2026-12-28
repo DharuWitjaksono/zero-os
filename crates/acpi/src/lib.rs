@@ -435,15 +435,13 @@ mod tests {
         assert_eq!(madt.io_apic_addr, 0xFEC0_0000);
     }
 
-
     #[test]
     fn madt_preserves_processor_entries_beyond_first_eight() {
         let total = SDT_HEADER_LEN + 8 + 9 * 8;
         let mut buf = vec![0u8; total];
         buf[0..4].copy_from_slice(b"APIC");
         buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
-        buf[SDT_HEADER_LEN..SDT_HEADER_LEN + 4]
-            .copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+        buf[SDT_HEADER_LEN..SDT_HEADER_LEN + 4].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
         for id in 0..9u8 {
             let off = SDT_HEADER_LEN + 8 + usize::from(id) * 8;
             buf[off] = 0;
