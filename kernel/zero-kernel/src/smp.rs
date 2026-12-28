@@ -364,6 +364,7 @@ pub unsafe fn bring_up_aps(
         );
     }
 
+    let expected_cpus = total_madt.min(percpu::MAX_CPUS).max(1);
     let mut online_cpus = 1usize;
     let mut expected_mask = 1u64; // bit 0 for BSP
 
@@ -445,7 +446,7 @@ pub unsafe fn bring_up_aps(
 
     SmpResult {
         online_cpus,
-        expected_cpus: total_madt.max(1),
+        expected_cpus,
         atomic_count: SMP_COUNTER.load(Ordering::Acquire),
         lock_count: *SMP_LOCK.lock(),
     }
