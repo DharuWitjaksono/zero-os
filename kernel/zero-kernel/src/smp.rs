@@ -179,10 +179,18 @@ unsafe fn read_pit_channel0() -> u16 {
     );
     let low: u8;
     let high: u8;
-    core::arch::asm!("in al, dx", in("dx") PIT_CH0_PORT, out("al") low,
-        options(nomem, nostack, preserves_flags));
-    core::arch::asm!("in al, dx", in("dx") PIT_CH0_PORT, out("al") high,
-        options(nomem, nostack, preserves_flags));
+    core::arch::asm!(
+        "in al, dx",
+        in("dx") PIT_CH0_PORT,
+        out("al") low,
+        options(nomem, nostack, preserves_flags)
+    );
+    core::arch::asm!(
+        "in al, dx",
+        in("dx") PIT_CH0_PORT,
+        out("al") high,
+        options(nomem, nostack, preserves_flags)
+    );
     u16::from_le_bytes([low, high])
 }
 
@@ -192,7 +200,11 @@ unsafe fn wait_pit_counter_steps(target: u32) {
     let mut elapsed = 0u32;
     while elapsed < target {
         let current = read_pit_channel0();
-        elapsed = elapsed.saturating_add(pit_counter_delta(previous, current, PIT_RELOAD_100_HZ));
+        elapsed = elapsed.saturating_add(pit_counter_delta(
+            previous,
+            current,
+            PIT_RELOAD_100_HZ,
+        ));
         previous = current;
         core::hint::spin_loop();
     }
@@ -220,18 +232,34 @@ where
 /// Mask legacy PIC delivery for the complete INIT/SIPI startup protocol.
 unsafe fn mask_legacy_pic() {
     core::arch::asm!("cli", options(nomem, nostack));
-    core::arch::asm!("out dx, al", in("dx") 0x21u16, in("al") 0xFFu8,
-        options(nomem, nostack, preserves_flags));
-    core::arch::asm!("out dx, al", in("dx") 0xA1u16, in("al") 0xFFu8,
-        options(nomem, nostack, preserves_flags));
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0x21u16,
+        in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags)
+    );
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0xA1u16,
+        in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags)
+    );
 }
 
 /// Restore the kernel's configured PIT-only legacy PIC routing.
 unsafe fn restore_legacy_pic() {
-    core::arch::asm!("out dx, al", in("dx") 0x21u16, in("al") 0xFEu8,
-        options(nomem, nostack, preserves_flags));
-    core::arch::asm!("out dx, al", in("dx") 0xA1u16, in("al") 0xFFu8,
-        options(nomem, nostack, preserves_flags));
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0x21u16,
+        in("al") 0xFEu8,
+        options(nomem, nostack, preserves_flags)
+    );
+    core::arch::asm!(
+        "out dx, al",
+        in("dx") 0xA1u16,
+        in("al") 0xFFu8,
+        options(nomem, nostack, preserves_flags)
+    );
 }
 
 fn bump_counters(cpu_id: usize) {
