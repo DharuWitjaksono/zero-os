@@ -29,6 +29,7 @@ const PIT_COMMAND_PORT: u16 = 0x43;
 const PIT_RELOAD_100_HZ: u32 = 11_931;
 const INIT_ASSERT_WAIT_PIT_STEPS: u32 = 23_864; // mode-3 count decrements by 2 per PIT clock
 const SIPI_GAP_WAIT_PIT_STEPS: u32 = 478; // approximately 200 us at 2 count steps per PIT clock
+const AP_STARTUP_TIMEOUT_PIT_STEPS: u32 = 2_386_364; // approximately 1 second
 
 static LAPIC_BASE: AtomicU64 = AtomicU64::new(lapic::DEFAULT_LAPIC_BASE);
 static AP_READY: AtomicBool = AtomicBool::new(false);
@@ -195,6 +196,25 @@ unsafe fn wait_pit_counter_steps(target: u32) {
         previous = current;
         core::hint::spin_loop();
     }
+}
+
+/// Poll a condition with a hardware-timed deadline instead of a CPU-speed-dependent spin count.
+unsafe fn wait_until_pit_counter_steps<F>(target: u32, mut condition: F) -> bool
+where
+    F: FnMut() -> bool,
+{
+    let mut previous = read_pit_channel0();
+    let mut elapsed = 0u32;
+    while elapsed < target {
+        if condition() {
+            return true;
+        }
+        let current = read_pit_channel0();
+        elapsed = elapsed.saturating_add(pit_counter_delta(previous, current, PIT_RELOAD_100_HZ));
+        previous = current;
+        core::hint::spin_loop();
+    }
+    condition()
 }
 
 /// Mask legacy PIC delivery for the complete INIT/SIPI startup protocol.
@@ -396,16 +416,14 @@ pub unsafe fn bring_up_aps(
 
         lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
         wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
-        if !AP_READY.load(Ordering::Acquire) {
+        if !ap_ready {
             wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
             lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
         }
 
-        let mut spins = 0u32;
-        while !AP_READY.load(Ordering::Acquire) && spins < 5_000_000 {
-            core::hint::spin_loop();
-            spins += 1;
-        }
+        let ap_ready = wait_until_pit_counter_steps(AP_STARTUP_TIMEOUT_PIT_STEPS, || {
+            AP_READY.load(Ordering::Acquire)
+        });
         if core::ptr::read_volatile(MB_AP_FEATURE_ERROR as *const u32) != 0 {
             panic!(
                 "AP {} lacks NX support required by BSP page tables",
@@ -427,15 +445,11 @@ pub unsafe fn bring_up_aps(
     // BSP participates in the same contended atomic + Spinlock workload.
     bump_counters(0);
 
-    let mut spins = 0u32;
-    while (SMP_DONE_MASK.load(Ordering::Acquire) & expected_mask) != expected_mask
-        && spins < 5_000_000
-    {
-        core::hint::spin_loop();
-        spins += 1;
-    }
+    let smp_complete = wait_until_pit_counter_steps(AP_STARTUP_TIMEOUT_PIT_STEPS, || {
+        (SMP_DONE_MASK.load(Ordering::Acquire) & expected_mask) == expected_mask
+    });
     let completed_mask = SMP_DONE_MASK.load(Ordering::Acquire);
-    if (completed_mask & expected_mask) != expected_mask {
+    if !smp_complete || (completed_mask & expected_mask) != expected_mask {
         panic!(
             "SMP AP initialization incomplete: completed=0x{:x} expected=0x{:x}",
             completed_mask, expected_mask
