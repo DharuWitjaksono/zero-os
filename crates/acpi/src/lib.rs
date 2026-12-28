@@ -15,6 +15,8 @@ pub enum AcpiError {
     InvalidChecksum,
     InvalidLength,
     UnsupportedRootTable,
+    UnsupportedLocalApicAddress,
+    UnsupportedX2Apic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,7 +181,7 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
     if len < SDT_HEADER_LEN + 8 {
         return Err(AcpiError::InvalidLength);
     }
-    let local_apic_addr = read_u32_le(bytes, SDT_HEADER_LEN)?;
+    let mut local_apic_addr = read_u32_le(bytes, SDT_HEADER_LEN)?;
     let flags = read_u32_le(bytes, SDT_HEADER_LEN + 4)?;
 
     let mut off = SDT_HEADER_LEN + 8;
@@ -199,7 +201,10 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
         }
         match entry_type {
             // Processor Local APIC (enabled or online-capable)
-            0 if entry_len >= 8 => {
+            0 => {
+                if entry_len < 8 {
+                    return Err(AcpiError::InvalidLength);
+                }
                 let proc_flags = read_u32_le(bytes, off + 4)?;
                 if (proc_flags & 0x3) != 0 {
                     if local_apic_count == MAX_LOCAL_APICS {
@@ -212,11 +217,49 @@ pub fn parse_madt_bytes(bytes: &[u8]) -> Result<MadtSummary, AcpiError> {
                 }
             }
             // I/O APIC
-            1 if entry_len >= 12 => {
+            1 => {
+                if entry_len < 12 {
+                    return Err(AcpiError::InvalidLength);
+                }
                 if io_apic_count == 0 {
                     io_apic_addr = read_u32_le(bytes, off + 4)?;
                 }
                 io_apic_count += 1;
+            }
+            // Local APIC Address Override (ACPI §5.2.12.8)
+            5 => {
+                if entry_len < 12 {
+                    return Err(AcpiError::InvalidLength);
+                }
+                let override_addr = read_u64_le(bytes, off + 4)?;
+                if override_addr == 0
+                    || (override_addr & 0xFFF) != 0
+                    || override_addr > u32::MAX as u64
+                {
+                    return Err(AcpiError::UnsupportedLocalApicAddress);
+                }
+                local_apic_addr = override_addr as u32;
+            }
+            // Processor Local x2APIC (ACPI §5.2.12.12)
+            9 => {
+                if entry_len < 16 {
+                    return Err(AcpiError::InvalidLength);
+                }
+                let x2apic_id = read_u32_le(bytes, off + 4)?;
+                let proc_flags = read_u32_le(bytes, off + 8)?;
+                if (proc_flags & 0x3) != 0 {
+                    if x2apic_id > u8::MAX as u32 {
+                        return Err(AcpiError::UnsupportedX2Apic);
+                    }
+                    let apic_id = x2apic_id as u8;
+                    if !local_apic_ids[..local_apic_count].contains(&apic_id) {
+                        if local_apic_count == MAX_LOCAL_APICS {
+                            return Err(AcpiError::InvalidLength);
+                        }
+                        local_apic_ids[local_apic_count] = apic_id;
+                        local_apic_count += 1;
+                    }
+                }
             }
             _ => {}
         }
@@ -472,6 +515,77 @@ mod tests {
         fix_checksum(&mut buf, 9);
 
         assert_eq!(parse_madt_bytes(&buf), Err(AcpiError::InvalidLength));
+    }
+
+    #[test]
+    fn madt_applies_valid_address_override_and_rejects_invalid_type5() {
+        // Valid 4 KiB-aligned 32-bit override replaces header LAPIC address.
+        let total = SDT_HEADER_LEN + 8 + 12;
+        let mut buf = [0u8; SDT_HEADER_LEN + 8 + 12];
+        buf[0..4].copy_from_slice(b"APIC");
+        buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
+        buf[SDT_HEADER_LEN..SDT_HEADER_LEN + 4].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+        let off = SDT_HEADER_LEN + 8;
+        buf[off] = 5;
+        buf[off + 1] = 12;
+        buf[off + 4..off + 12].copy_from_slice(&0xFEC0_1000u64.to_le_bytes());
+        fix_checksum(&mut buf, 9);
+        assert_eq!(parse_madt_bytes(&buf).unwrap().local_apic_addr, 0xFEC0_1000);
+
+        // Above 32-bit identity-map range must fail closed.
+        buf[off + 4..off + 12].copy_from_slice(&0x0000_0001_FEE0_0000u64.to_le_bytes());
+        fix_checksum(&mut buf, 9);
+        assert_eq!(
+            parse_madt_bytes(&buf),
+            Err(AcpiError::UnsupportedLocalApicAddress)
+        );
+
+        // Unaligned override must fail closed.
+        buf[off + 4..off + 12].copy_from_slice(&0xFEE0_0123u64.to_le_bytes());
+        fix_checksum(&mut buf, 9);
+        assert_eq!(
+            parse_madt_bytes(&buf),
+            Err(AcpiError::UnsupportedLocalApicAddress)
+        );
+    }
+
+    #[test]
+    fn madt_handles_x2apic_entries_explicitly() {
+        // Type 0 (ID 0) + Type 9 duplicate (ID 0) + Type 9 (ID 5) -> 2 unique CPUs.
+        let total = SDT_HEADER_LEN + 8 + 8 + 16 + 16;
+        let mut buf = [0u8; SDT_HEADER_LEN + 8 + 8 + 16 + 16];
+        buf[0..4].copy_from_slice(b"APIC");
+        buf[4..8].copy_from_slice(&(total as u32).to_le_bytes());
+        let mut off = SDT_HEADER_LEN + 8;
+        buf[off] = 0;
+        buf[off + 1] = 8;
+        buf[off + 3] = 0;
+        buf[off + 4..off + 8].copy_from_slice(&1u32.to_le_bytes());
+        off += 8;
+        buf[off] = 9;
+        buf[off + 1] = 16;
+        buf[off + 4..off + 8].copy_from_slice(&0u32.to_le_bytes());
+        buf[off + 8..off + 12].copy_from_slice(&1u32.to_le_bytes());
+        off += 16;
+        buf[off] = 9;
+        buf[off + 1] = 16;
+        buf[off + 4..off + 8].copy_from_slice(&5u32.to_le_bytes());
+        buf[off + 8..off + 12].copy_from_slice(&1u32.to_le_bytes());
+        fix_checksum(&mut buf, 9);
+        let madt = parse_madt_bytes(&buf).unwrap();
+        assert_eq!(madt.local_apic_count, 2);
+        assert_eq!(madt.local_apic_ids[..2], [0, 5]);
+
+        // Enabled x2APIC ID > 0xFF must fail closed.
+        buf[off + 4..off + 8].copy_from_slice(&0x100u32.to_le_bytes());
+        buf[off + 8..off + 12].copy_from_slice(&1u32.to_le_bytes());
+        fix_checksum(&mut buf, 9);
+        assert_eq!(parse_madt_bytes(&buf), Err(AcpiError::UnsupportedX2Apic));
+
+        // Disabled x2APIC ID > 0xFF is ignored safely.
+        buf[off + 8..off + 12].copy_from_slice(&0u32.to_le_bytes());
+        fix_checksum(&mut buf, 9);
+        assert_eq!(parse_madt_bytes(&buf).unwrap().local_apic_count, 1);
     }
 
     #[test]

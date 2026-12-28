@@ -1768,9 +1768,9 @@ mod tests {
             assert_eq!(res, Err(VmmError::OutOfFrames));
             assert_eq!(alloc_count, fail_at);
             assert_eq!(freed_len, alloc_count);
-            for i in 0..freed_len {
+            for (i, &freed_phys) in freed.iter().enumerate().take(freed_len) {
                 assert_eq!(
-                    freed[i],
+                    freed_phys,
                     pml4_phys + ((alloc_count - i) as u64) * PAGE_SIZE,
                     "4 KiB rollback must free intermediate tables in reverse allocation order"
                 );
@@ -1827,9 +1827,9 @@ mod tests {
             assert_eq!(res, Err(VmmError::OutOfFrames));
             assert_eq!(alloc_count, fail_at);
             assert_eq!(freed_len, alloc_count);
-            for i in 0..freed_len {
+            for (i, &freed_phys) in freed.iter().enumerate().take(freed_len) {
                 assert_eq!(
-                    freed[i],
+                    freed_phys,
                     pml4_phys + ((alloc_count - i) as u64) * PAGE_SIZE,
                     "2 MiB rollback must free intermediate tables in reverse allocation order"
                 );

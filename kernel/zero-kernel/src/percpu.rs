@@ -21,6 +21,7 @@ pub struct PerCpu {
 
 const _: () = {
     assert!(core::mem::offset_of!(PerCpu, self_ptr) == 0);
+    assert!(core::mem::offset_of!(PerCpu, cpu_id) == 8);
     assert!(core::mem::offset_of!(PerCpu, syscall_kstack_top) == 16);
     assert!(core::mem::offset_of!(PerCpu, saved_user_rsp) == 24);
     assert!(core::mem::offset_of!(PerCpu, ring3_resume_rsp) == 40);
@@ -100,4 +101,15 @@ pub unsafe fn set_syscall_kstack_top(cpu_id: usize, top: u64) {
     assert!(cpu_id < MAX_CPUS, "cpu_id exceeds MAX_CPUS");
     let slot = &mut (*addr_of_mut!(PER_CPU))[cpu_id];
     slot.syscall_kstack_top = top;
+}
+
+/// Read the current CPU's logical ID (`PerCpu::cpu_id`) from `gs:[8]`.
+///
+/// # Safety
+/// `IA32_GS_BASE` must point to this CPU's initialized `PerCpu` block.
+#[inline]
+pub unsafe fn current_cpu_id() -> u32 {
+    let id: u32;
+    asm!("mov {:e}, gs:[8]", out(reg) id, options(nomem, nostack, preserves_flags));
+    id
 }

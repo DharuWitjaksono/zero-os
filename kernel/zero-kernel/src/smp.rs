@@ -148,6 +148,11 @@ mod timing_tests {
     fn pit_delta_handles_countdown_and_reload() {
         assert_eq!(pit_counter_delta(10_000, 9_000, 11_931), 1_000);
         assert_eq!(pit_counter_delta(100, 11_900, 11_931), 131);
+        // Mode 3 odd reload (11_931) loads N - 1 = 11_930 on wrap.
+        assert_eq!(pit_counter_delta(1, 11_930, 11_931), 2);
+        assert_eq!(pit_counter_delta(0, 11_930, 11_931), 1);
+        // Out-of-range latched sample must not underflow/wrap to u32::MAX.
+        assert_eq!(pit_counter_delta(100, 65_000, 11_931), 0);
     }
 }
 
@@ -164,7 +169,7 @@ fn pit_counter_delta(previous: u16, current: u16, reload: u32) -> u32 {
     if current <= previous {
         u32::from(previous - current)
     } else {
-        u32::from(previous) + reload - u32::from(current)
+        (u32::from(previous) + reload).saturating_sub(u32::from(current))
     }
 }
 
