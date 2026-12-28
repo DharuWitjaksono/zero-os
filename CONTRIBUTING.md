@@ -20,6 +20,16 @@ Thank you for considering a contribution. ZERO OS is an experimental, clean-room
 - Resolve review comments and update the branch from main when required. Re-run CI after any code or workflow change.
 - Do not merge solely because GitHub reports mergeable=true or because an unrelated CI run is green.
 
+### Local pre-push checks
+
+Install the repository-managed hook once in each local clone:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+The `.githooks/pre-push` hook runs `scripts/pre-push-checks.sh` before every push. It checks `cargo fmt` and the same seven Clippy invocations used by the Rust-check CI job. Keep the hook enabled. It does not replace the required tests, cargo-deny checks, or QEMU matrix in GitHub Actions.
+
 ## 3. Review and merge discipline
 
 The project uses a maximum of two substantive audit rounds:
