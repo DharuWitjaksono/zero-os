@@ -416,7 +416,7 @@ pub unsafe fn bring_up_aps(
 
         lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #1 failed");
         wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
-        if !ap_ready {
+        if !AP_READY.load(Ordering::Acquire) {
             wait_pit_counter_steps(SIPI_GAP_WAIT_PIT_STEPS);
             lapic::send_sipi(lapic_base, apic_id, TRAMPOLINE_PHYS).expect("SIPI #2 failed");
         }
@@ -430,7 +430,7 @@ pub unsafe fn bring_up_aps(
                 apic_id
             );
         }
-        if !AP_READY.load(Ordering::Acquire) {
+        if !ap_ready {
             // Do not reuse the shared trampoline mailbox for another AP: a late AP could
             // otherwise consume the next CPU's stack/ID and falsely satisfy AP_READY.
             panic!(
