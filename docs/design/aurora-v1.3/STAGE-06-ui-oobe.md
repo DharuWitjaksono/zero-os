@@ -1,7 +1,8 @@
-# Stage 6 — UI, OOBE, Quick Settings, Snap Layouts & Shortcut Map
+# Stage 6 — Historical UI, OOBE, Quick Settings, Snap Layouts, and Shortcut Reference
 
-**Status:** **LOCKED (Scope & Shortcut Policy)** — runtime implementation in Rust `NOT STARTED` beyond `zero-compositor`/`zero-shell` primitives.  
-**Design Authority:** [`DESIGN.md`](../../../DESIGN.md) (Visual Lock: Warm Neutral / Terracotta / Sage) and [`AURORA_Workspace_Overview_Interaction_Spec_v1.3.md`](./AURORA_Workspace_Overview_Interaction_Spec_v1.3.md).
+**Document status:** HISTORICAL INTERACTION SPECIFICATION — retained for traceability; not the current visual authority.  
+**Current visual authority:** [`DESIGN.md`](../../../DESIGN.md) (AURORA v0.6; supersedes the v1.3 Warm Neutral / Terracotta / Sage palette).  
+**Implementation status:** Stage 6 boot/OOBE/workspace-switching scope is VALIDATED as recorded in [`todo/stage-06-display-shell-oobe.md`](../../../todo/stage-06-display-shell-oobe.md). Physical touch, real assistive-technology integration, hotplug, and physical DPI remain unvalidated. This document's full interaction matrix is a design/acceptance reference, not evidence that those scenarios have passed.
 
 ---
 
