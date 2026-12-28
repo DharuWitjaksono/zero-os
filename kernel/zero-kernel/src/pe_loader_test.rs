@@ -523,6 +523,97 @@ pub fn run_pe_loader_self_test() {
         assert_eq!(PMM.lock().free_frames(), baseline);
     }
 
+    // A-19 / A-29: Force a real vmm::map_4k AlreadyMapped error after the code page maps;
+    // the loader ledger must unmap/free only its own progress and preserve the sentinel mapping.
+    // Pre-map PE_RDATA_VA directly (bypassing validate_extra_user_page, which intentionally rejects
+    // image-overlapping extra pages like stack/probe) to force a real VmmError::AlreadyMapped.
+    {
+        let baseline = PMM.lock().free_frames();
+        let pe_pml4 = unsafe { alloc_private_pml4(kernel_pml4) };
+        let mut sentinel_ledger = LoadLedger::new();
+        let sentinel_phys = PMM
+            .lock()
+            .alloc_frame()
+            .expect("PMM alloc PE_RDATA_VA sentinel failed");
+        unsafe {
+            ptr::write_bytes(sentinel_phys as *mut u8, 0, PAGE_SIZE as usize);
+            sentinel_ledger
+                .push_image_frame(sentinel_phys)
+                .expect("sentinel ledger image full");
+            ensure_user_pt_chain(
+                pe_pml4,
+                PE_RDATA_VA,
+                FaultPoint::None,
+                &mut 0usize,
+                &mut sentinel_ledger,
+            )
+            .expect("sentinel PT chain failed");
+            let mut no_alloc = || -> Option<u64> { None };
+            let mut p2v = |p: u64| p as *mut PageTable;
+            map_4k(
+                pe_pml4,
+                PE_RDATA_VA,
+                sentinel_phys,
+                PageFlags::USER_ACCESSIBLE | PageFlags::NO_EXECUTE,
+                &mut no_alloc,
+                &mut p2v,
+            )
+            .expect("pre-map PE_RDATA_VA sentinel failed");
+            sentinel_ledger
+                .push_mapped_va(PE_RDATA_VA)
+                .expect("sentinel ledger mapped va full");
+        }
+
+        let mut ledger = LoadLedger::new();
+        let res = unsafe { load_stage8b_image(pe_pml4, &fixture, FaultPoint::None, &mut ledger) };
+        assert_eq!(
+            res,
+            Err(PeLoadError::Vmm(VmmError::AlreadyMapped)),
+            "real map_4k AlreadyMapped error must propagate"
+        );
+        // The code page must already be mapped and the colliding .rdata frame allocated:
+        // this proves the error occurs after partial loader progress, not in a preflight shortcut.
+        assert_eq!(
+            ledger.mapped_count, 1,
+            "expected one image page mapped before collision"
+        );
+        assert_eq!(
+            ledger.image_count, 2,
+            "expected both code and colliding .rdata frames allocated"
+        );
+        unsafe {
+            assert_eq!(ledger.rollback(pe_pml4), Ok(()));
+            let mut p2v = |p: u64| p as *mut PageTable;
+            assert!(
+                translate_entry(pe_pml4, STAGE8B_IMAGE_BASE + 0x1000, &mut p2v).is_none(),
+                "loader rollback left its successfully mapped code page installed"
+            );
+            let sentinel_entry = translate_entry(pe_pml4, PE_RDATA_VA, &mut p2v)
+                .expect("loader rollback removed the pre-existing .rdata sentinel mapping");
+            assert_eq!(
+                sentinel_entry.phys_addr(),
+                sentinel_phys,
+                "loader rollback replaced or freed the pre-existing sentinel frame"
+            );
+            assert_eq!(
+                sentinel_entry.flags()
+                    & (PageFlags::PRESENT
+                        | PageFlags::USER_ACCESSIBLE
+                        | PageFlags::WRITABLE
+                        | PageFlags::NO_EXECUTE),
+                PageFlags::PRESENT | PageFlags::USER_ACCESSIBLE | PageFlags::NO_EXECUTE,
+                "pre-existing sentinel mapping permissions changed"
+            );
+            assert_eq!(sentinel_ledger.rollback(pe_pml4), Ok(()));
+            free_private_pml4(pe_pml4);
+        }
+        assert_eq!(
+            PMM.lock().free_frames(),
+            baseline,
+            "PMM frame leak detected after real map_4k AlreadyMapped error"
+        );
+    }
+
     let _ = writeln!(
         crate::serial::SerialPort,
         "PE8B3_ROLLBACK: injected={} leaked=0 ok",

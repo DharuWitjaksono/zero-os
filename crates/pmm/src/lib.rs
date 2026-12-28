@@ -241,4 +241,26 @@ mod tests {
         assert_eq!(pmm.free_frame(a), Ok(()));
         assert_eq!(pmm.free_frames(), 2);
     }
+
+    #[test]
+    fn real_multi_word_exhaustion_returns_none_and_recovers() {
+        let mut pmm: BitmapPmm<8> = BitmapPmm::new(); // 512 frames max
+        let regions = [reg(0x10_0000, 128, MemoryRegionKind::Usable)];
+        pmm.init_from_regions(&regions);
+        assert_eq!(pmm.free_frames(), 128);
+
+        let mut allocated = [0u64; 128];
+        for slot in &mut allocated {
+            *slot = pmm.alloc_frame().expect("frame must be available");
+        }
+        assert_eq!(pmm.free_frames(), 0);
+        assert_eq!(pmm.allocated_frames(), 128);
+        assert_eq!(pmm.alloc_frame(), None);
+
+        for &addr in allocated.iter().rev() {
+            assert_eq!(pmm.free_frame(addr), Ok(()));
+        }
+        assert_eq!(pmm.free_frames(), 128);
+        assert_eq!(pmm.allocated_frames(), 0);
+    }
 }
