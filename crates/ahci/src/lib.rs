@@ -379,7 +379,7 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
         }
 
         // This probe expects a FAT16/FAT32 VBR; skip protective GPT, Linux, and extended containers.
-        let fat_compatible = matches!(part_type, 0x04 | 0x06 | 0x0B | 0x0C | 0x0E | 0x1B | 0x1C | 0xEF);
+        let fat_compatible = matches!(part_type, 0x04 | 0x06 | 0x0B | 0x0C | 0x0E | 0x16 | 0x1B | 0x1C | 0xEF);
 
         let lba_start = read_le32(sector, off + 8);
         let sector_count = read_le32(sector, off + 12);
@@ -652,17 +652,22 @@ mod tests {
         sector[e2] = 0x80;
 
         // A non-FAT active partition must not hide a later inactive FAT volume.
+        sector[446] = 0x80; // active Linux partition
         sector[446 + 4] = 0x83; // Linux
         sector[e2] = 0x00;
         assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
+        sector[446] = 0x00;
         sector[446 + 4] = 0x0C;
-        sector[e2] = 0x80;
+        sector[e2] = 0x00;
 
         // An EFI System Partition takes priority over a generic active FAT partition.
+        sector[446] = 0x80;
         sector[446 + 4] = 0x06; // FAT16
         sector[e2 + 4] = 0xEF; // EFI System Partition
         assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
+        sector[446] = 0x00;
         sector[446 + 4] = 0x0C;
+        sector[e2] = 0x80;
         sector[e2 + 4] = 0x0C;
 
         // A protective GPT MBR is not a FAT partition candidate.
