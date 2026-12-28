@@ -5,6 +5,7 @@
 
 pub mod fixture_8b;
 pub mod fixture_8c;
+pub mod import;
 pub mod mapping_plan;
 pub mod reloc;
 pub mod stage8c_policy;
@@ -14,6 +15,11 @@ pub use fixture_8b::{
     STAGE8B_SIZE_OF_HEADERS, STAGE8B_SIZE_OF_IMAGE,
 };
 pub use fixture_8c::{STAGE8C_HELLO_LEN, STAGE8C_HELLO_PE, STAGE8C_HELLO_SHA256};
+pub use import::{
+    resolve_imports, validate_imports, ImportAllowlistEntry, ImportError, ImportStats,
+    IMAGE_ORDINAL_FLAG64, IMPORT_BY_NAME_HINT_LEN, IMPORT_DESCRIPTOR_LEN, IMPORT_THUNK64_LEN,
+    MAX_IMPORT_NAME_LEN,
+};
 pub use mapping_plan::{
     MappingPlan, MappingPlanError, PageMapping, PageMappingIter, PagePermissions, PageSource,
     PAGE_SIZE_4K, PAGE_SIZE_4K_U64,
