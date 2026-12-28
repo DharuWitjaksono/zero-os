@@ -346,14 +346,17 @@ pub struct MbrPartition {
     pub sector_count: u32,
 }
 
-/// Extract the first active primary MBR partition after validating all four entries.
+/// Select a FAT-compatible primary MBR partition after validating all four entries.
+/// Prefer an EFI System Partition, then an active FAT partition, then the first FAT partition.
 pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartition> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return None;
     }
 
     let mut active_partition = None;
+    let mut efi_partition = None;
     let mut first_valid_partition = None;
+    let mut active_seen = false;
     let mut extents = [(0u64, 0u64); 4];
     let mut extent_count = 0usize;
 
@@ -374,6 +377,9 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
             }
             continue;
         }
+
+        // This probe expects a FAT16/FAT32 VBR; skip protective GPT, Linux, and extended containers.
+        let fat_compatible = matches!(part_type, 0x04 | 0x06 | 0x0B | 0x0C | 0x0E | 0x1B | 0x1C | 0xEF);
 
         let lba_start = read_le32(sector, off + 8);
         let sector_count = read_le32(sector, off + 12);
@@ -398,28 +404,36 @@ pub fn parse_mbr_first_partition_extent(sector: &[u8; 512]) -> Option<MbrPartiti
         extents[extent_count] = (start_lba, end_lba);
         extent_count += 1;
 
-        let partition = MbrPartition {
-            lba_start,
-            sector_count,
-        };
-        if first_valid_partition.is_none() {
-            first_valid_partition = Some(partition);
-        }
         if boot_ind == 0x80 {
-            // The MBR format permits at most one active partition.
-            if active_partition.is_some() {
+            // The MBR format permits at most one active partition, regardless of type.
+            if active_seen {
                 return None;
             }
-            active_partition = Some(partition);
+            active_seen = true;
+        }
+
+        if fat_compatible {
+            let partition = MbrPartition {
+                lba_start,
+                sector_count,
+            };
+            if first_valid_partition.is_none() {
+                first_valid_partition = Some(partition);
+            }
+            if boot_ind == 0x80 {
+                active_partition = Some(partition);
+            }
+            if part_type == 0xEF && efi_partition.is_none() {
+                efi_partition = Some(partition);
+            }
         }
     }
 
-    // Prefer the BIOS-active partition, but support valid data disks whose entries
-    // are all inactive (0x00), as is common for UEFI/GPT-hybrid and removable media.
-    active_partition.or(first_valid_partition)
+    // Prefer an explicitly typed ESP, then active FAT, then inactive FAT.
+    efi_partition.or(active_partition).or(first_valid_partition)
 }
 
-/// Backwards-compatible helper returning only the active partition's start LBA.
+/// Backwards-compatible helper returning the selected FAT-compatible partition's start LBA.
 pub fn parse_mbr_first_partition(sector: &[u8; 512]) -> Option<u32> {
     parse_mbr_first_partition_extent(sector).map(|partition| partition.lba_start)
 }
@@ -632,10 +646,33 @@ mod tests {
         sector[e2 + 12..e2 + 16].copy_from_slice(&4096u32.to_le_bytes());
         assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
 
-        // If no entry is marked active, fall back to the first valid partition.
+        // If no entry is marked active, fall back to the first FAT-compatible partition.
         sector[e2] = 0x00;
         assert_eq!(parse_mbr_first_partition(&sector), Some(2048));
         sector[e2] = 0x80;
+
+        // A non-FAT active partition must not hide a later inactive FAT volume.
+        sector[446 + 4] = 0x83; // Linux
+        sector[e2] = 0x00;
+        assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
+        sector[446 + 4] = 0x0C;
+        sector[e2] = 0x80;
+
+        // An EFI System Partition takes priority over a generic active FAT partition.
+        sector[446 + 4] = 0x06; // FAT16
+        sector[e2 + 4] = 0xEF; // EFI System Partition
+        assert_eq!(parse_mbr_first_partition(&sector), Some(4096));
+        sector[446 + 4] = 0x0C;
+        sector[e2 + 4] = 0x0C;
+
+        // A protective GPT MBR is not a FAT partition candidate.
+        let mut protective = [0u8; 512];
+        protective[510] = 0x55;
+        protective[511] = 0xAA;
+        protective[446 + 4] = 0xEE;
+        protective[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
+        protective[446 + 12..446 + 16].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(parse_mbr_first_partition(&protective), None);
 
         // Invalid boot indicator in a later entry must reject even after an active entry.
         sector[446 + 32] = 0x01;
