@@ -1,9 +1,9 @@
 //! Pinned compiler-produced PE32+ Console fixture for ZERO OS Stage 8c-1.
 //!
-//! Built from `crates/zero-pe/fixtures/stage8c_hello.rs` using `rustc`
-//! (`x86_64-pc-windows-msvc`, `no_std`, no CRT) and `rust-lld` with
-//! `/SUBSYSTEM:CONSOLE /NODEFAULTLIB /FIXED:NO /DYNAMICBASE /DEBUG:NONE
-//! /TIMESTAMP:0`.
+//! Built from `crates/zero-pe/fixtures/stage8c_hello.rs` on the canonical CI
+//! host (`ubuntu-24.04`) using `rustc 1.101.0` (`x86_64-pc-windows-msvc`,
+//! `no_std`, no CRT) and `rust-lld` with `/SUBSYSTEM:CONSOLE /NODEFAULTLIB
+//! /FIXED:NO /DYNAMICBASE /DEBUG:NONE /TIMESTAMP:0`.
 
 /// Raw bytes of the hash-locked Stage 8c-1 compiler-produced PE32+ fixture.
 pub const STAGE8C_HELLO_PE: &[u8] = include_bytes!("../fixtures/stage8c_hello.exe");
@@ -13,8 +13,8 @@ pub const STAGE8C_HELLO_LEN: usize = 2560;
 
 /// Expected SHA-256 digest of `STAGE8C_HELLO_PE`.
 pub const STAGE8C_HELLO_SHA256: [u8; 32] = [
-    0x8d, 0xd6, 0xd2, 0xc3, 0x09, 0x5d, 0x44, 0xbf, 0xf1, 0x84, 0xd8, 0x9b, 0x2f, 0xe3, 0x85, 0x9a,
-    0x40, 0x66, 0x6d, 0xfb, 0x64, 0x9b, 0x50, 0x99, 0xe1, 0xad, 0xbc, 0x70, 0x36, 0x53, 0x7a, 0x29,
+    0x53, 0x25, 0x9f, 0x67, 0x40, 0xe2, 0xbc, 0x61, 0x65, 0x37, 0x0d, 0xf8, 0xbc, 0x87, 0x9c, 0x48,
+    0x0e, 0x5a, 0xfd, 0x87, 0x31, 0xe5, 0x64, 0x76, 0x14, 0x67, 0xd5, 0x55, 0x91, 0x90, 0xce, 0xf7,
 ];
 
 #[cfg(test)]

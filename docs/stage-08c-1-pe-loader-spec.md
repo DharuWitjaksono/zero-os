@@ -18,7 +18,8 @@ The checked-in fixture is:
 - Profile: `no_std`, `no_main`, no CRT; PE32+ Console subsystem.
 - Recorded linker arguments include `/SUBSYSTEM:CONSOLE`, `/ENTRY:mainCRTStartup`, `/NODEFAULTLIB`, `/BASE:0x8000000000`, `/FIXED:NO`, `/DYNAMICBASE`, `/DEBUG:NONE`, and `/TIMESTAMP:0`.
 - Recorded fixture length: 2,560 bytes.
-- Recorded SHA-256: `8dd6d2c3095d44bff184d89b2fe3859a40666dfb649b5099e1adbc7036537a29`.
+- Canonical build host: CI `ubuntu-24.04` (`rustc 1.101.0`, commit `4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25`, cross-compiling `x86_64-pc-windows-msvc`).
+- Recorded SHA-256: `53259f6740e2bc6165370df8bc879c480e5afd8731e564761467d5559190cef7`.
 
 The length and digest are declared in `crates/zero-pe/src/fixture_8c.rs`; the source comment records the build command. The exact rustc version is not currently pinned in that source record and remains tracked in the [global deferred-work ledger](../todo/DEFERRED_WORK.md). Do not regenerate or replace the fixture without preserving its source, exact compiler/toolchain version, target, full flags, license, generator/build procedure, output size, and hash.
 

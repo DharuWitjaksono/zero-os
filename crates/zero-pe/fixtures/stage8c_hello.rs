@@ -1,5 +1,7 @@
 //! Minimal no_std, no-CRT PE32+ Console fixture source for ZERO OS Stage 8c-1.
 //!
+//! Canonical build host: CI `ubuntu-24.04` (`rustc 1.101.0`, commit `4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25`).
+//!
 //! Built with:
 //! rustc --edition 2021 --crate-type bin --target x86_64-pc-windows-msvc \
 //!   -C opt-level=2 -C panic=abort -C linker=<rust-lld.exe> \

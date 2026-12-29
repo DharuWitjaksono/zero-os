@@ -312,8 +312,8 @@ mod tests {
         let mut reloc_copy = [0u8; 12];
         reloc_copy.copy_from_slice(reloc_bytes);
 
-        let before = u64::from_le_bytes(img_pos[0x2000..0x2008].try_into().unwrap());
-        assert_eq!(before, 0x0000_0080_0000_2008);
+        let before = u64::from_le_bytes(img_pos[0x2018..0x2020].try_into().unwrap());
+        assert_eq!(before, 0x0000_0080_0000_2000);
 
         let stats = apply_base_relocations(
             &mut img_pos,
@@ -330,8 +330,8 @@ mod tests {
                 absolute_skipped: 1,
             }
         );
-        let after_pos = u64::from_le_bytes(img_pos[0x2000..0x2008].try_into().unwrap());
-        assert_eq!(after_pos, 0x0000_0080_0001_2008);
+        let after_pos = u64::from_le_bytes(img_pos[0x2018..0x2020].try_into().unwrap());
+        assert_eq!(after_pos, 0x0000_0080_0001_2000);
 
         let (mut img_neg, _, _) = build_stage8c_virtual_image();
         apply_base_relocations(
@@ -341,8 +341,8 @@ mod tests {
             0x0000_007F_FFFF_0000,
         )
         .expect("negative delta succeeds");
-        let after_neg = u64::from_le_bytes(img_neg[0x2000..0x2008].try_into().unwrap());
-        assert_eq!(after_neg, 0x0000_007F_FFFF_2008);
+        let after_neg = u64::from_le_bytes(img_neg[0x2018..0x2020].try_into().unwrap());
+        assert_eq!(after_neg, 0x0000_007F_FFFF_2000);
     }
 
     #[test]
