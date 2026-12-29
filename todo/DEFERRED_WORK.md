@@ -1,0 +1,31 @@
+# ZERO OS — Global Deferred-Work Ledger
+
+This is the single cross-stage register for non-fatal work deferred under Standard PR Merge SOP v1.3. Every open entry uses the required one-line format:
+
+`ID | closure stage | file or issue number`
+
+Items remain open until the stated gate is satisfied and the implementation/verification evidence is recorded. An item that becomes reachable from an active execution path must be closed in the PR that makes it reachable.
+
+## Open [DEFER] items
+
+- D1 | Before Stage 8c-2 connects base-relocation processing to the kernel | `crates/zero-pe/src/reloc.rs`
+- D2 | Before Stage 8c-2 connects import resolution and IAT population to the kernel | `crates/zero-pe/src/import.rs`
+- DOC4 | Next dedicated CI/configuration hardening PR; run cargo-deny advisory checks before merge | `deny.toml`, `.github/workflows/ci.yml`
+- DOC5 | Before the project advertises a supported external vulnerability-reporting process | `SECURITY.md`
+- DOC6 | Next repository-settings review; decide whether to enable automatic deletion of merged source branches | GitHub repository setting `delete_branch_on_merge`
+- DOC7 | Before the next architecture decision is added | `docs/adr/README.md`, `docs/adr/ADR_TEMPLATE.md`, DMA and test-only PE-loader ADRs
+- DOC9 | Next CI hardening PR; pin third-party Actions to full commit SHAs and set explicit job timeouts | `.github/workflows/ci.yml`
+- DOC10 | Before regenerating or integrating the compiler-produced fixture into the kernel; record and verify the exact compiler version in its provenance | `crates/zero-pe/fixtures/stage8c_hello.rs`, `crates/zero-pe/src/fixture_8c.rs`
+
+## Recently closed during documentation reconciliation
+
+- DOC1 | Closed by the Stage 8c-1 status/specification reconciliation | `README.md`, `docs/MASTER_BLUEPRINT_v2.5.md`, `docs/stage-08c-1-pe-loader-spec.md`, `todo/stage-08-win-compat-locked.md`
+- DOC2 | Closed by moving volatile branch/PR/ruleset observations into the dated snapshot | `docs/REPO_STATUS_SNAPSHOT.md`, `docs/REPO_ADMINISTRATION.md`, `todo/stage-08-win-compat-locked.md`
+- DOC3 | Closed by linking the global ledger and adding the active-path parser/loader closure check | `.github/pull_request_template.md`, `todo/DEFERRED_WORK.md`
+- DOC8 | Closed by registering the retained historical blueprint | `docs/DOCUMENTATION_INDEX.md`
+
+## Ledger maintenance
+
+- Keep volatile SHAs, PR states, branch inventories, and CI run IDs in the dated [Repository Status Snapshot](../docs/REPO_STATUS_SNAPSHOT.md), not in this ledger.
+- Use stable file paths and named closure stages. Do not use speculative concerns as merge blockers.
+- Remove an open item only after its closure evidence is available; record the completed item in the PR that closes it.

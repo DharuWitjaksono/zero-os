@@ -1,6 +1,10 @@
 # ZERO OS Stage Tracker Index
 
-This index links each stage summary to its detailed tracker and acceptance references. The [Master Blueprint](../docs/MASTER_BLUEPRINT_v2.5.md) is the canonical cross-stage roadmap. Volatile GitHub information belongs in the dated [Repository Status Snapshot](../docs/REPO_STATUS_SNAPSHOT.md).
+This index links each stage summary to its detailed tracker and acceptance references. The [Master Blueprint](../docs/MASTER_BLUEPRINT_v2.5.md) is the canonical cross-stage roadmap. All cross-stage non-fatal deferred items belong in the single [Global Deferred-Work Ledger](DEFERRED_WORK.md). Volatile GitHub information belongs in the dated [Repository Status Snapshot](../docs/REPO_STATUS_SNAPSHOT.md).
+
+## Global deferred work
+
+See [DEFERRED_WORK.md](DEFERRED_WORK.md) for the canonical cross-stage `[DEFER]` register. Stage trackers should link to this file rather than duplicate open ledger entries.
 
 ## Status by stage
 

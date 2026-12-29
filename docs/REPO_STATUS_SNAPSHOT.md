@@ -1,85 +1,106 @@
 # ZERO OS Repository Status Snapshot
 
-**Observation date:** 28 December 2026  
-**Repository:** DharuWitjaksono/zero-os  
-**Snapshot type:** dated GitHub checkpoint, not a live dashboard. The listed zero-open-PR state was observed before documentation PR #39 was opened at 04:55 UTC on 28 December 2026. Query GitHub again before merge, release, or branch-cleanup decisions.
+**Observation date:** 29 December 2026  
+**Repository:** `DharuWitjaksono/zero-os`  
+**Snapshot type:** dated GitHub checkpoint, not a live dashboard. Query GitHub again before merge, release, or branch-cleanup decisions.
 
 ## 1. Main baseline
 
 | Item | Observed state |
 |---|---|
-| Default branch | main |
-| Main SHA | 5ba5c163f4a7c0427a466cd92aa3e557a70f8ced |
+| Default branch | `main` |
+| Main SHA | `85581af95a5b4d7a6e463645e804c1db900c066a` |
 | Visibility / license | Public / MIT |
-| Open pull requests | 0 |
+| Open pull requests | 2 — #44 and #45 at the observation point |
 | Open issues | 0 |
-| Remote branches | 5 |
-| Active main ruleset | protect-main, enforcement active |
-| delete_branch_on_merge | false |
-| allow_update_branch | false |
+| Remote branches | 12 |
+| Active main ruleset | `protect-main`, ID `30558850`, enforcement active |
+| `delete_branch_on_merge` | `false` |
+| `allow_update_branch` | `false` |
 | Required approval reviews | 0 |
-| Required status checks | 7 strict contexts; see Section 3 |
+| Required status checks | 7 strict contexts; see Section 4 |
 
-## 2. Recent merged changes
+The repository endpoint reports two open items because it counts open pull requests as issues; the separate open-issue list contains no non-PR issues.
 
-| PR | Merge commit | Scope | CI evidence |
-|---|---|---|---|
-| [#36 — Stage 8b-3 PE loader](https://github.com/DharuWitjaksono/zero-os/pull/36) | b11f0e8262a81e3fce016406c809b5df9d21137d | Kernel-owned test-only PE32+ loader, hash-locked synthetic fixture, transactional rollback ledger, nine deterministic allocation/mapping fault-injection cases, and Ring 3 exit via SyscallNumber::Exit = 4. | PR run #230 / 52169903599 on head 27bbd8e: success. Post-merge run #231 / 52171043826 on merge commit b11f0e8: success. |
-| [#38 — Cross-subsystem root-cause fixes](https://github.com/DharuWitjaksono/zero-os/pull/38) | 097d08ed1d4912e6909ab9401a4c7b69e156f0d0 | Fixes covering ELF64, PMM, VMM, AHCI, SMP, x86, ABI, and Shell, as described by the merged PR. | Post-merge push run #337 / 52218227879 on 097d08e: success, 7/7 jobs. |
-| [#37 — Stage 8b-3 CI and PMM/VMM tests](https://github.com/DharuWitjaksono/zero-os/pull/37) | 5ba5c163f4a7c0427a466cd92aa3e557a70f8ced | Adds Clippy coverage for pe-loader-test, a multi-word PMM exhaustion/recovery test, and a real VMM map_4k AlreadyMapped rollback check. | PR run #338 / 52221114166 on head d912037: success, 7/7 jobs. Post-merge push run #339 / 52223048031 on main 5ba5c16: success, 7/7 jobs. |
+## 2. Recent merged changes and exact CI evidence
 
-Earlier merged work remains documented in the historical change records and stage specifications. This snapshot focuses on the latest repository administration checkpoint.
+| PR | Merge commit | Scope | PR CI | Post-merge CI |
+|---|---|---|---|---|
+| [#39 — Documentation and administration standardization](https://github.com/DharuWitjaksono/zero-os/pull/39) | `fa348d3059cc45d82accc74198d07588254b1e4d` | Repository documentation and administration baseline. | #342 — PASS on head `e9acc16`. | #343 — PASS on merge commit `fa348d3`. |
+| [#40 — Stage 8c-1 fixtures and directory policy](https://github.com/DharuWitjaksono/zero-os/pull/40) | `962cf709f0c4f7397063dddc8679222e1d32f62a` | Pinned compiler-produced fixture and fail-closed data-directory policy. | #344 — PASS on head `990643f`. | #345 — PASS on merge commit `962cf70`. |
+| [#41 — Stage 8c-1 base relocations](https://github.com/DharuWitjaksono/zero-os/pull/41) | `2d2eee4621ac6df5b5c1fd3b310f98d8d86848c0` | ABSOLUTE/DIR64 relocation validation and application. | #346 — PASS on head `26ef444`. | #347 — PASS on merge commit `2d2eee4`. |
+| [#42 — Stage 8c-1 import resolution and IAT](https://github.com/DharuWitjaksono/zero-os/pull/42) | `4acfa75d6bd20b53e1bcdf441cae189665375a78` | Allowlisted named-import resolution and IAT writing. | #348 — PASS on head `ce74269`. | #349 — PASS on merge commit `4acfa75`. |
+| [#43 — Standard PR Merge SOP v1.3](https://github.com/DharuWitjaksono/zero-os/pull/43) | `85581af95a5b4d7a6e463645e804c1db900c066a` | Canonical engineering governance and concise PR template. | #351 — PASS on head `5c5840b`. | #354 — PASS on merge commit `85581af`. |
 
-## 3. Active main ruleset
+The CI runs above are bound to the listed commit SHAs. PASS means the configured job set completed successfully; it does not imply Stage 8c-1 kernel execution, which is not yet wired into the kernel.
 
-Ruleset: protect-main (ID 30558850), target: default branch, enforcement: active.
+## 3. Open pull requests at the observation point
 
-Required strict status checks:
+| PR | Branch | Observed head | Last recorded PR CI | Interpretation |
+|---|---|---|---|---|
+| [#44 — Local pre-push checks](https://github.com/DharuWitjaksono/zero-os/pull/44) | `chore/local-pre-push-gates` | `f018dacc434da2550d90577eca533e686be6c04a` | #352 — PASS, 7/7, on that exact head. | Based on the pre-#43 main. Must be synchronized with current main and rechecked before merge. |
+| [#45 — Stage 8 deferred-work ledger](https://github.com/DharuWitjaksono/zero-os/pull/45) | `docs/stage-08c1-defer-ledger` | `ecc81769cee18d612da50e873066acd14c6b79ce` | #353 — PASS, 7/7, on that exact head. | Based on the pre-#43 main. This run is not attributable to any subsequent rebased or amended head; re-run CI after synchronization. |
 
-1. rust-checks
-2. rg01-qemu-matrix (1, 1024M)
-3. rg01-qemu-matrix (1, 2048M)
-4. rg01-qemu-matrix (2, 1024M)
-5. rg01-qemu-matrix (2, 2048M)
-6. rg01-qemu-matrix (4, 1024M)
-7. rg01-qemu-matrix (4, 2048M)
+PR CI and post-merge push CI are separate evidence. Never reuse #352 or #353 after either PR head changes.
 
-The ruleset blocks deletion and non-fast-forward updates to the protected branch. It requires zero approving reviews. Therefore, CI is mandatory but a reviewer approval is not enforced by this ruleset.
+## 4. Active main ruleset
 
-## 4. Stage 8 status
+Ruleset: `protect-main` (ID `30558850`), target: default branch, enforcement: active.
+
+Strict required status checks:
+
+1. `rust-checks`
+2. `rg01-qemu-matrix (1, 1024M)`
+3. `rg01-qemu-matrix (1, 2048M)`
+4. `rg01-qemu-matrix (2, 1024M)`
+5. `rg01-qemu-matrix (2, 2048M)`
+6. `rg01-qemu-matrix (4, 1024M)`
+7. `rg01-qemu-matrix (4, 2048M)`
+
+The ruleset blocks branch deletion and non-fast-forward updates to the protected default branch. It requires zero approving reviews and does not require review-thread resolution. Strict required checks are enabled.
+
+## 5. Stage 8 status
 
 | Substage | Status | Evidence boundary |
 |---|---|---|
 | 8a — PE32+ parser and kernel self-test | VALIDATED | Read-only parser and kernel self-test; no general Windows runtime. |
 | 8b-1 — strict layout validator | HOST-TESTED | Host unit-test coverage; does not independently prove loader execution. |
 | 8b-2 — pure no_std mapping plan | HOST-TESTED | Host unit-test coverage; no independent PMM/VMM runtime proof. |
-| 8b-3 — test-only kernel loader | VALIDATED (functional QEMU scope) | One repository-pinned synthetic fixture, Ring 3 exit, NXE gate, rollback fault-injection matrix, and the documented QEMU profiles. Not a general PE loader or full SMEP/SMAP validation. |
-| 8c-1 — compiler-produced PE and imports | LOCKED / NOT STARTED | Compiler-produced executable, relocations, imports, and minimal NTDLL/Console I/O remain future work. |
-| 8c-2 — GPU 3D and audio | LOCKED / NOT STARTED | Blocked behind 8c-1. |
+| 8b-3 — test-only kernel loader | VALIDATED (functional QEMU scope) | One repository-pinned synthetic fixture, Ring 3 exit, NXE gate, rollback fault-injection matrix, and documented QEMU profiles. Not a general PE loader or full SMEP/SMAP validation. |
+| 8c-1 — compiler-produced PE32+ and imports | PARTIALLY IMPLEMENTED / HOST-TESTED | Fixture, directory policy, relocations, and import/IAT library routines have host tests. No kernel integration, Stage 8c-1 QEMU execution, minimal NTDLL, or Console I/O validation. |
+| 8c-2 — GPU 3D and audio | LOCKED / NOT STARTED | Blocked behind completion and acceptance of 8c-1. |
 
-Stage 8b-3 remains a constrained test harness. It does not expose a general PE-loading syscall or service and must not accept user-selected files or arbitrary PE bytes. SMEP/SMAP remain deferred to Stage 10.
+The existing RG-01 QEMU matrix is not an 8c-1 end-to-end test. Stage 8c-1 details and acceptance criteria are in the [specification](stage-08c-1-pe-loader-spec.md).
 
-## 5. Remote branch inventory
+## 6. Remote branch inventory
 
 | Branch | Head SHA | Disposition |
 |---|---|---|
-| main | 5ba5c163f4a7c0427a466cd92aa3e557a70f8ced | Active default branch. |
-| docs/reconcile-audit-stage-0-6 | 3eb11cc15e1502257ba21debb33ca8540c76f4cb | Preserve; parked historical audit branch. |
-| feat/stage-08b-3-pe-loader | 27bbd8ee462b7b7c4f42d95f935d0627857d5faa | Source branch for merged PR #36; eligible for cleanup after merge evidence is retained. |
-| fix/audit-elf-pmm-vmm | 3455a8a302e8cfeb8b0951002b1fdc1bd7b2a6ee | Source branch for merged PR #38; eligible for cleanup after merge evidence is retained. |
-| fix/stage-08b-3-defer-ci-pmm | d91203723891495ee5881af520809cf4898c707f | Source branch for merged PR #37; eligible for cleanup after merge evidence is retained. |
+| `main` | `85581af95a5b4d7a6e463645e804c1db900c066a` | Active default branch. |
+| `docs/reconcile-audit-stage-0-6` | `3eb11cc15e1502257ba21debb33ca8540c76f4cb` | Preserve; parked historical audit branch. |
+| `chore/local-pre-push-gates` | `f018dacc434da2550d90577eca533e686be6c04a` | Source branch for open PR #44. |
+| `docs/stage-08c1-defer-ledger` | `ecc81769cee18d612da50e873066acd14c6b79ce` | Source branch for open PR #45 at observation point. |
+| `docs/merge-governance-sop-v1.3` | `5c5840b0b815323cb720a9c093813e026e08341e` | Source branch for merged PR #43; eligible for cleanup after evidence retention. |
+| `docs/documentation-admin-standardization` | `e9acc16673948e3976abf303ff62f1d051974351` | Source branch for merged PR #39; eligible for cleanup after evidence retention. |
+| `feat/stage-08b-3-pe-loader` | `27bbd8ee462b7b7c4f42d95f935d0627857d5faa` | Source branch for merged PR #36; eligible for cleanup after evidence retention. |
+| `fix/audit-elf-pmm-vmm` | `3455a8a302e8cfeb8b0951002b1fdc1bd7b2a6ee` | Source branch for merged PR #38; eligible for cleanup after evidence retention. |
+| `fix/stage-08b-3-defer-ci-pmm` | `d91203723891495ee5881af520809cf4898c707f` | Source branch for merged PR #37; eligible for cleanup after evidence retention. |
+| `feat/stage-08c-1-fixtures-dir-policy` | `990643fb5f14764b6a854f7f5ac063bbde818bc3` | Source branch for merged PR #40; eligible for cleanup after evidence retention. |
+| `feat/stage-08c-1-base-relocations` | `26ef44414a67a349f1f0b8f14994074d337b2cc9` | Source branch for merged PR #41; eligible for cleanup after evidence retention. |
+| `feat/stage-08c-1-import-iat` | `ce74269991ef77226663f771a91a83fda57732c9` | Source branch for merged PR #42; eligible for cleanup after evidence retention. |
 
-Automatic branch deletion after merge is disabled. The three merged source branches remained present during this observation. Preserve docs/reconcile-audit-stage-0-6 until an explicit archive/delete decision is made.
+Automatic source-branch deletion is currently disabled. Do not delete `docs/reconcile-audit-stage-0-6`; it remains parked.
 
-## 6. PDF reproducibility
+## 7. PDF reproducibility
 
 **DEFERRED.** The inspected repository tree does not contain a pinned Pandoc version, the required Lua filters, or a documented render script/build command. Do not describe PDF output as reproducible until the complete build inputs and command are committed.
 
-## 7. Interpretation limits
+## 8. Interpretation limits
 
-- This is a checkpoint, not live GitHub state.
-- A green workflow applies only to the exact head SHA and checks executed.
+- This is a dated checkpoint, not a live dashboard.
+- A green workflow applies only to the exact head SHA, event, and checks executed.
 - HOST-TESTED does not prove QEMU, Ring 3, or bare-metal behavior.
 - Stage 8b-3 QEMU validation is limited to the repository-pinned synthetic fixture and test harness.
-- SMEP/SMAP, general PE compatibility, imports, relocations, TLS, GUI, GPU, and audio are not validated by Stage 8b-3.
+- Stage 8c-1 has not been validated through kernel execution or a dedicated QEMU end-to-end path.
+- SMEP/SMAP, general PE compatibility, TLS, GUI, GPU, and audio are not validated by the Stage 8b-3 or Stage 8c-1 host-test evidence.
 - Consult [Repository Administration SOP](REPO_ADMINISTRATION.md) for merge, CI attribution, and branch lifecycle rules.

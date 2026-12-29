@@ -29,15 +29,27 @@ PR #36 delivered the kernel-owned test harness and nine deterministic failure ca
 
 See [Stage 8b specification](../docs/stage-08b-pe-loader-spec.md).
 
-## Remaining locked milestones
+## Stage 8c-1 — compiler-produced PE32+ and imports
 
-- **8c-1:** compiler-produced PE32+, relocations, import resolution, minimal NTDLL, and Win32 Console I/O.
-- **8c-2:** GPU 3D and audio support, after 8c-1.
+**Status: PARTIALLY IMPLEMENTED / HOST-TESTED. Kernel integration and Stage 8c-1 QEMU execution are NOT VALIDATED.**
+
+The implemented `zero-pe` library scope currently includes:
+
+- A compiler-produced PE32+ Console fixture and a fail-closed data-directory policy that permits only import and base-relocation directories to be non-empty; TLS and other unsupported directories are rejected.
+- Base-relocation validation/application for ABSOLUTE padding and DIR64 fixups.
+- Allowlist-based named import resolution and IAT population; ordinal imports are rejected.
+- Host-side tests for positive and negative directory, relocation, and import cases.
+
+The checked-in fixture currently contains a base-relocation directory but no import directory. Import resolver behavior is tested using a separate synthetic host-test buffer. The current CI QEMU matrix is the general RG-01 boot matrix; it does not validate Stage 8c-1 kernel execution.
+
+See the [Stage 8c-1 specification](../docs/stage-08c-1-pe-loader-spec.md). Minimal NTDLL/Console I/O, kernel integration, and a dedicated QEMU end-to-end gate remain outstanding.
+
+## Remaining locked milestone
+
+- **8c-2:** GPU 3D and audio support, after all Stage 8c-1 implementation, integration, provenance, and runtime-acceptance gates are satisfied.
 - Broader PE execution, arbitrary images, GUI support, and production compatibility remain out of scope.
 - Full process teardown/reaping may be handled in a later lifecycle milestone; failed-load rollback remains mandatory.
 
-## Repository housekeeping
+## Cross-stage deferred work
 
-- Preserve docs/reconcile-audit-stage-0-6. It remains parked and out of scope.
-- Source branches for merged PRs #36, #37, and #38 were still present at the 28 December 2026 checkpoint. See the snapshot for their exact heads.
-- Do not delete a branch until its merged PR and post-merge CI evidence have been verified.
+The canonical [global deferred-work ledger](DEFERRED_WORK.md) tracks D1/D2 and all other open [DEFER] items. Do not duplicate branch inventories or live pull-request state in this stage tracker.

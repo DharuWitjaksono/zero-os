@@ -29,11 +29,12 @@
 - [ ] All required CI checks pass on this exact head; no required target is skipped.
 - [ ] Negative tests assert exact errors where applicable.
 - [ ] Validation labels match the evidence actually collected.
-- [ ] All non-fatal work is recorded in the [DEFER] ledger below.
+- [ ] All non-fatal work is recorded in the [global DEFER ledger](../todo/DEFERRED_WORK.md) and any PR-specific additions are listed below.
+- [ ] Any parser/loader [DEFER] item that becomes reachable from an active kernel execution path is closed in this PR with regression coverage; otherwise the affected code remains disconnected and the item stays deferred.
 
 ## [DEFER] ledger
 
-Format: `ID | closure stage | file or issue number`
+Global register: [`todo/DEFERRED_WORK.md`](../todo/DEFERRED_WORK.md). Format: `ID | closure stage | file or issue number`
 
 - None
 

@@ -2,13 +2,13 @@
 title: "ZERO OS Master Blueprint"
 subtitle: "Canonical architecture and stage roadmap, version 2.5"
 author: "ZERO OS Project"
-date: "28 December 2026"
+date: "29 December 2026"
 lang: "en-US"
 ---
 
 # ZERO OS — Master Blueprint v2.5
 
-**Canonical architecture and stage roadmap | 28 December 2026**
+**Canonical architecture and stage roadmap | 29 December 2026**
 
 This document consolidates the ZERO OS architecture, stage roadmap, implementation boundaries, and deferred gates. It is the canonical stable summary of the project. Volatile GitHub state belongs in the [Repository Status Snapshot](REPO_STATUS_SNAPSHOT.md).
 
@@ -71,7 +71,7 @@ A status applies only to the tested scope. A stage may contain multiple statuses
 | **8b-1 — Strict PE layout validator** | Dedicated validation of PE32+ layout, bounds, alignments, sections, directories, and page permissions. | **HOST-TESTED**. No loader runtime claim follows from this stage alone. |
 | **8b-2 — Pure PE mapping plan** | Deterministic no_std 4 KiB mapping operations and zero-fill plan. | **HOST-TESTED**. The mapping plan itself does not mutate page tables. |
 | **8b-3 — Test-only kernel PE loader** | PMM/VMM integration, one hash-locked synthetic fixture, transactional rollback, and Ring 3 exit test. | **VALIDATED (functional QEMU scope)** for the repository-pinned fixture and documented QEMU profiles. Not a general PE loader or complete supervisor/user security validation. |
-| **8c-1 — Compiler-produced PE and imports** | Compiler-produced PE32+, relocation processing, import resolution, and minimal NTDLL/Win32 Console I/O. | **LOCKED / NOT STARTED**. Requires a separate clean-room contract and compiler provenance. |
+| **8c-1 — Compiler-produced PE and imports** | Compiler-produced PE32+ fixture and directory policy, DIR64 relocations, allowlisted import resolution, and IAT writing. | **PARTIALLY IMPLEMENTED / HOST-TESTED** in `zero-pe`; no kernel integration or 8c-1 QEMU execution validation. Minimal NTDLL/Console I/O and the end-to-end acceptance gate remain open. |
 | **8c-2 — GPU and audio compatibility** | GPU 3D and audio support. | **LOCKED / NOT STARTED**, behind 8c-1. |
 | **9 — Hardware isolation and IOMMU** | Intel VT-d / AMD-Vi, DMA isolation, hardware driver lifecycle, and wider bare-metal validation. | **PLANNED**. IOMMU is a hard prerequisite before DMA-capable drivers move to Ring 3. |
 | **10 — Security and clean-room gate** | SMEP/SMAP, per-CPU feature checks, audited user-memory access, Miri, fuzzing, and complete permission policy. | **PLANNED**. SMEP/SMAP are not validated by Stage 8b-3. |
@@ -113,9 +113,26 @@ The loader checks EFER.NXE before claiming NX enforcement, tracks allocations an
 
 ### 4.4 Stage 8c
 
-Stage 8c-1 must be specified and reviewed independently. It may not silently broaden the synthetic Stage 8b-3 fixture into a general loading interface. Compiler-produced fixtures must record compiler version, target triple, flags, source, generator, license, and output hash.
+#### 8c-1 — compiler-produced PE32+ and import/relocation support
 
-Stage 8c-2 remains blocked until the 8c-1 acceptance gate is satisfied.
+The independent Stage 8c-1 contract is documented in [Stage 8c-1 PE Loader Specification](stage-08c-1-pe-loader-spec.md). Its current implementation status is **PARTIALLY IMPLEMENTED / HOST-TESTED** in the `zero-pe` library. It is not yet integrated into a kernel execution path and has no Stage 8c-1 QEMU end-to-end validation.
+
+The current host-side scope consists of:
+
+- A pinned compiler-produced x86-64 PE32+ Console fixture and a fail-closed Stage 8c data-directory policy.
+- Base-relocation validation and application for `IMAGE_REL_BASED_ABSOLUTE` padding entries and `IMAGE_REL_BASED_DIR64` fixups, with whole-directory validation before mutation.
+- Allowlist-based import resolution and IAT population, with named imports only and ordinal imports rejected.
+- Host unit tests for accepted inputs, malformed directories, unsupported relocation types, invalid names, missing allowlist entries, and relocation/import failure atomicity.
+
+The checked-in fixture currently has a non-empty base-relocation directory and an empty import directory. Import resolver tests use a separate synthetic host-test buffer; they do not demonstrate imports in the pinned executable.
+
+The current evidence is limited to the `zero-pe` host-test/build checks in CI. The existing RG-01 QEMU boot matrix does not execute this Stage 8c-1 relocation/import path. Do not describe this work as a kernel PE loader, Ring 3 execution, NTDLL compatibility, or end-to-end Windows Console I/O.
+
+The remaining 8c-1 work includes the minimal NTDLL/Console I/O subset, a reviewed kernel integration contract, and a dedicated QEMU end-to-end acceptance gate. The compiler-produced fixture must retain recorded provenance: compiler version, target triple, flags, source, generator, license, and output hash. The current fixture source documents its target and linker flags, but the exact compiler version is not pinned; see the [global deferred-work ledger](../todo/DEFERRED_WORK.md).
+
+#### 8c-2 — GPU and audio
+
+Stage 8c-2 remains locked until Stage 8c-1's implementation, integration, provenance, and end-to-end acceptance gates are closed. D1/D2 relocation and import integration deferrals must be closed before the corresponding code is connected to the kernel.
 
 ## 5. Stage 9 IOMMU and DMA policy
 
@@ -165,11 +182,10 @@ The long-term UI acceptance gate includes physical input, screen-reader semantic
 | pcid separation and full Service Manager failure path | DEFERRED | Stage 7 lifecycle follow-up. |
 | Bare-metal retest on pinned Rust 1.101.0 | DEFERRED | Hardware acceptance on the pinned repository toolchain. |
 | SMEP/SMAP, per-CPU CPUID/CR4, audited user-memory access | DEFERRED | Stage 10 security gate. |
-| Compiler-produced PE, imports, relocations, and NTDLL | LOCKED | Stage 8c-1. |
+| Minimal NTDLL/Console I/O and kernel integration of the host-tested PE fixture, relocations, imports/IAT, and runtime acceptance | DEFERRED | Stage 8c-1 implementation and dedicated QEMU acceptance gate. |
 | GPU 3D and audio | LOCKED | Stage 8c-2, after 8c-1. |
 | Full formal verification | DEFERRED | Evaluate against project maturity and release goals. |
 | PDF reproducibility | DEFERRED | Pinned renderer, scripts, filters, and build command are not yet in the repository. |
-| docs/reconcile-audit-stage-0-6 | PRESERVE | Parked branch; do not modify or delete without an explicit decision. |
 
 ## 10. Canonical references
 
@@ -181,9 +197,11 @@ The long-term UI acceptance gate includes physical input, screen-reader semantic
 - [Stage 7d specification](stage-07d-native-apps-spec.md)
 - [Stage 8a specification](stage-08-console-pe-spec.md)
 - [Stage 8b specification](stage-08b-pe-loader-spec.md)
+- [Stage 8c-1 specification](stage-08c-1-pe-loader-spec.md)
+- [Global deferred-work ledger](../todo/DEFERRED_WORK.md)
 - [AURORA v0.6 design authority](../DESIGN.md)
 - [CI workflow](../.github/workflows/ci.yml)
 
 ## Change log
 
-**v2.5 — 28 December 2026:** standardized the project documentation in US English; reconciled Stage 8b-3 status with merged PR #36 and PR #37 evidence; added repository administration and contributor guidance; separated volatile GitHub state into the dated snapshot; clarified the Stage 8b functional-validation boundary and the Stage 9/10 deferred security gates.
+**v2.5 — 28–29 December 2026:** standardized the project documentation in US English; reconciled Stage 8b-3 and Stage 8c-1 status with the available implementation and test evidence; added the independent Stage 8c-1 specification and global deferred-work ledger; clarified the Stage 8c-1 host-test/runtime boundary and the Stage 9/10 deferred security gates.
