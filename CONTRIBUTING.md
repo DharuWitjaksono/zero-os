@@ -4,7 +4,7 @@ Thank you for considering a contribution. ZERO OS is an experimental, clean-room
 
 ## 1. Before making a change
 
-1. Read the [Master Blueprint](docs/MASTER_BLUEPRINT_v2.5.md), [Repository Administration SOP](docs/REPO_ADMINISTRATION.md), and [Verification Contract](docs/VERIFICATION_CONTRACT.md).
+1. Read the [Master Blueprint](docs/MASTER_BLUEPRINT_v2.5.md), [Repository Administration SOP](docs/REPO_ADMINISTRATION.md), [Standard PR Merge SOP v1.3](docs/PR_MERGE_SOP_v1.3.md), and [Verification Contract](docs/VERIFICATION_CONTRACT.md). The PR Merge SOP is mandatory for PR #40 onward.
 2. Check the current main branch, open pull requests, and CI state. The repository status snapshot is dated and may be stale.
 3. Confirm that the proposed change belongs in ZERO OS rather than the separate AURORA OS, WinRust, or Horizon Launcher tracks.
 4. Keep the change narrowly scoped. Split unrelated work into separate pull requests.
@@ -32,14 +32,15 @@ The `.githooks/pre-push` hook runs `scripts/pre-push-checks.sh` before every pus
 
 ## 3. Review and merge discipline
 
-The project uses a maximum of two substantive audit rounds:
+The [Standard PR Merge SOP v1.3](docs/PR_MERGE_SOP_v1.3.md) is mandatory for PR #40 onward. Contributors and reviewers must follow its complete evidence format, risk matrix, six merge gates, and post-merge rule.
 
-1. Initial review of the proposed diff.
-2. A focused re-review of the corrective diff and regressions introduced by those corrections.
-
-Do not reopen unchanged code without new evidence. A BLOCKER or HIGH finding must identify the exact file and location, the concrete failure mechanism, and a reproducer or explicit violated contract. Lower-severity findings must still be actionable and proportionate.
-
-Merge only after the exact PR head has passed all required checks, required review threads are resolved, the target branch is current, and the project maintainer has explicitly approved merge where the project process requires it. After merge, verify the push workflow on the merge commit.
+- Limit substantive review to two rounds: the initial review and one focused re-audit of the corrective diff plus regressions triggered by the correction.
+- Re-audit only changed lines and triggered regressions. Do not reopen unchanged code without new evidence.
+- A BLOCKER / HIGH finding must include all five required fields: exact location; concrete failure mechanism; reproducer or explicit violated contract; impact on an active gate; and a permanent fix with a regression test.
+- Keep PRs atomic: one subsystem and approximately 100–400 changed lines by default. Split unrelated work; apply only the documented hotfix and inseparable cross-crate ABI/trait exceptions.
+- Record non-fatal or future-stage items as **[DEFER]** using `ID | closure stage | file or issue number`. Speculative claims are not merge blockers.
+- Merge only after all six SOP gates pass on the exact PR head against the latest `main`, review threads are resolved, and the project maintainer has explicitly approved merge where required.
+- After merge, verify one successful post-merge push workflow on `main` before creating the next branch. If it fails, revert the responsible commit first and deliver a correction in a separate PR.
 
 ## 4. Rust and kernel requirements
 
