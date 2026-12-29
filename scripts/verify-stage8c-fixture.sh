@@ -7,12 +7,20 @@ PINNED="${ROOT_DIR}/crates/zero-pe/fixtures/stage8c_hello.exe"
 OUTPUT_DIR="${ROOT_DIR}/target/stage8c-fixture"
 OUTPUT="${OUTPUT_DIR}/stage8c_hello.exe"
 
-EXPECTED_RUSTC="rustc 1.101.0"
+EXPECTED_RUSTC_RELEASE="1.101.0"
+EXPECTED_RUSTC_COMMIT="4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25"
+EXPECTED_RUSTC_DATE="2026-12-22"
 EXPECTED_SIZE="2560"
 EXPECTED_SHA256="8dd6d2c3095d44bff184d89b2fe3859a40666dfb649b5099e1adbc7036537a29"
 
-if [[ "$(rustc --version)" != "${EXPECTED_RUSTC}" ]]; then
-    echo "ERROR: Stage 8c-1 fixture requires ${EXPECTED_RUSTC}; found $(rustc --version)"
+mkdir -p "${OUTPUT_DIR}"
+
+RUSTC_RELEASE="$(rustc --version | cut -d" " -f2)"
+RUSTC_COMMIT="$(rustc -vV | grep "^commit-hash:" | cut -d ":" -f2 | tr -d " ")"
+RUSTC_DATE="$(rustc -vV | grep "^commit-date:" | cut -d ":" -f2 | tr -d " ")"
+if [[ "${RUSTC_RELEASE}" != "${EXPECTED_RUSTC_RELEASE}" || "${RUSTC_COMMIT}" != "${EXPECTED_RUSTC_COMMIT}" || "${RUSTC_DATE}" != "${EXPECTED_RUSTC_DATE}" ]]; then
+    echo "ERROR: Stage 8c-1 fixture requires rustc ${EXPECTED_RUSTC_RELEASE} (${EXPECTED_RUSTC_COMMIT}, ${EXPECTED_RUSTC_DATE})"
+    echo "Found rustc ${RUSTC_RELEASE} (${RUSTC_COMMIT}, ${RUSTC_DATE})"
     exit 1
 fi
 
@@ -30,7 +38,6 @@ if [[ ! -x "${RUST_LLD}" ]]; then
     exit 1
 fi
 
-mkdir -p "${OUTPUT_DIR}"
 rustc \
     --edition 2021 \
     --crate-type bin \
@@ -54,6 +61,8 @@ ACTUAL_SHA256="$(sha256sum "${OUTPUT}" | awk '{print $1}')"
 
 echo "Stage 8c-1 fixture build:"
 echo "  rustc: $(rustc --version)"
+echo "  rustc commit: ${RUSTC_COMMIT}"
+echo "  rustc commit date: ${RUSTC_DATE}"
 echo "  rust-lld: $("${RUST_LLD}" --version | head -n 1)"
 echo "  target: x86_64-pc-windows-msvc"
 echo "  size: ${ACTUAL_SIZE}"
