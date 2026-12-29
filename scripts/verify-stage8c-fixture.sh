@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+SOURCE="${ROOT_DIR}/crates/zero-pe/fixtures/stage8c_hello.rs"
+PINNED="${ROOT_DIR}/crates/zero-pe/fixtures/stage8c_hello.exe"
+OUTPUT_DIR="${ROOT_DIR}/target/stage8c-fixture"
+OUTPUT="${OUTPUT_DIR}/stage8c_hello.exe"
+
+EXPECTED_RUSTC="rustc 1.101.0"
+EXPECTED_SIZE="2560"
+EXPECTED_SHA256="8dd6d2c3095d44bff184d89b2fe3859a40666dfb649b5099e1adbc7036537a29"
+
+if [[ "$(rustc --version)" != "${EXPECTED_RUSTC}" ]]; then
+    echo "ERROR: Stage 8c-1 fixture requires ${EXPECTED_RUSTC}; found $(rustc --version)"
+    exit 1
+fi
+
+if ! rustc --print target-list | grep -Fxq "x86_64-pc-windows-msvc"; then
+    echo "ERROR: x86_64-pc-windows-msvc target is unavailable in this toolchain"
+    exit 1
+fi
+
+HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+SYSROOT="$(rustc --print sysroot)"
+RUST_LLD="${SYSROOT}/lib/rustlib/${HOST_TRIPLE}/bin/rust-lld"
+if [[ ! -x "${RUST_LLD}" ]]; then
+    echo "ERROR: rust-lld not found at ${RUST_LLD}"
+    exit 1
+fi
+
+mkdir -p "${OUTPUT_DIR}"
+rustc \
+    --edition 2021 \
+    --crate-type bin \
+    --target x86_64-pc-windows-msvc \
+    -C opt-level=2 \
+    -C panic=abort \
+    -C "linker=${RUST_LLD}" \
+    -C link-arg=/SUBSYSTEM:CONSOLE \
+    -C link-arg=/ENTRY:mainCRTStartup \
+    -C link-arg=/NODEFAULTLIB \
+    -C link-arg=/BASE:0x8000000000 \
+    -C link-arg=/FIXED:NO \
+    -C link-arg=/DYNAMICBASE \
+    -C link-arg=/DEBUG:NONE \
+    -C link-arg=/TIMESTAMP:0 \
+    "${SOURCE}" \
+    -o "${OUTPUT}"
+
+ACTUAL_SIZE="$(wc -c < "${OUTPUT}" | tr -d '[:space:]')"
+ACTUAL_SHA256="$(sha256sum "${OUTPUT}" | awk '{print $1}')"
+
+echo "Stage 8c-1 fixture build:"
+echo "  rustc: $(rustc --version)"
+echo "  rust-lld: $(" ${RUST_LLD}" --version | head -n 1)"
+echo "  target: x86_64-pc-windows-msvc"
+echo "  size: ${ACTUAL_SIZE}"
+echo "  sha256: ${ACTUAL_SHA256}"
+
+if [[ "${ACTUAL_SIZE}" != "${EXPECTED_SIZE}" || "${ACTUAL_SHA256}" != "${EXPECTED_SHA256}" ]]; then
+    echo "ERROR: compiler output does not match the checked-in fixture"
+    echo "Expected size=${EXPECTED_SIZE} sha256=${EXPECTED_SHA256}"
+    exit 1
+fi
+
+if ! cmp -s "${OUTPUT}" "${PINNED}"; then
+    echo "ERROR: byte-for-byte comparison against the pinned fixture failed"
+    exit 1
+fi
+
+echo "STAGE8C_FIXTURE: reproducible=true provenance=rustc-1.101.0 target=x86_64-pc-windows-msvc ok"
