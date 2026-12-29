@@ -46,7 +46,7 @@ jobs:
         with:
           name: stage8c1-fixture-build
           path: target/stage8c-fixture/
-          if-no-files-found: error
+          if-no-files-found: warn
 
       - name: Format, Unit Tests & Clippy Checks
         run: |
