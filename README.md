@@ -6,7 +6,7 @@
 
 ## Project status
 
-The status below reflects the repository checkpoint dated 28 December 2026. Every validation label is limited to the exact test scope listed. It does not imply production readiness or completion of the full long-term stage.
+The status below reflects the merged implementation state as of 29 December 2026. Every validation label is limited to the exact test scope listed. It does not imply production readiness or completion of the full long-term stage.
 
 | Stage | Delivered scope | Current status |
 |---|---|---|
@@ -21,7 +21,7 @@ The status below reflects the repository checkpoint dated 28 December 2026. Ever
 | **8b-1 — Strict PE layout validation** | Separate strict validator with bounds, alignment, overlap, data-directory, and permission checks. | **HOST-TESTED** — host unit-test scope. |
 | **8b-2 — PE mapping plan** | Pure no_std 4 KiB mapping plan with source ranges, zero-fill ranges, and page permissions. | **HOST-TESTED** — host unit-test scope. |
 | **8b-3 — Test-only PE loader** | Kernel-owned loader for one hash-locked synthetic fixture, transactional failed-load rollback, and Ring 3 exit test. | **VALIDATED (functional QEMU scope)** — includes the documented 1-CPU/1024M and 4-CPU/2048M profiles. This is not general PE compatibility or complete supervisor/user isolation hardening. |
-| **8c-1 — Compiler-produced PE and imports** | Compiler-produced PE32+, relocations, import resolution, and a minimal NTDLL/Console I/O subset. | **LOCKED / NOT STARTED**. |
+| **8c-1 — Compiler-produced PE and imports** | Compiler-produced PE32+ fixture and directory policy, DIR64 base relocations, and allowlisted import/IAT routines. | **PARTIALLY IMPLEMENTED / HOST-TESTED** at the `zero-pe` library layer; not integrated into the kernel or validated by an 8c-1 QEMU execution path. Minimal NTDLL/Console I/O and the end-to-end gate remain open. |
 | **8c-2 — GPU and audio compatibility** | GPU 3D and audio support. | **LOCKED / NOT STARTED**. |
 | **9 — Hardware isolation and IOMMU** | VT-d/AMD-Vi, DMA isolation, driver lifecycle, and broader hardware validation. | **PLANNED** — the IOMMU gate must pass before any DMA-capable driver moves to Ring 3. |
 | **10 — Security and clean-room gate** | SMEP/SMAP, audited user-memory access, fuzzing, Miri, and complete policy validation. | **PLANNED** — SMEP/SMAP remain explicitly deferred. |
@@ -39,7 +39,9 @@ For volatile GitHub state, including the current main SHA, merged PRs, CI run ID
 - [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — source of truth, PR/CI attribution, snapshot lifecycle, and branch handling.
 - [Standard PR Merge SOP v1.3](docs/PR_MERGE_SOP_v1.3.md) — mandatory evidence, audit limits, PR sizing, six merge gates, and post-merge controls for PR #40 onward.
 - [Verification contract](docs/VERIFICATION_CONTRACT.md) — required validation evidence and status definitions.
-- [Stage trackers](todo/README.md) — stage-by-stage work items and deferred gates.
+- [Stage 8c-1 specification](docs/stage-08c-1-pe-loader-spec.md) — compiler fixture, directory policy, relocations, imports/IAT, and the host-test/runtime boundary.
+- [Stage trackers](todo/README.md) — stage-by-stage work items and acceptance criteria.
+- [Global deferred-work ledger](todo/DEFERRED_WORK.md) — cross-stage [DEFER] items and closure gates.
 - [Visual evidence index](docs/evidence/README.md) — committed photographs and their evidence limits.
 - [Historical plans](docs/MASTER_PLAN_v1.1.md) and [v2.1](docs/MASTER_PLAN_v2.1.md) — archived records, not current status sources.
 

@@ -38,7 +38,7 @@ These rules apply to automated agents and human contributors working in this rep
 
 - Read and follow [Standard PR Merge SOP v1.3](docs/PR_MERGE_SOP_v1.3.md) for every PR from #40 onward. It is the normative source for review evidence, audit limits, PR size, risk handling, merge gates, and post-merge sequencing.
 - Never label a finding BLOCKER / HIGH unless all five required fields are present: exact location, concrete failure mechanism, reproducer or explicit violated contract, active-gate impact, and permanent fix with a regression test.
-- Do not block on speculation, future-stage scenarios, or unrelated refactoring. Track non-fatal work as `[DEFER]` using `ID | closure stage | file or issue number`.
+- Do not block on speculation, future-stage scenarios, or unrelated refactoring. Track non-fatal work in [todo/DEFERRED_WORK.md](todo/DEFERRED_WORK.md) using `ID | closure stage | file or issue number`; do not create parallel cross-stage ledgers.
 - Limit substantive audits to two rounds. Re-audit only the corrective diff and regressions caused by it; do not reopen unchanged code without new evidence.
 - Keep PRs atomic: one subsystem and approximately 100–400 changed lines by default. Split work spanning more than two subsystems unless a documented hotfix or inseparable cross-crate ABI/trait exception applies.
 - Do not squash-merge until all six SOP gates pass on the exact PR head against the latest `main`: clean scope; no valid open BLOCKER / HIGH; all required CI green with no skipped targets; precise negative tests; truthful HOST-TESTED / VALIDATED / NOT VALIDATED status; and traceable [DEFER] entries.

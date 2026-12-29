@@ -80,39 +80,30 @@ The Master Blueprint should not contain volatile PR head SHAs, branch state, or 
 
 ## 6. Branch lifecycle and repository settings
 
-At the 28 December 2026 observation, before documentation PR #39 was opened at 04:55 UTC:
+Branch lifecycle rules are stable; branch names, heads, and repository setting values are volatile and belong only in the dated [Repository Status Snapshot](REPO_STATUS_SNAPSHOT.md).
 
-- The repository setting delete_branch_on_merge is false. Merged source branches therefore remain until explicitly deleted.
-- allow_update_branch is false. GitHub does not provide the automatic update-branch action under this setting.
-- The active protect-main ruleset targets the default branch, blocks deletion and non-fast-forward updates, and requires seven status checks.
-- required_approving_review_count is 0. CI is enforced, but GitHub does not enforce a reviewer approval count.
-
-Branch policy:
-
-- Never delete or force-push main.
+- Never delete or force-push `main`.
 - Keep active PR branches until the PR is merged or formally closed.
-- After merge, verify the merge commit and post-merge CI before deleting the source branch.
-- Preserve docs/reconcile-audit-stage-0-6 until the maintainer explicitly decides its disposition.
-- Do not delete a branch based only on its name or age. Match it to its PR and merge status first.
-- After remote branch cleanup, contributors should run git fetch --prune locally.
+- Synchronize a branch with the latest `main` before merge. The default local procedure is `git fetch origin` followed by `git rebase origin/main`; do not assume GitHub's Update Branch control is enabled.
+- After merge, verify the merge commit and its successful post-merge CI before deleting the source branch.
+- Do not delete a branch based only on its name or age. Match it to the merged PR and retain its merge/CI evidence first.
+- Preserve `docs/reconcile-audit-stage-0-6` until the maintainer explicitly decides its disposition.
+- Automatic branch deletion may be disabled. Check the current repository setting in the snapshot; perform verified manual cleanup when automatic deletion is unavailable.
+- After remote branch cleanup, contributors should run `git fetch --prune` locally.
 
-The three source branches for merged PRs #36, #37, and #38 were still present at the 28 December checkpoint. The available GitHub connection used for this audit supports branch and ruleset reads but does not expose a remote branch-delete operation. Do not infer that those branches were deleted.
+Do not put a dated branch inventory, individual branch SHA, or current PR count in this procedure.
 
 ## 7. Ruleset and review policy
 
-The active protect-main ruleset requires:
+Before each merge, inspect the current GitHub ruleset and compare its required status checks with the workflow definition on the target branch.
 
-- rust-checks
-- rg01-qemu-matrix (1, 1024M)
-- rg01-qemu-matrix (1, 2048M)
-- rg01-qemu-matrix (2, 1024M)
-- rg01-qemu-matrix (2, 2048M)
-- rg01-qemu-matrix (4, 1024M)
-- rg01-qemu-matrix (4, 2048M)
+- Confirm the ruleset targets the default branch and is actively enforced.
+- Read the exact required status-check contexts and whether strict branch-up-to-date checks are enabled.
+- Confirm current review, conversation-resolution, deletion, and non-fast-forward requirements.
+- Do not assume a configured review count, branch-update action, or auto-delete setting from a previous snapshot.
+- Treat GitHub's current ruleset and repository settings as authoritative for the live operation; record observations in the dated snapshot only.
 
-The ruleset uses strict status checks and blocks branch deletion and non-fast-forward updates on the protected default branch. It currently requires zero approval reviews. The project review process may still require explicit maintainer approval before merge; do not assume GitHub enforces that requirement.
-
-Repository-level settings must be changed through an authorized GitHub administration action. This workflow does not silently change review requirements, auto-delete settings, or branch-update settings.
+The project review process may impose an explicit maintainer review even when GitHub does not enforce an approval count.
 
 ## 8. Documentation and release hygiene
 
@@ -123,6 +114,6 @@ Repository-level settings must be changed through an authorized GitHub administr
 - Every visual asset must be accurately labeled as a design mockup, monitor photograph, or direct runtime capture.
 - Do not claim reproducible PDF generation until the repository contains the pinned renderer, scripts, filters, and build command.
 
-## 9. Repository checkpoint
+## 9. Operational checkpoint
 
-At the 28 December 2026 checkpoint, the public MIT repository had no open pull requests and no open issues. The branch and workflow details are recorded in [REPO_STATUS_SNAPSHOT.md](REPO_STATUS_SNAPSHOT.md).
+The [Repository Status Snapshot](REPO_STATUS_SNAPSHOT.md) is the sole repository document for dated operational observations, including main SHA, merged/open PRs, CI runs, branch inventory, ruleset ID, and repository-setting values. Query GitHub directly before a live merge, release, or branch-cleanup decision.
