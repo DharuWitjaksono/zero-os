@@ -1,10 +1,13 @@
 #!/usr/bin/env sh
 set -eu
 
-# Per-crate `unsafe` keyword budget gate for ZERO OS (`crates/**`).
+# Per-crate `unsafe` keyword budget gate for ZERO OS (all `[workspace]` members
+# plus any crate under `crates/**`).
 #
 # Counting method (deterministic, zero external deps; uses POSIX sh + core Perl):
-#   1. Scans every `*.rs` file under `crates/<crate>/src/**` (sorted).
+#   1. Discovers all workspace members from root `Cargo.toml` (including
+#      `boot/uefi-loader` and `kernel/zero-kernel`) plus any `crates/*/Cargo.toml`.
+#   2. Scans every `*.rs` file under `<member>/src/**` (sorted).
 #   2. Strips Rust comments (`// ...` and nested `/* ... */`), string/byte-string
 #      literals (including raw strings `r#*"..."#*` and `br#*"..."#*`), and char
 #      literals (preserving lifetimes like `'a`).
@@ -305,16 +308,74 @@ sub parse_config {
     return (\%budgets, \%require_forbid);
 }
 
-opendir my $dh, $crates_dir or die "[unsafe-budget] ERROR: cannot open $crates_dir: $!\n";
-my @disk_crates = sort grep {
-    $_ ne '.' && $_ ne '..' && -d "$crates_dir/$_" && -f "$crates_dir/$_/Cargo.toml"
-} readdir $dh;
-closedir $dh;
+sub discover_members {
+    my ($repo_root) = @_;
+    my %members; # crate_name => relative_path
+
+    # 1. Read `[workspace] members` from root Cargo.toml (catches boot/, kernel/, etc.)
+    my $cargo_toml = "$repo_root/Cargo.toml";
+    if (-f $cargo_toml) {
+        open my $cfh, '<:raw', $cargo_toml or die "[unsafe-budget] ERROR: cannot open $cargo_toml: $!\n";
+        my $in_ws = 0;
+        my $in_members = 0;
+        while (my $line = <$cfh>) {
+            $line =~ s/\r?\n$//;
+            $line =~ s/#.*$//;
+            if ($line =~ /^\s*\[([a-zA-Z0-9_.-]+)\]\s*$/) {
+                $in_ws = ($1 eq 'workspace');
+                $in_members = 0;
+                next;
+            }
+            next unless $in_ws;
+            if (!$in_members && $line =~ /^\s*members\s*=\s*\[(.*)$/) {
+                $in_members = 1;
+                $line = $1;
+            }
+            if ($in_members) {
+                while ($line =~ /"([^"]+)"/g) {
+                    my $rel = $1;
+                    $rel =~ s{/$}{};
+                    my $name = $rel;
+                    $name =~ s{^.*/}{};
+                    if (exists $members{$name} && $members{$name} ne $rel) {
+                        die "[unsafe-budget] ERROR: duplicate crate basename '$name' ($members{$name} vs $rel)\n";
+                    }
+                    $members{$name} = $rel if -f "$repo_root/$rel/Cargo.toml";
+                }
+                if ($line =~ /\]/) {
+                    $in_members = 0;
+                }
+            }
+        }
+        close $cfh;
+    }
+
+    # 2. Also scan crates/* so newly dropped crates fail closed even before Cargo.toml registration
+    my $cdir = "$repo_root/crates";
+    if (-d $cdir) {
+        opendir my $dh, $cdir or die "[unsafe-budget] ERROR: cannot open $cdir: $!\n";
+        for my $entry (sort readdir $dh) {
+            next if $entry eq '.' || $entry eq '..';
+            my $rel = "crates/$entry";
+            next unless -d "$repo_root/$rel" && -f "$repo_root/$rel/Cargo.toml";
+            if (exists $members{$entry} && $members{$entry} ne $rel) {
+                die "[unsafe-budget] ERROR: duplicate crate basename '$entry' ($members{$entry} vs $rel)\n";
+            }
+            $members{$entry} = $rel;
+        }
+        closedir $dh;
+    }
+
+    return \%members;
+}
+
+my $member_paths = discover_members($root);
+my @disk_crates = sort keys %$member_paths;
 
 my %actual;
 my %forbid;
 for my $c (@disk_crates) {
-    my ($cnt, $has_f) = scan_crate("$crates_dir/$c");
+    my ($cnt, $has_f) = scan_crate("$root/$member_paths->{$c}");
     $actual{$c} = $cnt;
     $forbid{$c} = $has_f;
 }
@@ -348,7 +409,7 @@ for my $c (@all_crates) {
 
     if (!$on_disk && $in_cfg) {
         printf "%-20s | %6s | %6d | %s\n", $c, 'MISS', $budgets->{$c}, '-';
-        push @errors, "stale config entry '$c' (directory crates/$c not found)";
+        push @errors, "stale config entry '$c' (workspace member not found on disk)";
         next;
     }
 
