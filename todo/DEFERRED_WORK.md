@@ -10,6 +10,8 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 
 - D1 | Before Stage 8c-2 connects base-relocation processing to the kernel | `crates/zero-pe/src/reloc.rs`
 - D2 | Before Stage 8c-2 connects import resolution and IAT population to the kernel | `crates/zero-pe/src/import.rs`
+- D3 | Before or alongside closing D1/D2 in Stage 8c-2; add `proptest` (shrinking + replay seed) as host-only dev-dependency for `zero-pe` parser | `crates/zero-pe/Cargo.toml`
+- D4 | Post-Stage 8c-1; evaluate `Kani` / `Verus` for capability and page table invariants | `crates/cap`, `crates/vmm`
 - DOC4 | Next dedicated CI/configuration hardening PR; run cargo-deny advisory checks before merge | `deny.toml`, `.github/workflows/ci.yml`
 - DOC5 | Before the project advertises a supported external vulnerability-reporting process | `SECURITY.md`
 - DOC6 | Next repository-settings review; decide whether to enable automatic deletion of merged source branches | GitHub repository setting `delete_branch_on_merge`
