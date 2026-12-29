@@ -11,7 +11,8 @@ EXPECTED_RUSTC_RELEASE="1.101.0"
 EXPECTED_RUSTC_COMMIT="4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25"
 EXPECTED_RUSTC_DATE="2026-12-22"
 EXPECTED_SIZE="2560"
-EXPECTED_SHA256="8dd6d2c3095d44bff184d89b2fe3859a40666dfb649b5099e1adbc7036537a29"
+# Canonical host for the checked-in binary: CI ubuntu-24.04 (cross-compiling x86_64-pc-windows-msvc)
+EXPECTED_SHA256="53259f6740e2bc6165370df8bc879c480e5afd8731e564761467d5559190cef7"
 
 mkdir -p "${OUTPUT_DIR}"
 
@@ -63,7 +64,7 @@ echo "Stage 8c-1 fixture build:"
 echo "  rustc: $(rustc --version)"
 echo "  rustc commit: ${RUSTC_COMMIT}"
 echo "  rustc commit date: ${RUSTC_DATE}"
-echo "  rust-lld: $("${RUST_LLD}" --version | head -n 1)"
+echo "  rust-lld: $("${RUST_LLD}" -flavor link --version | head -n 1)"
 echo "  target: x86_64-pc-windows-msvc"
 echo "  size: ${ACTUAL_SIZE}"
 echo "  sha256: ${ACTUAL_SHA256}"
