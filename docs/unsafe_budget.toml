@@ -8,8 +8,12 @@
 #   - Scans all `<member>/src/**/*.rs`.
 #   - Excludes comments (`//`, nested `/* ... */`), string/byte-string/raw-string
 #     literals, char literals (preserving lifetimes), and `#[cfg(test)]` items.
-#   - Counts remaining whole-word `\bunsafe\b` occurrences.
+#   - Counts remaining whole-word `unsafe` occurrences (excluding raw
+#     identifiers like `r#unsafe`).
 #   - Does NOT count `unsafe_code` inside `#![forbid(unsafe_code)]`.
+#   - Counts remaining `static mut` declarations (excluding raw identifiers like
+#     `r#static mut`) against `[static_mut_budget]` (default `0` for any crate
+#     not explicitly listed below).
 #
 # Rules:
 #   - Safe/parser/logic crates are locked at `0`.
@@ -66,3 +70,7 @@ pmm = false
 shm = false
 zero-compositor = false
 zero-shell = false
+
+[static_mut_budget]
+# Any workspace member omitted here defaults to `0` (fail-closed if added).
+zero-kernel = 18

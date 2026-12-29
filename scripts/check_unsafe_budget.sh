@@ -13,10 +13,14 @@ set -eu
 #      literals (preserving lifetimes like `'a`).
 #   3. Strips items annotated with `#[cfg(test)]` (both braced blocks like
 #      `#[cfg(test)] mod tests { ... }` and single items ending in `;`).
-#   4. Counts remaining whole-word occurrences of `\bunsafe\b` (`unsafe {`,
-#      `unsafe fn`, `unsafe impl`, `unsafe trait`, `unsafe extern`, etc.).
-#      Note: `unsafe_code` inside `#![forbid(unsafe_code)]` is NOT counted.
-#   5. Verifies that every crate with budget `0` (and listed in `[forbid_unsafe]`
+#   4. Counts remaining whole-word occurrences of `(?<!\br#)\bunsafe\b`
+#      (`unsafe {`, `unsafe fn`, `unsafe impl`, `unsafe trait`, `unsafe extern`,
+#      etc.). Raw identifiers like `r#unsafe` and `unsafe_code` inside
+#      `#![forbid(unsafe_code)]` are NOT counted.
+#   5. Counts remaining whole-word occurrences of `(?<!\br#)\bstatic\s+mut\b`
+#      and checks them against `[static_mut_budget]` (crates omitted from
+#      `[static_mut_budget]` default to `0`, failing closed if any is added).
+#   6. Verifies that every crate with budget `0` (and listed in `[require_forbid]`
 #      when present) carries an active `#![forbid(unsafe_code)]` inner attribute
 #      in `src/lib.rs` or `src/main.rs` (checked after stripping comments/strings).
 #
@@ -230,7 +234,7 @@ sub read_file_text {
 sub scan_crate {
     my ($crate_dir) = @_;
     my $src_dir = "$crate_dir/src";
-    return (0, 0) unless -d $src_dir;
+    return (0, 0, 0) unless -d $src_dir;
 
     my @rs_files;
     find(
@@ -245,6 +249,7 @@ sub scan_crate {
     @rs_files = sort @rs_files;
 
     my $unsafe_count = 0;
+    my $static_mut_count = 0;
     my $has_forbid = 0;
 
     for my $file (@rs_files) {
@@ -258,12 +263,15 @@ sub scan_crate {
         }
 
         my $no_tests = strip_cfg_test_items($clean);
-        while ($no_tests =~ /\bunsafe\b/g) {
+        while ($no_tests =~ /(?<!\br#)\bunsafe\b/g) {
             $unsafe_count++;
+        }
+        while ($no_tests =~ /(?<!\br#)\bstatic\s+mut\b/g) {
+            $static_mut_count++;
         }
     }
 
-    return ($unsafe_count, $has_forbid);
+    return ($unsafe_count, $static_mut_count, $has_forbid);
 }
 
 sub parse_config {
@@ -271,6 +279,7 @@ sub parse_config {
     open my $fh, '<:raw', $path or die "[unsafe-budget] ERROR: cannot open config $path: $!\n";
     my %budgets;
     my %require_forbid;
+    my %static_mut_budget;
     my $section = '';
     my $line_no = 0;
 
@@ -294,6 +303,14 @@ sub parse_config {
                 $budgets{$k} = $v;
                 next;
             }
+        } elsif ($section eq 'static_mut_budget') {
+            if ($line =~ /^"([^"]+)"\s*=\s*(\d+)$/ || $line =~ /^([a-zA-Z0-9_-]+)\s*=\s*(\d+)$/) {
+                my ($k, $v) = ($1, int($2));
+                die "[unsafe-budget] ERROR: duplicate static_mut_budget entry '$k' at $path:$line_no\n"
+                    if exists $static_mut_budget{$k};
+                $static_mut_budget{$k} = $v;
+                next;
+            }
         } elsif ($section eq 'require_forbid') {
             if ($line =~ /^"([^"]+)"\s*=\s*(true|false)$/ || $line =~ /^([a-zA-Z0-9_-]+)\s*=\s*(true|false)$/) {
                 $require_forbid{$1} = ($2 eq 'true') ? 1 : 0;
@@ -305,7 +322,7 @@ sub parse_config {
     }
     close $fh;
 
-    return (\%budgets, \%require_forbid);
+    return (\%budgets, \%require_forbid, \%static_mut_budget);
 }
 
 sub discover_members {
@@ -373,53 +390,65 @@ my $member_paths = discover_members($root);
 my @disk_crates = sort keys %$member_paths;
 
 my %actual;
+my %actual_sm;
 my %forbid;
 for my $c (@disk_crates) {
-    my ($cnt, $has_f) = scan_crate("$root/$member_paths->{$c}");
+    my ($cnt, $sm_cnt, $has_f) = scan_crate("$root/$member_paths->{$c}");
     $actual{$c} = $cnt;
+    $actual_sm{$c} = $sm_cnt;
     $forbid{$c} = $has_f;
 }
 
 if ($print_actual) {
-    print "crate | actual | forbid_unsafe_code\n";
+    print "crate | actual | static_mut | forbid_unsafe_code\n";
     for my $c (@disk_crates) {
-        printf "%s | %d | %s\n", $c, $actual{$c}, ($forbid{$c} ? 'yes' : 'no');
+        printf "%s | %d | %d | %s\n", $c, $actual{$c}, $actual_sm{$c}, ($forbid{$c} ? 'yes' : 'no');
     }
     exit 0;
 }
 
-my ($budgets, $require_forbid) = parse_config($config_path);
-my %all_map = map { $_ => 1 } (@disk_crates, keys %$budgets);
+my ($budgets, $require_forbid, $static_mut_budget) = parse_config($config_path);
+my %all_map = map { $_ => 1 } (@disk_crates, keys %$budgets, keys %$static_mut_budget);
 my @all_crates = sort keys %all_map;
 
 my @errors;
 
-printf "%-20s | %6s | %6s | %s\n", 'crate', 'actual', 'budget', 'forbid';
-print "---------------------+--------+--------+-------\n";
+printf "%-20s | %6s | %6s | %6s | %6s | %6s\n", 'crate', 'actual', 'budget', 'forbid', 'sm_act', 'sm_bud';
+print "---------------------+--------+--------+--------+--------+-------\n";
 
 for my $c (@all_crates) {
     my $on_disk = exists $actual{$c};
     my $in_cfg  = exists $budgets->{$c};
+    my $in_sm   = exists $static_mut_budget->{$c};
 
     if ($on_disk && !$in_cfg) {
-        printf "%-20s | %6d | %6s | %s\n", $c, $actual{$c}, 'UNREG', ($forbid{$c} ? 'yes' : 'no');
-        push @errors, "unregistered crate '$c' (actual=$actual{$c}); add it to docs/unsafe_budget.toml";
+        my $sm_bud_str = $in_sm ? $static_mut_budget->{$c} : 0;
+        printf "%-20s | %6d | %6s | %6s | %6d | %6s\n", $c, $actual{$c}, 'UNREG', ($forbid{$c} ? 'yes' : 'no'), $actual_sm{$c}, $sm_bud_str;
+        push @errors, "unregistered crate '$c' (actual=$actual{$c}, static_mut=$actual_sm{$c}); add it to docs/unsafe_budget.toml";
         next;
     }
 
-    if (!$on_disk && $in_cfg) {
-        printf "%-20s | %6s | %6d | %s\n", $c, 'MISS', $budgets->{$c}, '-';
+    if (!$on_disk && ($in_cfg || $in_sm)) {
+        my $bud_str = $in_cfg ? $budgets->{$c} : '-';
+        my $sm_str  = $in_sm  ? $static_mut_budget->{$c} : '-';
+        printf "%-20s | %6s | %6s | %6s | %6s | %6s\n", $c, 'MISS', $bud_str, '-', 'MISS', $sm_str;
         push @errors, "stale config entry '$c' (workspace member not found on disk)";
         next;
     }
 
-    my $act = $actual{$c};
-    my $bud = $budgets->{$c};
-    my $fstr = $forbid{$c} ? 'yes' : 'no';
-    printf "%-20s | %6d | %6d | %s\n", $c, $act, $bud, $fstr;
+    my $act    = $actual{$c};
+    my $bud    = $budgets->{$c};
+    my $sm_act = $actual_sm{$c};
+    my $sm_bud = $in_sm ? $static_mut_budget->{$c} : 0;
+    my $fstr   = $forbid{$c} ? 'yes' : 'no';
+    printf "%-20s | %6d | %6d | %6s | %6d | %6d\n", $c, $act, $bud, $fstr, $sm_act, $sm_bud;
 
     if ($act > $bud) {
         push @errors, "crate '$c' exceeded unsafe budget: actual=$act > budget=$bud";
+    }
+
+    if ($sm_act > $sm_bud) {
+        push @errors, "crate '$c' exceeded static_mut budget: actual=$sm_act > budget=$sm_bud";
     }
 
     my $must_forbid = exists $require_forbid->{$c} ? $require_forbid->{$c} : ($bud == 0 ? 1 : 0);
@@ -436,6 +465,6 @@ if (@errors) {
     exit 1;
 }
 
-print "\n[unsafe-budget] PASS: all " . scalar(@disk_crates) . " crates within unsafe budget.\n";
+print "\n[unsafe-budget] PASS: all " . scalar(@disk_crates) . " crates within unsafe and static_mut budgets.\n";
 exit 0;
 PERL_EOF
