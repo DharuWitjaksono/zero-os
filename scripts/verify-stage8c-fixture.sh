@@ -16,8 +16,9 @@ if [[ "$(rustc --version)" != "${EXPECTED_RUSTC}" ]]; then
     exit 1
 fi
 
-if ! rustc --print target-list | grep -Fxq "x86_64-pc-windows-msvc"; then
-    echo "ERROR: x86_64-pc-windows-msvc target is unavailable in this toolchain"
+TARGET_LIBDIR="$(rustc --print target-libdir --target x86_64-pc-windows-msvc)"
+if [[ ! -d "${TARGET_LIBDIR}" ]]; then
+    echo "ERROR: x86_64-pc-windows-msvc standard library is not installed"
     exit 1
 fi
 
@@ -53,7 +54,7 @@ ACTUAL_SHA256="$(sha256sum "${OUTPUT}" | awk '{print $1}')"
 
 echo "Stage 8c-1 fixture build:"
 echo "  rustc: $(rustc --version)"
-echo "  rust-lld: $(" ${RUST_LLD}" --version | head -n 1)"
+echo "  rust-lld: $("${RUST_LLD}" --version | head -n 1)"
 echo "  target: x86_64-pc-windows-msvc"
 echo "  size: ${ACTUAL_SIZE}"
 echo "  sha256: ${ACTUAL_SHA256}"
