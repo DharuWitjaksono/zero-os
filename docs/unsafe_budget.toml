@@ -1,8 +1,11 @@
-# Per-crate `unsafe` keyword budget baseline for ZERO OS (`crates/**`).
+# Per-crate `unsafe` keyword budget baseline for ZERO OS (all `[workspace]` members
+# plus any crate under `crates/**`).
 # Enforced by `scripts/check_unsafe_budget.sh` in GitHub Actions CI.
 #
 # Counting method:
-#   - Scans all `crates/<crate>/src/**/*.rs`.
+#   - Discovers every member listed in root `Cargo.toml` (`crates/*`, `boot/*`,
+#     `kernel/*`, etc.) plus any `crates/*/Cargo.toml`.
+#   - Scans all `<member>/src/**/*.rs`.
 #   - Excludes comments (`//`, nested `/* ... */`), string/byte-string/raw-string
 #     literals, char literals (preserving lifetimes), and `#[cfg(test)]` items.
 #   - Counts remaining whole-word `\bunsafe\b` occurrences.
@@ -31,11 +34,13 @@ sched = 1
 shm = 0
 sm = 0
 sync = 4
+uefi-loader = 13
 virtio-net = 16
 vmm = 18
 zero-abi = 0
 zero-compositor = 0
 zero-filer = 0
+zero-kernel = 155
 zero-monitor = 0
 zero-pe = 0
 zero-settings = 0
