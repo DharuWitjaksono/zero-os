@@ -36,7 +36,8 @@ For volatile GitHub state, including the current main SHA, merged PRs, CI run ID
 - [Master Blueprint v2.5](docs/MASTER_BLUEPRINT_v2.5.md) — canonical architecture and stage roadmap.
 - [DESIGN.md](DESIGN.md) — current AURORA v0.6 visual and interaction authority.
 - [Contributing guide](CONTRIBUTING.md) — contributor workflow and engineering expectations.
-- [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — source of truth, PR/CI gates, snapshot lifecycle, and branch handling.
+- [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — source of truth, PR/CI attribution, snapshot lifecycle, and branch handling.
+- [Standard PR Merge SOP v1.3](docs/PR_MERGE_SOP_v1.3.md) — mandatory evidence, audit limits, PR sizing, six merge gates, and post-merge controls for PR #40 onward.
 - [Verification contract](docs/VERIFICATION_CONTRACT.md) — required validation evidence and status definitions.
 - [Stage trackers](todo/README.md) — stage-by-stage work items and deferred gates.
 - [Visual evidence index](docs/evidence/README.md) — committed photographs and their evidence limits.
