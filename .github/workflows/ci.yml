@@ -34,8 +34,19 @@ jobs:
       - name: Setup Rust toolchain (1.101.0)
         uses: dtolnay/rust-toolchain@1.101.0
         with:
-          targets: x86_64-unknown-none,x86_64-unknown-uefi
+          targets: x86_64-unknown-none,x86_64-unknown-uefi,x86_64-pc-windows-msvc
           components: rustfmt,clippy
+
+      - name: Verify Stage 8c-1 compiler fixture provenance
+        run: bash scripts/verify-stage8c-fixture.sh
+
+      - name: Upload Stage 8c-1 fixture build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage8c1-fixture-build
+          path: target/stage8c-fixture/
+          if-no-files-found: error
 
       - name: Format, Unit Tests & Clippy Checks
         run: |
