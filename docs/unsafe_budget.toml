@@ -1,0 +1,63 @@
+# Per-crate `unsafe` keyword budget baseline for ZERO OS (`crates/**`).
+# Enforced by `scripts/check_unsafe_budget.sh` in GitHub Actions CI.
+#
+# Counting method:
+#   - Scans all `crates/<crate>/src/**/*.rs`.
+#   - Excludes comments (`//`, nested `/* ... */`), string/byte-string/raw-string
+#     literals, char literals (preserving lifetimes), and `#[cfg(test)]` items.
+#   - Counts remaining whole-word `\bunsafe\b` occurrences.
+#   - Does NOT count `unsafe_code` inside `#![forbid(unsafe_code)]`.
+#
+# Rules:
+#   - Safe/parser/logic crates are locked at `0`.
+#   - Kernel/HAL/driver crates are locked at current actual count (`ceil = count`).
+#   - Any new crate under `crates/**` fails CI until registered here.
+#   - Any crate with budget `0` must carry `#![forbid(unsafe_code)]` in
+#     `src/lib.rs` or `src/main.rs` unless explicitly set to `false` under
+#     `[require_forbid]` below (for pre-existing crates not yet annotated).
+
+[budgets]
+acpi = 1
+ahci = 5
+arch = 0
+boot-info = 0
+cap = 0
+elf64 = 3
+hipc = 0
+lapic = 13
+pci = 3
+pmm = 0
+sched = 1
+shm = 0
+sm = 0
+sync = 4
+virtio-net = 16
+vmm = 18
+zero-abi = 0
+zero-compositor = 0
+zero-filer = 0
+zero-monitor = 0
+zero-pe = 0
+zero-settings = 0
+zero-shell = 0
+zero-term = 0
+
+[require_forbid]
+# Explicitly enforce `#![forbid(unsafe_code)]` on currently forbidden crates.
+hipc = true
+sm = true
+zero-abi = true
+zero-filer = true
+zero-monitor = true
+zero-pe = true
+zero-settings = true
+zero-term = true
+# Existing budget-0 crates that do not yet carry `#![forbid(unsafe_code)]`
+# (not modified in the CI-gate PR to avoid touching production crates).
+arch = false
+boot-info = false
+cap = false
+pmm = false
+shm = false
+zero-compositor = false
+zero-shell = false
