@@ -34,6 +34,7 @@ For volatile GitHub state, including the current main SHA, merged PRs, CI run ID
 
 - [Documentation index](docs/DOCUMENTATION_INDEX.md) — canonical navigation and document ownership.
 - [Master Blueprint v2.5](docs/MASTER_BLUEPRINT_v2.5.md) — canonical architecture and stage roadmap.
+- [TRIAD-0 Blueprint v1.0](docs/TRIAD-0_BLUEPRINT_v1.0.md) — complementary engineering-assurance roadmap for unsafe/static-mut budgets, host-side differential testing, and isolated formal verification; it does not replace the Master Blueprint or subsystem specifications.
 - [DESIGN.md](DESIGN.md) — current AURORA v0.6 visual and interaction authority.
 - [Contributing guide](CONTRIBUTING.md) — contributor workflow and engineering expectations.
 - [Repository administration SOP](docs/REPO_ADMINISTRATION.md) — source of truth, PR/CI attribution, snapshot lifecycle, and branch handling.

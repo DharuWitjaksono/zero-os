@@ -8,6 +8,7 @@ This page is the navigation hub for maintained ZERO OS documentation. All mainta
 |---|---|---|
 | [README](../README.md) | Project introduction, current stage summary, verification entry points. | Public project overview. |
 | [Master Blueprint v2.5](MASTER_BLUEPRINT_v2.5.md) | Architecture decisions, canonical stage roadmap, deferred gates, and system boundaries. | Canonical architecture and stage-status summary. |
+| [TRIAD-0 Blueprint v1.0](TRIAD-0_BLUEPRINT_v1.0.md) | Three-layer engineering-assurance roadmap: unsafe/static-mut budgets, host-only differential testing, and isolated formal verification. | Complementary assurance plan; does not supersede architecture or subsystem specifications. |
 | [DESIGN.md](../DESIGN.md) | AURORA v0.6 visual and interaction specification. | Current AURORA visual authority. |
 | [Contributing Guide](../CONTRIBUTING.md) | Contributor workflow, review expectations, and evidence standards. | Contributor process. |
 | [Repository Administration SOP](REPO_ADMINISTRATION.md) | GitHub governance, PR/CI attribution, snapshot lifecycle, and branch housekeeping. | Repository administration process. |

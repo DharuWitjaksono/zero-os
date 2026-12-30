@@ -12,6 +12,8 @@ lang: "en-US"
 
 This document consolidates the ZERO OS architecture, stage roadmap, implementation boundaries, and deferred gates. It is the canonical stable summary of the project. Volatile GitHub state belongs in the [Repository Status Snapshot](REPO_STATUS_SNAPSHOT.md).
 
+The complementary [TRIAD-0 Blueprint v1.0](TRIAD-0_BLUEPRINT_v1.0.md) defines an engineering-assurance workstream for unsafe/static-mut budgets, host-only differential testing, and isolated formal verification. TRIAD-0 does not supersede this Master Blueprint, subsystem specifications, or the mandatory PR Merge SOP. Its phase status must be read from the TRIAD-0 document and the global deferred-work ledger.
+
 ## 1. Project definition
 
 ZERO OS is an experimental, clean-room, 100% Rust microkernel operating system. The initial target is x86-64; ARM64 is a later platform target after the x86-64 foundation is stable.

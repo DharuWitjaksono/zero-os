@@ -19,6 +19,9 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 - DOC9 | Next CI hardening PR; pin third-party Actions to full commit SHAs and set explicit job timeouts | `.github/workflows/ci.yml`
 - DOC10 | Before regenerating or integrating the compiler-produced fixture into the kernel; record and verify the exact compiler version in its provenance | `crates/zero-pe/fixtures/stage8c_hello.rs`, `crates/zero-pe/src/fixture_8c.rs`
 
+- TRIAD-1 | Before TRIAD-0 Phase 1 closure; complete the remaining `[require_forbid]` configuration/comment review | `docs/unsafe_budget.toml`
+- TRIAD-2 | Before TRIAD-0 Phase 2 closure; complete crate-by-crate readiness review and attribute decision | `crates/arch`, `crates/boot-info`, `crates/cap`, `crates/pmm`, `crates/shm`, `crates/zero-compositor`, `crates/zero-shell`
+
 ## Recently closed during documentation reconciliation
 
 - DOC1 | Closed by the Stage 8c-1 status/specification reconciliation | `README.md`, `docs/MASTER_BLUEPRINT_v2.5.md`, `docs/stage-08c-1-pe-loader-spec.md`, `todo/stage-08-win-compat-locked.md`
