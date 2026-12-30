@@ -33,7 +33,7 @@ Isolasi TCB & Guardrails   -->  Ergonomi & Property Test      -->  Bukti Formal 
 | **Workspace member terjaga** | `26 / 26` | `scripts/check_unsafe_budget.sh` (PR #47–#48) |
 | **Total baseline `unsafe`** | `232` | `64` di `crates/*`, `13` di `boot/uefi-loader`, `155` di `kernel/zero-kernel` |
 | **Deklarasi `static mut`** | `18` | Seluruhnya di `kernel/zero-kernel/src/` (`10` inti, `8` tes) |
-| **Open PR** | `0` | PR #43–#48 semua `MERGED`; `delete_branch_on_merge = true` |
+| **GitHub Operations** | Volatile | Current PRs, branch state, rulesets, and repository settings are recorded only in `docs/REPO_STATUS_SNAPSHOT.md`. |
 
 > **Baseline reconciliation (30 Dec 2026):** This blueprint is aligned to `main @ cc0840a` (PR #50). PR #49 added this blueprint; PR #50 added the `[static_mut_budget]` gate and excluded raw identifiers such as `r#unsafe` from the unsafe-token count. Post-merge CI #373 passed 7/7 jobs. The 26/26 workspace-member unsafe-budget gate remains the Phase 0 evidence. Open follow-up items are tracked in `todo/DEFERRED_WORK.md`; do not infer completion of later TRIAD phases from a green general CI run.
 
@@ -145,13 +145,13 @@ The following repository/toolchain claims were checked against primary sources. 
 The proposed `proptest`/`goblin` dependency graph and its final cargo-deny result remain unverified until the intended dependency versions are locked and the repository's actual license check is run. Do not describe the license check as passing based only on individual crate metadata.
 ## 5. Peta Jalan Santai `TRIAD-0` (1 PR = 1 Target)
 
-Semua fase dapat dijalankan santai di sela-sela atau setelah **Stage 8c-1 (#49+)** tanpa deadline dan tanpa menggabungkan dua subsistem dalam satu PR (patuh `docs/PR_MERGE_SOP_v1.3.md`).
+TRIAD-0 is an independent assurance workstream and may proceed after its named prerequisites are met. It has no deadline and must not combine unrelated subsystems in one PR (per `docs/PR_MERGE_SOP_v1.3.md`).
 
 | Fase | Status | Deliverable Utama | Kriteria Kelulusan (Fail-Closed / Proof) |
 | --- | --- | --- | --- |
 | **Fase 0** | `DONE` | `unsafe` budget gate `26/26` (PR #47, #48) + Ledger `D1–D4` (#45) | CI run `52584048089` & `52588338373` hijau; `26/26` workspace member terdaftar dan diuji *fail-closed*. |
 | **Fase 1** | `PARTIALLY COMPLETE` | `[static_mut_budget]` + fix `r#unsafe`; remaining: review/clean up `[require_forbid]` annotations and comments | PR #50 implements the budget gate and raw-identifier exclusion; `zero-kernel = 18` remains the approved baseline. Do not mark Phase 1 complete until the remaining configuration review and its evidence are closed. |
-| **Fase 2** | `DEFER` | Pasang `#![forbid(unsafe_code)]` di 7 crate budget-`0` yang layak | Evaluasi `arch`, `boot-info`, `cap`, `pmm`, `shm`, `zero-compositor`, `zero-shell`; naikkan `require_forbid = true`. |
+| **Fase 2** | `NOT STARTED / NOT VERIFIED` | Pasang `#![forbid(unsafe_code)]` di 7 crate budget-`0` yang layak | Evaluasi `arch`, `boot-info`, `cap`, `pmm`, `shm`, `zero-compositor`, `zero-shell`; naikkan `require_forbid = true`. |
 | **Fase 3** | `D3 / 8c-2` | `proptest 1.12.0` + `goblin 0.10.7` di `crates/zero-pe` | Ideal bareng penutupan `D1`/`D2`; verifikasi `cargo clippy --all-targets --target x86_64-unknown-none` abaikan dev-deps. |
 | **Fase 4** | `D4` | `triad-verify.yml`: Kani `0.69.0` (`cap`) → Verus (`vmm`) | Terpisah dari `rust-toolchain.toml` `1.101.0`; mulai 1 invariant `cap` (*rights intersection-only*) + ukur durasi runner. |
 | **Fase 5** | `OPSIONAL` | Refactor bertahap 18 `static mut` + *supply-chain polish* | Ikuti urutan `*_test.rs` → `fb` → `main` → `smp` → `percpu` → `arch_x86`; tambah *offline signing*, attestation, & disabled-features doc. |
