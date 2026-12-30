@@ -1,115 +1,115 @@
 # TRIAD-0 Blueprint v1.0
 
-> **Three-Layer Assurance Stack di Atas Rust 1.101.0** — Memadukan Disiplin Rust, Ergonomi Blood, & Pembuktian Rattle untuk `DharuWitjaksono/zero-os`.
+> **Three-Layer Assurance Stack on Rust 1.101.0** — Combining Rust engineering discipline, Blood-inspired ergonomics, and formal-verification concepts for `DharuWitjaksono/zero-os`.
 
-| Metadata | Nilai |
+| Metadata | Value |
 | --- | --- |
-| **Baseline Repo** | `main @ cc0840a` (PR #50 merged; post-merge CI #373 PASS) |
-| **Toolchain Pinned** | `Rust 1.101.0` (2024 Edition) |
-| **Clone Lokal** | `E:\zero-os` |
-| **Ritme Proyek** | Hobi & Santai (No Deadline) |
-| **Tanggal Dokumen** | 30 Des 2026 |
+| **Repository baseline** | See the dated [Repository Status Snapshot](REPO_STATUS_SNAPSHOT.md) for operational observations. This blueprint does not pin a moving branch SHA or workflow run ID. |
+| **Pinned compiler** | `Rust 1.101.0` |
+| **Local clone reference** | `E:\zero-os` |
+| **Project cadence** | Hobby project; no deadline |
+| **Document date** | 31 December 2026 |
 | **SOP Acuan** | `docs/PR_MERGE_SOP_v1.3.md` |
 
-## Arsitektur Tiga Lapis TRIAD-0
+## TRIAD-0 Three-Layer Architecture
 
-Seluruh komponen berjalan di atas **Rust `1.101.0`** tanpa fork compiler atau migrasi bahasa:
+All ZERO OS production components remain on **Rust `1.101.0`**, without a compiler fork or language migration:
 
 ```text
-[PILAR I: RUST CORE]            [PILAR II: BLOOD PATTERNS]         [PILAR III: RATTLE CONCEPTS]
-Isolasi TCB & Guardrails   -->  Ergonomi & Property Test      -->  Bukti Formal Titik Kritis
-- no_std + Framekernel min      - Explicit trait injection         - Kani 0.69.0 -> crates/cap
-- unsafe budget 26/26           - RAII rollback guards             - Verus -> crates/vmm
-- [static_mut_budget] (18->0)   - proptest 1.12.0 + shrinking      - Isolated workflow CI
-- #![forbid(unsafe_code)]       - goblin 0.10.7 oracle (host)      - Tetap dipasangkan tes QEMU
+[PILLAR I: RUST CORE]                 [PILLAR II: BLOOD-INSPIRED PATTERNS]    [PILLAR III: FORMAL VERIFICATION]
+TCB isolation and guardrails      -->  Ergonomics and property testing     -->  Proofs for selected invariants
+- no_std + minimal frame kernel       - Explicit trait injection                  - Kani -> crates/cap
+- unsafe-budget baseline              - RAII rollback guards                     - Verus -> crates/vmm
+- static_mut budget                    - proptest + shrinking                      - Isolated CI workflow
+- #![forbid(unsafe_code)]              - goblin host-side oracle                  - Retain QEMU tests
 ```
 
-## 1. Ringkasan Eksekutif & Status Repo Terkini
+## 1. Executive Summary and Engineering Baseline
 
-**TRIAD-0** adalah cetak biru jaminan mutu bertingkat untuk `DharuWitjaksono/zero-os` (clone lokal `E:\zero-os`) yang mengambil praktik terbaik dari **Rust**, **Blood**, dan **Rattle** *tanpa* memindahkan basis kode keluar dari Rust stable `1.101.0`. Nama `TRIAD-0` dipilih agar orisinal, selaras dengan identitas ZERO OS, dan bebas risiko merek dagang.
+**TRIAD-0** is a staged assurance roadmap for `DharuWitjaksono/zero-os` (local clone reference: `E:\zero-os`). It draws selected engineering ideas from **Rust**, **Blood**, and formal-verification research while keeping ZERO OS implementation code on Rust stable `1.101.0`. Referencing an external project does not make it a dependency and does not authorize copying or adapting its implementation code.
 
-| Metrik Repo | Nilai | Keterangan |
+| Baseline measure | Recorded value | Evidence boundary |
 | --- | ---: | --- |
-| **Workspace member terjaga** | `26 / 26` | `scripts/check_unsafe_budget.sh` (PR #47–#48) |
-| **Total baseline `unsafe`** | `232` | `64` di `crates/*`, `13` di `boot/uefi-loader`, `155` di `kernel/zero-kernel` |
-| **Deklarasi `static mut`** | `18` | Seluruhnya di `kernel/zero-kernel/src/` (`10` inti, `8` tes) |
-| **GitHub Operations** | Volatile | Current PRs, branch state, rulesets, and repository settings are recorded only in `docs/REPO_STATUS_SNAPSHOT.md`. |
+| **Workspace members covered by the unsafe-budget gate** | `26 / 26` | Baseline evidence from PRs #47–#48; remeasure after workspace membership changes. |
+| **Unsafe-token baseline** | `232` | Historical baseline: `64` in `crates/*`, `13` in `boot/uefi-loader`, and `155` in `kernel/zero-kernel`. Re-run the repository script before treating these figures as current. |
+| **`static mut` declaration baseline** | `18` | Historical baseline in `kernel/zero-kernel/src/` (`10` production declarations and `8` test declarations). Re-scan before implementation. |
+| **GitHub operational state** | Volatile | Current main SHA, PRs, branches, rulesets, workflow runs, and repository settings belong only in `docs/REPO_STATUS_SNAPSHOT.md`. |
 
-> **Baseline reconciliation (30 Dec 2026):** This blueprint is aligned to `main @ cc0840a` (PR #50). PR #49 added this blueprint; PR #50 added the `[static_mut_budget]` gate and excluded raw identifiers such as `r#unsafe` from the unsafe-token count. Post-merge CI #373 passed 7/7 jobs. The 26/26 workspace-member unsafe-budget gate remains the Phase 0 evidence. Open follow-up items are tracked in `todo/DEFERRED_WORK.md`; do not infer completion of later TRIAD phases from a green general CI run.
+> **Evidence boundary:** This blueprint records stable design decisions and bounded phase status, not live GitHub state. Exact branch heads, PR states, workflow run IDs, and repository settings belong in the dated repository snapshot and must be re-queried before operational decisions. A green general CI run does not prove completion of later TRIAD phases.
 
-**Tiga temuan kunci yang menentukan desain implementasi:**
+**Three technical observations shape the implementation plan:**
 
-- **Isolasi toolchain wajib:** Baik **Kani `0.69.0`** (`beta-2026-12-22`) maupun **Verus `0.2026.12.27.fb52791`** (`1.100.1`) belum berjalan langsung di atas stable `1.101.0`, sehingga verifikasi formal wajib dipisah ke workflow CI terdedikasi agar 7 *required checks* tidak terganggu.
-- **`SyncUnsafeCell` belum stable:** Pada `rustc 1.101.0`, `core::cell::SyncUnsafeCell` masih `#[unstable(feature = "sync_unsafe_cell", issue = "95439")]`. Penghapusan 18 `static mut` wajib memakai wrapper lokal `UnsafeCell`, `MaybeUninit`, `Once`, IRQ-safe mutex, atau slot *per-CPU* `GS_BASE`.
-- **Oracle host-only dengan asersi asimetris:** `proptest 1.12.0` dan `goblin 0.10.7` dipasang khusus di `[target.'cfg(not(target_os = "none"))'.dev-dependencies]` sehingga `crates/zero-pe` tetap `no_std`, nol dependensi produksi, dan `#![forbid(unsafe_code)]`.
+- **Formal-toolchain isolation:** the cited Kani `0.69.0` and Verus release `0.2026.12.27.fb52791` use toolchains other than the repository-pinned stable `1.101.0`. Formal verification must run in a dedicated workflow or isolated environment; it must not silently change `rust-toolchain.toml` or the seven required repository checks.
+- **`SyncUnsafeCell` availability:** in the Rust `1.101.0` source, `core::cell::SyncUnsafeCell` is still marked unstable with feature `sync_unsafe_cell`, tracking issue `#95439`. Do not assume it is available on the pinned stable compiler. Any replacement needs an explicit aliasing, initialization, IRQ, and SMP safety argument.
+- **Host-only differential oracle:** `proptest 1.12.0` and `goblin 0.10.7` are proposed only as host-side development dependencies. They must not become production dependencies of the `no_std` kernel path. The locked dependency graph and actual `cargo-deny` result remain unverified until checked in the implementation PR.
 
-## 2. Pilar III: Kani vs Verus untuk Bare-Metal `no_std`
+## 2. Pillar III: Kani and Verus for Bare-Metal `no_std`
 
-Keduanya berperan melengkapi pengujian biasa pada ~5–15% kode paling kritis (*capability table*, *page table*, dan batas parser biner) — persis semangat kontrak formal ala Rattle, tetapi langsung di atas Rust.
+Kani and Verus are candidates to complement ordinary tests on a small, explicitly selected portion of the code: capability invariants, page-table invariants, and binary-parser boundaries. Rattle informs the conceptual direction—contracts, proof obligations, and a small trusted base—but is not a ZERO OS tool or dependency. Its current status and limitations are documented in Section 6.
 
 | Dimensi Teknis | Kani `0.69.0` (`model-checking/kani`) | Verus `0.2026.12.27.fb52791` (`verus-lang/verus`) |
 | --- | --- | --- |
-| **Toolchain Pinned** | `beta-2026-12-22` (Rust 1.102 beta, `RUSTC_BOOTSTRAP=1` internal). Rencana stable eksak mulai `1.102.0` (4 Feb 2027). | `1.100.1-x86_64-unknown-linux-gnu` di `rust-toolchain.toml` (satu minor di bawah `1.101.0`). |
-| **Target `crates/cap`** *(PRIORITAS #1)* | **Paling cocok untuk langkah pertama.** Harness mirip unit test (`kani::any()`); rilis 0.69.0 menambah *vacuity checks*, induksi rekursif, & *counterexample* konkret. | Sangat kuat untuk bukti *unbounded* via `spec fn` (`int`/`nat`), namun biaya anotasi & lemma jauh lebih tinggi. |
-| **Target `crates/vmm`** *(TAHAP LANJUT)* | Terbatas: tanpa `asm!`, tanpa *unaligned deref*, tanpa konkurensi. Boundary `CR3`/`invlpg`/MMIO wajib di-stub. | **Lebih kuat untuk invarian page table.** Terbukti pada CortenMM / Asterinas (SOSP 2025) & Atmosphere (SOSP 2025); `transmute` tetap belum didukung. |
-| **`asm!` & `global_asm!`** | Tidak didukung (`asm!` jadi `assert(false); assume(false);`; `global_asm!` menghentikan kompilasi bila terjangkau). | *Hardware intrinsics* tidak didukung; makro umum didukung. |
-| **`static` / `alloc` / FP** | `static`, `Box`, `Rc`, `Arc` didukung. `f32`/`f64` memakai *over-approximation* (bisa memicu *spurious error*). | `static` & FP didukung parsial. `Vec`, `Box`, `Rc`, `Arc`, `HashMap` didukung. |
-| **Raw Pointers & Atomik** | Parsial: *dangling deref* OK, *unaligned* & aliasing pelanggaran tidak. Konkurensi/data race di luar cakupan. | Raw pointer & `as` parsial; `transmute` ditolak. Atomik via `vstd`; *verified locks*/`spawn`/`join` didukung. |
-| **Dukungan `#![no_std]`** | Tidak ada baris matriks khusus, namun rilis 0.67.0 memperbaiki error linking crate `#[no_std]`. | Tidak dirinci khusus pada halaman fitur resmi (update Mei 2026); perlu uji coba lokal. |
-| **Studi Kasus Nyata** | `s2n-quic`, Firecracker, Cedar (paper ASE 2026, `arXiv:2607.01504v1`). | CortenMM/Asterinas (1.387 baris bukti / 23 fungsi, 21%), Atmosphere, VeriSMo (OSDI 2024). |
+| **Pinned toolchain** | `beta-2026-12-22` (Rust 1.102 beta; `RUSTC_BOOTSTRAP=1` is an internal implementation detail). Recheck the official release notes before selecting the stable Kani toolchain. | `1.100.1-x86_64-unknown-linux-gnu` in the cited release `rust-toolchain.toml`; this differs from ZERO OS stable `1.101.0`. |
+| **Candidate: `crates/cap`** *(priority 1)* | A practical first candidate. Harnesses use Rust-like test functions and `kani::any()`. Review vacuity checks, induction, and counterexample quality for the pinned release. | Strong for unbounded mathematical specifications using `spec fn`, `int`, and `nat`, but proof annotations and lemma maintenance may cost more. |
+| **Candidate: `crates/vmm`** *(later stage)* | Limited for hardware-facing paths: `asm!`, unaligned access, and concurrency need careful stubbing or must remain outside the proof boundary. CR3, `invlpg`, and MMIO operations must not be represented as proved hardware behavior when stubbed. | Potentially stronger for page-table invariants. The cited CortenMM/Asterinas work is relevant research, but it does not prove ZERO OS implementation. Verify `transmute` support against the exact release. |
+| **`asm!` and `global_asm!`** | Not a suitable direct proof boundary for hardware assembly. Keep hardware effects behind reviewed interfaces and test doubles. | Hardware intrinsics and assembly boundaries require explicit treatment; do not claim them proved by default. |
+| **Statics, allocation, and floating point** | Support varies by construct and tool version. Confirm the exact Kani feature matrix before adding a harness. | Support varies by construct and tool version. Confirm the exact Verus feature matrix before adding a proof. |
+| **Raw pointers and atomics** | Partial support; aliasing, alignment, and concurrency limitations must be reflected in the harness boundary. | Raw pointers and casts have restrictions; atomics and concurrent proofs depend on the supported `vstd` interfaces. |
+| **`#![no_std]` support** | Do not infer support for the exact ZERO OS target from generic crate support; prove the minimal candidate with a local prototype. | Do not infer support for the exact ZERO OS target from generic crate support; prove the minimal candidate with a local prototype. |
+| **External case studies** | s2n-quic, Firecracker, Cedar, and the ASE 2026 Kani paper provide background, not evidence about ZERO OS. | CortenMM/Asterinas, Atmosphere, and VeriSMo provide background, not evidence about ZERO OS. |
 
-### Pola Isolasi CI (Tanpa Menyentuh `rust-toolchain.toml` 1.101.0)
+### Isolated CI pattern (keep ZERO OS `rust-toolchain.toml` unchanged)
 
-Pisahkan job verifikasi formal ke workflow khusus (mis. `.github/workflows/triad-verify.yml`) agar tidak mengganggu 7 *required checks*. Untuk keamanan rantai pasok, pin action ke hash SHA commit spesifik; jalankan bukti ringan per PR dan pindahkan harness berat ke jadwal *nightly*.
+Run formal-verification jobs in a dedicated workflow such as `.github/workflows/triad-verify.yml` so they do not affect the seven required checks. Pin third-party actions to full commit SHAs before production use; start with a small proof per pull request and measure larger scheduled harnesses separately.
 
 ```yaml
 jobs:
   kani-cap:
     runs-on: ubuntu-24.04
     permissions:
-      security-events: write   # opsional: keluaran SARIF (Kani 0.69.0)
+      security-events: write   # Optional, only if SARIF output is uploaded.
     steps:
       - uses: actions/checkout@v4
       - name: Run Kani on cap crate
-        uses: model-checking/kani-github-action@v1  # pin SHA commit saat masuk produksi
+        uses: model-checking/kani-github-action@v1  # Pin to a reviewed full commit SHA before production.
         with:
           kani-version: '0.69.0'
           working-directory: './crates/cap'
           command: 'cargo-kani'
 ```
 
-> **Anti *Specification Problem* & Gap Bukti:** Bukti formal hanya menjamin kode cocok dengan *spesifikasi tertulis*, bukan bahwa spesifikasi sudah akurat terhadap perilaku hardware/ABI nyata. Selain itu, tolok ukur durasi eksekusi Kani/Verus di `ubuntu-24.04` untuk `crates/cap` & `crates/vmm` belum tersedia di sumber publik — wajib diukur lewat prototipe CI lokal.
+> **Specification problem and evidence gap:** a formal proof establishes that an implementation satisfies the written specification under the proof system's assumptions. It does not establish that the specification accurately models the hardware, ABI, or intended policy. Public benchmark data for Kani/Verus execution time on ZERO OS `crates/cap` and `crates/vmm` is not available; measure runtime and resource use in a local prototype before setting CI budgets.
 
-## 3. Pilar I: Penghapusan 18 `static mut` (Rust 2024 Edition)
+## 3. Pillar I: Removal of the 18 `static mut` Declarations (Rust 2021 Edition)
 
-Di Rust 2024 Edition, lint `static_mut_refs` berstatus **`deny` secara default** karena membentuk `&` atau `&mut` ke `static mut` sangat rawan memicu *aliasing UB*. Saat ini seluruh **18 deklarasi `static mut`** terkonsentrasi di `kernel/zero-kernel/src/`:
+The inspected `kernel/zero-kernel` and `crates/zero-pe` manifests declare `edition = "2021"`. The `static_mut_refs` lint is edition-sensitive: it is `warn` by default through Edition 2021 and `deny` by default in Edition 2024. Because these inspected ZERO OS packages use Edition 2021, any immediate policy that requires this lint to fail the build must enable it explicitly (for example, with a crate-level lint attribute or an equivalent compiler lint setting). A future Edition 2024 migration is a separate project decision, not a prerequisite for TRIAD-0. The historical baseline contains 18 declarations in `kernel/zero-kernel/src/`:
 
 - `arch_x86.rs` (4)
 - `main.rs` (3)
 - `sched_test.rs` (3)
 - `ring3_test.rs` (2)
-- `ahci_test.rs`, `fb.rs`, `pe_loader_test.rs`, `percpu.rs`, `shm_test.rs`, `smp.rs` (masing-masing 1)
+- `ahci_test.rs`, `fb.rs`, `pe_loader_test.rs`, `percpu.rs`, `shm_test.rs`, and `smp.rs` (1 each)
 
-| Pola Pengganti (Stable `1.101.0`) | Keamanan (Aliasing / IRQ / SMP) | Biaya Runtime / Kode | Target Ideal di `zero-kernel` |
+| Replacement pattern (stable Rust `1.101.0`) | Aliasing / IRQ / SMP considerations | Runtime / code cost | Candidate use in `zero-kernel` |
 | --- | --- | --- | --- |
-| **Wrapper Lokal `SyncCell<T>`** (`#[repr(transparent)]` di atas `UnsafeCell`) | Rendah (manual penuh; rawan aliasing/race). Pengganti `core::cell::SyncUnsafeCell` yang masih *unstable*. | Nol overhead runtime; setara `static mut`. | `*_test.rs` single-thread atau tabel hardware yang selesai dimutasi sebelum IRQ/SMP aktif. |
-| **`MaybeUninit<T>` + lock / `Once`** | Menengah; mencegah nilai default palsu saat boot, tetapi butuh `Once`/lock agar bebas aliasing. | Nol overhead setelah init selesai. | Buffer boot, tabel GDT/IDT/TSS di `arch_x86.rs`, state awal di `main.rs`. |
-| **IRQ-Safe Mutex** (`cli` + spin + restore `RFLAGS`) | **Tinggi:** mencegah SMP race sekaligus deadlock/re-entrancy IRQ selama lock dipegang. | Operasi atomik `LOCK` + `pushfq/cli/popfq`. | `fb.rs` (bila logger/panic/IRQ menulis framebuffer) & antrean bersama di `smp.rs`. |
-| **`Once`-style Init** (`AtomicU8` + `MaybeUninit`) | **Tinggi untuk write-once, read-many.** Aman `Acquire`/`Release`; hanya menghasilkan `&T`. | Sangat rendah (~30 baris lokal; 1 load `Acquire`). | Konfigurasi global `main.rs`, metadata statis GOP di `fb.rs`, deskriptor AP di `smp.rs`. |
-| **Per-CPU via `GS_BASE`** (MSR `0xC000_0101` + `swapgs`) | Tinggi lintas core; tetap pakai atomik/`Cell`/CLI singkat agar kebal *nested IRQ* di core yang sama. | Minimal: 1 baca `gs:[offset]`, bebas *cache bounce*. | `percpu.rs` (ID core, current task, kernel stack, scratch TLS). |
+| **Local `SyncCell<T>` wrapper** (`#[repr(transparent)]` over `UnsafeCell`) | Requires a complete manual safety argument; incorrect use can permit aliasing or data races. It is not a stable substitute with automatic synchronization. | No runtime overhead; similar to `static mut`. | Single-threaded test state or hardware tables fully initialized before IRQ/SMP activation. |
+| **`MaybeUninit<T>` plus lock / `Once`** | Avoids treating uninitialized memory as a valid value; still requires a correct one-time initialization and read protocol. | No cost after initialization, apart from synchronization checks. | Boot buffers and GDT/IDT/TSS setup in `arch_x86.rs`; early state in `main.rs`. |
+| **IRQ-safe mutex** (`cli` + spin + restore `RFLAGS`) | Must prevent SMP races and same-core IRQ re-entrancy/deadlock. Interrupt state must be restored exactly. | Atomic operations plus interrupt-flag save/restore. | `fb.rs` if logger, panic, and IRQ paths share framebuffer state; shared queues in `smp.rs`. |
+| **Once-style initialization** (`AtomicU8` + `MaybeUninit`) | Suitable for write-once/read-many state with correct `Acquire`/`Release` ordering; readers must receive only valid shared references. | Low overhead after initialization. | Global configuration in `main.rs`, GOP metadata in `fb.rs`, and AP descriptors in `smp.rs`. |
+| **Per-CPU storage through `GS_BASE`** (MSR `0xC000_0101` and `swapgs`) | Avoids cross-core sharing for per-CPU data, but still requires correct atomic/`Cell` use and protection against nested IRQ access on the same core. | Minimal per-CPU access and reduced cache-line bouncing. | Core ID, current task, kernel stack, and scratch TLS in `percpu.rs`. |
 
-### Urutan Refactor Teraman (Nol Tekanan Deadline)
+### Proposed refactoring order (no deadline)
 
-1. **`*_test.rs` (8 deklarasi):** risiko IRQ/SMP nol — pindahkan ke variabel lokal stack, tipe `Atomic*`, atau wrapper `SyncCell` khusus tes.
-2. **`fb.rs` (1):** metadata statis GOP ke `Once`, cursor/penulis ke IRQ-safe mutex agar *panic handler* tidak deadlock.
-3. **`main.rs` (3):** pisahkan state *early-boot* write-once ke `Once` dan state pasca-IRQ ke IRQ-safe mutex.
-4. **`smp.rs` (1):** ganti dengan atomik (`Acquire`/`Release`) untuk bring-up AP atau IRQ-safe mutex bila majemuk.
-5. **`percpu.rs` (1):** slot *cache-line aligned* per core via `GS_BASE` + proteksi singkat terhadap *nested IRQ*.
-6. **`arch_x86.rs` (4):** risiko tertinggi (GDT/IDT/TSS/IST) — kunci alamat `'static` `#[repr(C)]` stabil, selesaikan mutasi sebelum `sti`, atau lindungi update pasca-boot (`TSS.rsp0`) lewat slot per-CPU.
+1. **Test modules (8 declarations):** prefer stack-local variables or atomics; use a test-only wrapper only when its invariant is documented.
+2. **`fb.rs` (1):** move write-once GOP metadata to one-time initialization; protect shared writers with an IRQ-safe primitive where required.
+3. **`main.rs` (3):** separate early-boot write-once state from state shared after IRQ/SMP activation.
+4. **`smp.rs` (1):** use atomics for simple AP bring-up state, or a reviewed IRQ-safe lock for compound state.
+5. **`percpu.rs` (1):** use cache-line-aware per-CPU slots via `GS_BASE`, with protection against nested IRQ access.
+6. **`arch_x86.rs` (4):** highest-risk area (GDT/IDT/TSS/IST). Preserve stable `#[repr(C)]` layouts and `'static` addresses; complete mutation before `sti` where possible, or protect post-boot updates such as `TSS.rsp0` through per-CPU state.
 
-## 4. Pilar II: `proptest` + Differential Oracle `goblin` (`zero-pe`)
+## 4. Pillar II: `proptest` and the `goblin` Differential Oracle (`zero-pe`)
 
-Pasang `proptest 1.12.0` (`MIT OR Apache-2.0`, MSRV `1.88`) dan `goblin 0.10.7` (`MIT`, MSRV `1.85`, 100M+ putaran fuzzing) sebagai **host-only dev-dependency** agar build kernel tetap nol dependensi dan `#![forbid(unsafe_code)]`. `goblin` lebih tepat dibanding `object 0.41.0` karena dirancang untuk input tidak tepercaya.
+The proposed host-side test dependencies are `proptest 1.12.0` (MIT OR Apache-2.0; declared MSRV `1.88`) and `goblin 0.10.7` (MIT). Add them only as host-only development dependencies so the `zero-pe` production library and kernel target remain `no_std` and acquire no new production dependencies. The exact locked graph and `cargo-deny` result are still unverified.
 
 ```toml
 # crates/zero-pe/Cargo.toml
@@ -118,52 +118,53 @@ goblin = { version = "0.10.7", default-features = false, features = ["pe64", "al
 proptest = "1.12.0"
 ```
 
-### Strategi Structured Generator & Shrinking
+### Structured generators and shrinking
 
-- **Builder PE32+ minimal:** byte acak murni selalu gagal di `MZ`/`PE\0\0`/`0x20b`; mutasi parameter terstruktur.
-- **Direktori data (`DIR_BASERELOC=5`, `DIR_IMPORT=1`, `DIR_TLS=9`):** uji `(0,0)`, setengah-nol, dan RVA dalam/luar batas section.
-- **Overflow RVA/VA:** `ImageBase` di batas `PML4[1..256]` serta `VAddr+VSize` / `RawPtr+RawSize` dekat `u32::MAX`.
-- **Section & F-01:** *unsorted*, duplikat, overlap, `VSize==0 && RawSize>0`, `RawPtr < SizeOfHeaders`, unaligned, plus mutator RWX & truncation.
+- **Minimal PE32+ builder:** fully random bytes will usually fail at the initial `MZ`, `PE\0\0`, or `0x20b` checks. Generate valid structural scaffolding, then mutate selected fields.
+- **Data directories (`DIR_BASERELOC=5`, `DIR_IMPORT=1`, `DIR_TLS=9`):** cover `(0,0)`, half-zero pairs, and RVAs both inside and outside section bounds.
+- **RVA/VA overflow:** test `ImageBase` near the approved PML4 range and `VAddr + VSize` / `RawPtr + RawSize` near `u32::MAX`.
+- **Sections and F-01:** cover unsorted entries, duplicates, overlaps, `VSize == 0 && RawSize > 0`, `RawPtr < SizeOfHeaders`, unaligned values, RWX mutations, and truncation.
 
-### 3 Invarian Asimetris & Replay Deterministik
+### Three asymmetric invariants and deterministic replay
 
-- **No-panic:** baik `zero-pe` maupun `goblin` dilarang panik pada input apa pun.
-- **Acceptance subset:** setiap kali `zero-pe` mengembalikan `Ok(plan)`, `goblin::pe::PE::parse()` juga harus sukses dengan `image_base`, `entry`, dan batas section konsisten.
-- **Explicit rejection:** input yang mengandung RWX, `DIR_TLS != 0`, atau header ilegal wajib ditolak `zero-pe` dengan **`assert_eq!` varian error spesifik** (bukan `.is_err()` polos).
-- **CI replay:** gunakan `PROPTEST_RNG_SEED` dan commit folder `proptest-regressions/` ke git.
+- **No panic:** neither `zero-pe` nor `goblin` may panic on generated input.
+- **Acceptance subset:** whenever `zero-pe` returns `Ok(plan)`, `goblin::pe::PE::parse()` must also succeed, with consistent `image_base`, entry point, and section boundaries.
+- **Explicit rejection:** input with RWX, non-empty `DIR_TLS`, or illegal headers must be rejected by `zero-pe` with an exact error-variant assertion (`assert_eq!`), not a generic `.is_err()`.
+- **CI replay:** use `PROPTEST_RNG_SEED` and commit the `proptest-regressions/` directory.
 
-## 4.1 Verification record (30 December 2026)
+## 4.1 Verification Record (31 December 2026)
 
-The following repository/toolchain claims were checked against primary sources. These checks validate the cited metadata and compiler source; they do not establish that the corresponding tools have been integrated into ZERO OS CI.
+The following claims were checked against the cited primary sources. This record verifies the cited metadata and compiler source only; it does not establish that Kani, Verus, `proptest`, or `goblin` has been integrated into ZERO OS CI.
 
 | Claim | Verified result | Primary source |
 |---|---|---|
+| ZERO OS compiler and edition | `rust-toolchain.toml` pins `1.101.0`; the inspected `zero-kernel` and `zero-pe` manifests declare Edition `2021`. | [`rust-toolchain.toml`](../rust-toolchain.toml) · [`zero-kernel/Cargo.toml`](../kernel/zero-kernel/Cargo.toml) · [`zero-pe/Cargo.toml`](../crates/zero-pe/Cargo.toml) |
 | Verus release `0.2026.12.27.fb52791` toolchain | Its pinned Rust channel is `1.100.1`; this is separate from ZERO OS's `rust-toolchain.toml` (`1.101.0`). | [Verus release tag](https://github.com/verus-lang/verus/releases/tag/release/0.2026.12.27.fb52791) · [tagged rust-toolchain.toml](https://raw.githubusercontent.com/verus-lang/verus/release/0.2026.12.27.fb52791/rust-toolchain.toml) |
 | proptest `1.12.0` MSRV | `rust-version = "1.88"` in the release manifest. | [proptest v1.12.0 manifest](https://github.com/proptest-rs/proptest/blob/v1.12.0/proptest/Cargo.toml) · [crates.io release](https://crates.io/crates/proptest/1.12.0) |
 | `core::cell::SyncUnsafeCell` in Rust `1.101.0` | Still unstable, feature `sync_unsafe_cell`, tracking issue #95439. | [Rust 1.101.0 core cell source](https://github.com/rust-lang/rust/blob/1.101.0/library/core/src/cell.rs) |
 
 The proposed `proptest`/`goblin` dependency graph and its final cargo-deny result remain unverified until the intended dependency versions are locked and the repository's actual license check is run. Do not describe the license check as passing based only on individual crate metadata.
-## 5. Peta Jalan Santai `TRIAD-0` (1 PR = 1 Target)
+## 5. TRIAD-0 Roadmap (One PR = One Target)
 
 TRIAD-0 is an independent assurance workstream and may proceed after its named prerequisites are met. It has no deadline and must not combine unrelated subsystems in one PR (per `docs/PR_MERGE_SOP_v1.3.md`).
 
-| Fase | Status | Deliverable Utama | Kriteria Kelulusan (Fail-Closed / Proof) |
+| Phase | Status | Main deliverable | Acceptance criteria / evidence |
 | --- | --- | --- | --- |
-| **Fase 0** | `DONE` | `unsafe` budget gate `26/26` (PR #47, #48) + Ledger `D1–D4` (#45) | CI run `52584048089` & `52588338373` hijau; `26/26` workspace member terdaftar dan diuji *fail-closed*. |
+| **Phase 0** | `DONE` | Unsafe-budget gate covering all `26/26` workspace members (PRs #47–#48) and ledger items D1–D4. | The configured workspace-member gate passes fail-closed; consult the PR records for the original evidence and rerun the gate after workspace membership or counting-rule changes. |
 | **Fase 1** | `PARTIALLY COMPLETE` | `[static_mut_budget]` + fix `r#unsafe`; remaining: review/clean up `[require_forbid]` annotations and comments | PR #50 implements the budget gate and raw-identifier exclusion; `zero-kernel = 18` remains the approved baseline. Do not mark Phase 1 complete until the remaining configuration review and its evidence are closed. |
-| **Fase 2** | `NOT STARTED / NOT VERIFIED` | Pasang `#![forbid(unsafe_code)]` di 7 crate budget-`0` yang layak | Evaluasi `arch`, `boot-info`, `cap`, `pmm`, `shm`, `zero-compositor`, `zero-shell`; naikkan `require_forbid = true`. |
-| **Fase 3** | `D3 / 8c-2` | `proptest 1.12.0` + `goblin 0.10.7` di `crates/zero-pe` | Ideal bareng penutupan `D1`/`D2`; verifikasi `cargo clippy --all-targets --target x86_64-unknown-none` abaikan dev-deps. |
-| **Fase 4** | `D4` | `triad-verify.yml`: Kani `0.69.0` (`cap`) → Verus (`vmm`) | Terpisah dari `rust-toolchain.toml` `1.101.0`; mulai 1 invariant `cap` (*rights intersection-only*) + ukur durasi runner. |
-| **Fase 5** | `OPSIONAL` | Refactor bertahap 18 `static mut` + *supply-chain polish* | Ikuti urutan `*_test.rs` → `fb` → `main` → `smp` → `percpu` → `arch_x86`; tambah *offline signing*, attestation, & disabled-features doc. |
+| **Phase 2** | `NOT STARTED / NOT VERIFIED` | Add `#![forbid(unsafe_code)]` to the seven eligible budget-`0` crates. | Review `arch`, `boot-info`, `cap`, `pmm`, `shm`, `zero-compositor`, and `zero-shell` individually; only then consider `require_forbid = true`. |
+| **Phase 3** | `DEFERRED (D3)` | Host-only `proptest 1.12.0` and `goblin 0.10.7` oracle in `crates/zero-pe`. | Lock the intended graph, verify `cargo-deny`, and confirm the target-specific development-dependency boundary. Coordinate with D1/D2 before connecting parser results to the kernel. |
+| **Phase 4** | `DEFERRED (D4)` | Dedicated `triad-verify.yml`: Kani for a `cap` invariant, then evaluate Verus for `vmm`. | Keep formal-toolchain installation separate from ZERO OS `rust-toolchain.toml` `1.101.0`; begin with one capability invariant and measure runner cost. |
+| **Phase 5** | `OPTIONAL` | Incremental removal of the 18 historical `static mut` declarations and supply-chain improvements. | Follow the refactoring order in Section 3; add action pinning, artifact provenance, and explicit disabled-feature documentation where needed. |
 
-### Item Belum Terkonfirmasi (Wajib Uji Lokal Saat Eksekusi)
+### Items requiring local verification before implementation
 
-- Durasi aktual job Kani `0.69.0` & Verus `0.2026.12.27` di runner `ubuntu-24.04` untuk `crates/cap` dan `crates/vmm`.
-- Perilaku *edge-case* `#![no_std]` murni tanpa `std`/`alloc` pada Kani `0.69.0` dan Verus `0.2026.12.27`.
-- Apakah `cargo clippy --all-targets --target x86_64-unknown-none` di CI bersih dari dev-dependencies `proptest`/`goblin`.
-- Tipe eksak & konteks IRQ/SMP masing-masing 18 `static mut` di `zero-kernel` serta penerimaan `goblin 0.10.7` pada kasus F-01.
+- Actual Kani `0.69.0` and Verus `0.2026.12.27` execution time on `ubuntu-24.04` for `crates/cap` and `crates/vmm`.
+- Exact `no_std` behavior without `std`/`alloc` for the intended Kani and Verus harnesses.
+- Whether the proposed `cargo clippy --all-targets --target x86_64-unknown-none` invocation excludes host-only `proptest`/`goblin` development dependencies as intended.
+- The exact types and IRQ/SMP contexts of the 18 historical `static mut` declarations, and `goblin 0.10.7` behavior on the ZERO OS F-01 cases.
 
-## 6. Sumber Primer & Referensi Terverifikasi
+## 6. Primary Sources
 
 1. Kani Release Notes & Pin Policy — <https://github.com/model-checking/kani/blob/main/RELEASE.md>
 2. Kani Rust Feature Support — <https://model-checking.github.io/kani/rust-feature-support.html>
@@ -172,7 +173,16 @@ TRIAD-0 is an independent assurance workstream and may proceed after its named p
 5. Verus Repository & Install Guide — <https://github.com/verus-lang/verus> | <https://github.com/verus-lang/verus/blob/main/INSTALL.md>
 6. Verus Feature Support — <https://verus-lang.github.io/verus/guide/features.html>
 7. KVerus / CortenMM Case Study (SOSP 2025) — <https://arxiv.org/html/2605.03822v2>
-8. Rust 2024 `static_mut_refs` Lint — <https://doc.rust-lang.org/beta/nightly-rustc/rustc_lint/static_mut_refs/static.STATIC_MUT_REFS.html>
-9. `core::cell` Source (`SyncUnsafeCell` #95439) — <https://doc.rust-lang.org/src/core/cell.rs.html>
+8. Rust `static_mut_refs` lint reference (edition-aware) — <https://doc.rust-lang.org/beta/nightly-rustc/rustc_lint/static_mut_refs/static.STATIC_MUT_REFS.html>
+9. Rust `core::cell` source (`SyncUnsafeCell`, issue #95439; Rust 1.101.0) — <https://github.com/rust-lang/rust/blob/1.101.0/library/core/src/cell.rs>
 10. `proptest` 1.12.0 & `goblin` 0.10.7 — <https://github.com/proptest-rs/proptest> | <https://github.com/m4b/goblin>
-11. Laporan Deep Research Lengkap — <https://share.gemini.google/Mhzv00i4RMH3>
+11. Blood repository — <https://github.com/anomalyco/blood>. Blood is an early pre-alpha language project; its README warns that it will change substantially and is not suitable for production use. It is referenced for high-level engineering-pattern inspiration only, not as ZERO OS code or a dependency.
+12. Rattle repository — <https://github.com/anthropics/rattle>. The project describes itself as a research preview, not maintained, and not security-audited. It is a conceptual reference only; ZERO OS does not depend on Rattle or claim its proofs.
+
+## 7. Secondary Research Input (Non-Authoritative)
+
+- **Gemini deep-research report:** <https://share.gemini.google/Mhzv00i4RMH3>. This is an AI-generated research input, not a primary source, normative specification, toolchain authority, or independent verification record. Any factual claim derived from it must be checked against the corresponding primary source before being used in this blueprint.
+
+---
+
+**Document boundary:** TRIAD-0 complements the Master Blueprint, subsystem specifications, Verification Contract, global deferred-work ledger, and mandatory PR Merge SOP. It does not supersede them. GitHub operational observations must remain in the dated Repository Status Snapshot and must be re-queried before operational decisions.
