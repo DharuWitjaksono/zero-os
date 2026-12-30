@@ -28,6 +28,8 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 - DOC2 | Closed by moving volatile branch/PR/ruleset observations into the dated snapshot | `docs/REPO_STATUS_SNAPSHOT.md`, `docs/REPO_ADMINISTRATION.md`, `todo/stage-08-win-compat-locked.md`
 - DOC3 | Closed by linking the global ledger and adding the active-path parser/loader closure check | `.github/pull_request_template.md`, `todo/DEFERRED_WORK.md`
 - DOC8 | Closed by registering the retained historical blueprint | `docs/DOCUMENTATION_INDEX.md`
+- DOC11 | Closed by the TRIAD-0 documentation correction: remove the incorrect Edition 2024 label, correct the edition-aware lint explanation, remove stale SHA/CI attribution, add the Rattle primary reference, and classify the Gemini report as secondary research input | `docs/TRIAD-0_BLUEPRINT_v1.0.md`
+- DOC12 | Closed by converting maintained TRIAD-0 blueprint content to professional US English | `docs/TRIAD-0_BLUEPRINT_v1.0.md`
 
 ## Ledger maintenance
 
