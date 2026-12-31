@@ -52,7 +52,7 @@ zero-shell = 0
 zero-term = 0
 
 [require_forbid]
-# Explicitly enforce `#![forbid(unsafe_code)]` on currently forbidden crates.
+# Default for budget-0 crates is enforcing `#![forbid(unsafe_code)]` unless explicitly set to `false` here (pending TRIAD-2 / Phase 2).
 hipc = true
 sm = true
 zero-abi = true
