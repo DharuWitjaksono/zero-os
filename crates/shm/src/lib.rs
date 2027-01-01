@@ -1,4 +1,5 @@
 #![no_std]
+#![forbid(unsafe_code)]
 
 use cap::{CapError, CapTable, Handle, KernelObjectId, ObjectKind, Rights};
 

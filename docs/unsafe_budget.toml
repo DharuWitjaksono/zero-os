@@ -52,24 +52,23 @@ zero-shell = 0
 zero-term = 0
 
 [require_forbid]
-# Default for budget-0 crates is enforcing `#![forbid(unsafe_code)]` unless explicitly set to `false` here (pending TRIAD-2 / Phase 2).
+# Default for budget-0 crates is enforcing `#![forbid(unsafe_code)]`.
+# All 15 budget-0 crates now enforce `#![forbid(unsafe_code)]` (TRIAD-2 / Phase 2).
+arch = true
+boot-info = true
+cap = true
 hipc = true
+pmm = true
+shm = true
 sm = true
 zero-abi = true
+zero-compositor = true
 zero-filer = true
 zero-monitor = true
 zero-pe = true
 zero-settings = true
+zero-shell = true
 zero-term = true
-# Existing budget-0 crates that do not yet carry `#![forbid(unsafe_code)]`
-# (not modified in the CI-gate PR to avoid touching production crates).
-arch = false
-boot-info = false
-cap = false
-pmm = false
-shm = false
-zero-compositor = false
-zero-shell = false
 
 [static_mut_budget]
 # Any workspace member omitted here defaults to `0` (fail-closed if added).

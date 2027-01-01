@@ -1,4 +1,5 @@
 #![no_std]
+#![forbid(unsafe_code)]
 
 pub const BOOT_INFO_MAGIC: u32 = 0x5A45_524F; // "ZERO"
 pub const BOOT_INFO_VERSION: u32 = 3;
