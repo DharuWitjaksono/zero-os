@@ -43,9 +43,45 @@ TCB isolation and guardrails      -->  Ergonomics and property testing     -->  
 - **`SyncUnsafeCell` availability:** in the Rust `1.101.0` source, `core::cell::SyncUnsafeCell` is still marked unstable with feature `sync_unsafe_cell`, tracking issue `#95439`. Do not assume it is available on the pinned stable compiler. Any replacement needs an explicit aliasing, initialization, IRQ, and SMP safety argument.
 - **Host-only differential oracle:** `proptest 1.12.0` and `goblin 0.10.7` are proposed only as host-side development dependencies. They must not become production dependencies of the `no_std` kernel path. The locked dependency graph and actual `cargo-deny` result remain unverified until checked in the implementation PR.
 
-## 2. Pillar III: Kani and Verus for Bare-Metal `no_std`
+## 2. Pillar III: Rattle-Inspired Formal Verification over Rust
 
 Kani and Verus are candidates to complement ordinary tests on a small, explicitly selected portion of the code: capability invariants, page-table invariants, and binary-parser boundaries. Rattle informs the conceptual direction—contracts, proof obligations, and a small trusted base—but is not a ZERO OS tool or dependency. Its current status and limitations are documented in Section 6.
+
+### Rattle and AnTT as a conceptual source
+
+Rattle and AnTT provide a reference architecture for contract-driven formal verification; they are not ZERO OS implementation tools or dependencies. This description is grounded in the [official Rattle README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/README.md) at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`.
+
+The README identifies three relevant repository components:
+
+- **`rattle/`** — the Rattle language, including its compiler, program logic, standard library, and examples.
+- **`antt/`** — AnTT, the dependent type theory and proof assistant used to express Rattle contracts and proofs.
+- **`x86-model/`** — a formal model of x86 processors and Linux processes, represented in Lean and AnTT.
+
+Rattle functions use `requires` and `ensures` contracts expressed in AnTT. Rattle assigns formal semantics to MIR and lifts function contracts into proof obligations over MIR; its compiler backends are designed to preserve MIR semantics when lowering programs to x86 Linux executables. The upstream threat model describes proof/specification separation: proof terms cannot introduce their own axioms, and specifications cannot depend on proof artifacts. These are properties of the Rattle design, not evidence that ZERO OS has been verified.
+
+### Contract concepts mapped to Rust, Kani, and Verus
+
+ZERO OS keeps production implementation code on its repository-pinned Rust toolchain. The adoption target is the **contract discipline**—explicit preconditions, postconditions, invariants, proof obligations, and reviewable assumptions—not Rattle's language, compiler, proof checker, or machine model.
+
+| Rattle / AnTT concept | ZERO OS contract meaning | Kani — model checking over Rust | Verus — deductive verification over Rust |
+|---|---|---|---|
+| `requires` | State the preconditions a caller must satisfy before an operation. | Constrain a proof harness to the intended input domain; review assumptions carefully and test excluded/invalid inputs separately so a precondition cannot hide them. | Express the function precondition and prove that the implementation is correct when that precondition holds. |
+| `ensures` | State the observable postcondition after a successful operation. | Assert the required post-state property in the harness or use supported function-contract mechanisms. | Express the postcondition and prove that the implementation establishes it from the precondition. |
+| Invariants | State properties that must remain true across capability, ownership, and page-table state transitions. | Check invariant assertions over the states and executions represented by the harness. | Prove invariant preservation using specifications, loop invariants, and supporting lemmas. |
+| Proof obligations | Turn each contract clause and invariant-preservation claim into an explicit verification target. | Model-check the selected harness assertions and inspect counterexamples or inconclusive/resource-limited outcomes. | Discharge deductive verification conditions generated from the Rust function specifications and proof annotations. |
+| Proof separation | Keep implementation, specification, proof artifact, and trusted assumptions separately reviewable. | Keep harnesses and assumptions explicit; a passing harness covers only the paths and properties represented by that harness. | Keep specifications and proof annotations reviewable; a proof establishes the written specification, not that the specification captures the intended policy. |
+
+**Division of work:** use Kani first for selected bit-precise, finite-state, and input-space checks where harness exploration and counterexamples are useful. Use Verus where a deductive argument for a reusable invariant or function contract is required. Official descriptions: [Kani model checking and proof harnesses](https://model-checking.github.io/kani/getting-started.html) and [Verus specifications](https://verus-lang.github.io/verus/guide/specs.html).
+
+Candidate boundaries are `crates/cap` first and selected `crates/vmm` invariants later. At this baseline, the `crates/vmm` package is already declared as a workspace member in the root `Cargo.toml`; the later-stage proposal concerns formal verification of selected invariants, not creation of the crate. Neither tool is claimed to be integrated or to have proved these crates.
+
+Hardware effects remain explicit proof boundaries. `asm!`, `global_asm!`, interrupt entry/exit, CR3 changes, `invlpg`, MMIO, DMA, and device behavior are not proved merely because a surrounding Rust wrapper passes a harness or deductive proof. A stubbed hardware operation proves only the modeled stub contract. Any proof must state which hardware effects are abstracted, which assumptions are introduced, and which tests cover the concrete path.
+
+### Rattle and AnTT status — research references only
+
+The pinned Rattle README labels Rattle **Research preview**, **not maintained**, and **not accepting contributions**. It states that Rattle is **not security audited** and must not be used for deployment or verification of untrusted or malicious code. The pinned [AnTT README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md) independently labels AnTT **Research preview**, **not maintained**, and **not accepting contributions**. The Rattle README says Rattle and AnTT have known holes; the [upstream threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) documents known soundness failures, including stale AnTT caches that have accepted false statements and custom-axiom cases used to verify false contracts. It also describes source edits during builds, misleading contracts, unlinked libraries, and front-end miscompilations.
+
+Accordingly, Rattle and AnTT are **conceptual references only** and must not become ZERO OS production dependencies, build dependencies, or required CI gates. Do not transfer Rattle's guarantees to ZERO OS: they depend on Rattle's own compiler, proof assistant, contracts, trusted base, and environment assumptions. Its `x86-model/` models x86 and Linux; it is not a verified model of ZERO OS, QEMU+OVMF, or the physical machines used by this project.
 
 | Dimensi Teknis | Kani `0.69.0` (`model-checking/kani`) | Verus `0.2026.12.27.fb52791` (`verus-lang/verus`) |
 | --- | --- | --- |
@@ -79,6 +115,18 @@ jobs:
 ```
 
 > **Specification problem and evidence gap:** a formal proof establishes that an implementation satisfies the written specification under the proof system's assumptions. It does not establish that the specification accurately models the hardware, ABI, or intended policy. Public benchmark data for Kani/Verus execution time on ZERO OS `crates/cap` and `crates/vmm` is not available; measure runtime and resource use in a local prototype before setting CI budgets.
+
+### TCB and evidence boundaries
+
+Keep three distinct assurance layers in every TRIAD-0 claim and verification record:
+
+1. **Mathematical assurance — Kani and Verus.** A Kani model-checking result or Verus deductive proof supports only the properties stated by the assertions/specifications for the exact code, harness, and proof boundary checked, under the verifier's semantics and declared assumptions. It does not establish that the specification is complete or correct, prove unmodeled code, or automatically cover assembly, interrupts, MMIO, DMA, firmware, and processor behavior. Record the verifier, its compiler/front-end or intermediate representation, solver/checker, harness assumptions, and exact source revision relevant to each result.
+
+2. **Trusted translation and models — compiler, frontend/MIR, and machine model.** A proof over an intermediate representation does not independently prove that source code was translated into the intended representation. Rattle explicitly treats its source-to-MIR frontend as trusted; its threat model also identifies AnTT's kernel, elaborator, caches, interfaces, and x86/Linux machine model among trusted components or assumptions. The upstream README says the model's match with real x86/Linux systems is tested, not proved. ZERO OS must document corresponding assumptions for its own Rust compiler/toolchain, verifier frontend and intermediate representation, boot code, hardware abstractions, and CPU/platform model. Neither Rattle's MIR nor `x86-model/` is an independently verified ZERO OS model.
+
+3. **Execution evidence — QEMU+OVMF and bare-metal.** QEMU+OVMF runs and physical bare-metal runs are execution tests and integration observations on the exact emulator, firmware, CPU, board, devices, and configuration exercised. They can expose failures outside an abstract proof boundary, but they are not mathematical proofs and do not establish behavior for every input, schedule, firmware implementation, or hardware variant. Conversely, a Kani/Verus PASS does not replace boot and hardware execution tests.
+
+Use explicit evidence labels: **SPECIFIED** means the contract exists; **KANI-CHECKED** or **VERUS-PROVED** means the named property passed within the recorded proof boundary; **QEMU+OVMF-TESTED** and **BARE-METAL-TESTED** mean the stated execution configuration was observed to pass. Never collapse these into a generic “formally verified” or “hardware verified” status.
 
 ## 3. Pillar I: Removal of the 18 `static mut` Declarations (Rust 2021 Edition)
 
