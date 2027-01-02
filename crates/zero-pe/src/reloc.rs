@@ -61,6 +61,78 @@ pub enum RelocError {
         value: u64,
         delta: i128,
     },
+    OverlappingTarget {
+        first_target_rva: u32,
+        second_target_rva: u32,
+    },
+}
+
+fn find_overlapping_dir64_target(
+    reloc_bytes: &[u8],
+    current_block_offset: usize,
+    current_entry_pos: usize,
+    candidate_rva: u32,
+) -> Result<Option<u32>, RelocError> {
+    let candidate_start = u64::from(candidate_rva);
+    let candidate_end = candidate_start + RELOC_DIR64_WIDTH as u64;
+
+    let mut prev_block_offset = 0usize;
+    while prev_block_offset <= current_block_offset {
+        let prev_page_rva = read_u32_le(reloc_bytes, prev_block_offset).map_err(|_| {
+            RelocError::BlockTruncated {
+                block_offset: prev_block_offset,
+                size_of_block: RELOC_BLOCK_HEADER_LEN,
+                remaining: reloc_bytes.len() - prev_block_offset,
+            }
+        })?;
+        let prev_size_of_block = read_u32_le(reloc_bytes, prev_block_offset + 4).map_err(|_| {
+            RelocError::BlockTruncated {
+                block_offset: prev_block_offset,
+                size_of_block: RELOC_BLOCK_HEADER_LEN,
+                remaining: reloc_bytes.len() - prev_block_offset,
+            }
+        })? as usize;
+
+        let prev_entries_start = prev_block_offset
+            .checked_add(RELOC_BLOCK_HEADER_LEN)
+            .ok_or(RelocError::ArithmeticOverflow)?;
+        let prev_entries_end = if prev_block_offset == current_block_offset {
+            current_entry_pos
+        } else {
+            prev_block_offset
+                .checked_add(prev_size_of_block)
+                .ok_or(RelocError::ArithmeticOverflow)?
+        };
+
+        let mut prev_entry_pos = prev_entries_start;
+        while prev_entry_pos < prev_entries_end {
+            let prev_entry = read_u16_le(reloc_bytes, prev_entry_pos)
+                .map_err(|_| RelocError::ArithmeticOverflow)?;
+            if (prev_entry >> 12) == IMAGE_REL_BASED_DIR64 {
+                let prev_offset = prev_entry & 0x0FFF;
+                let prev_rva = prev_page_rva.checked_add(u32::from(prev_offset)).ok_or(
+                    RelocError::TargetOverflow {
+                        page_rva: prev_page_rva,
+                        entry_offset: prev_offset,
+                    },
+                )?;
+                let prev_start = u64::from(prev_rva);
+                let prev_end = prev_start + RELOC_DIR64_WIDTH as u64;
+                if candidate_start < prev_end && prev_start < candidate_end {
+                    return Ok(Some(prev_rva));
+                }
+            }
+            prev_entry_pos = prev_entry_pos
+                .checked_add(RELOC_ENTRY_LEN)
+                .ok_or(RelocError::ArithmeticOverflow)?;
+        }
+
+        prev_block_offset = prev_block_offset
+            .checked_add(prev_size_of_block)
+            .ok_or(RelocError::ArithmeticOverflow)?;
+    }
+
+    Ok(None)
 }
 
 fn read_u64_le_at(buf: &[u8], offset: usize) -> Result<u64, RelocError> {
@@ -191,6 +263,17 @@ pub fn validate_base_relocations(
                         return Err(RelocError::TargetOutOfBounds {
                             target_rva,
                             image_len: image.len(),
+                        });
+                    }
+                    if let Some(first_target_rva) = find_overlapping_dir64_target(
+                        reloc_bytes,
+                        block_offset,
+                        entry_pos,
+                        target_rva,
+                    )? {
+                        return Err(RelocError::OverlappingTarget {
+                            first_target_rva,
+                            second_target_rva: target_rva,
                         });
                     }
                     let old_value = read_u64_le_at(image, target_idx)?;
@@ -481,6 +564,142 @@ mod tests {
                 page_rva: 0,
                 entry_offset: 0,
                 reloc_type: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_dir64_target_and_leaves_image_unchanged() {
+        let mut img = [0u8; 0x1000];
+        let initial = 0x0000_0000_0000_1234u64;
+        img[0x100..0x108].copy_from_slice(&initial.to_le_bytes());
+
+        let mut reloc = [0u8; 12];
+        reloc[0..4].copy_from_slice(&0u32.to_le_bytes());
+        reloc[4..8].copy_from_slice(&12u32.to_le_bytes());
+        reloc[8..10].copy_from_slice(&((10u16 << 12) | 0x100).to_le_bytes());
+        reloc[10..12].copy_from_slice(&((10u16 << 12) | 0x100).to_le_bytes());
+
+        assert_eq!(
+            apply_base_relocations(&mut img, &reloc, 0, 0x1000),
+            Err(RelocError::OverlappingTarget {
+                first_target_rva: 0x100,
+                second_target_rva: 0x100,
+            })
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x100..0x108].try_into().unwrap()),
+            initial
+        );
+    }
+
+    #[test]
+    fn rejects_partially_overlapping_dir64_targets() {
+        let mut img = [0u8; 0x1000];
+        let initial_a = 0x0000_0000_0000_2000u64;
+        let initial_b = 0x0000_0000_0000_3000u64;
+        img[0x100..0x108].copy_from_slice(&initial_a.to_le_bytes());
+        img[0x108..0x110].copy_from_slice(&initial_b.to_le_bytes());
+
+        let mut reloc = [0u8; 12];
+        reloc[0..4].copy_from_slice(&0u32.to_le_bytes());
+        reloc[4..8].copy_from_slice(&12u32.to_le_bytes());
+        reloc[8..10].copy_from_slice(&((10u16 << 12) | 0x100).to_le_bytes());
+        reloc[10..12].copy_from_slice(&((10u16 << 12) | 0x104).to_le_bytes());
+
+        assert_eq!(
+            apply_base_relocations(&mut img, &reloc, 0, 0x1000),
+            Err(RelocError::OverlappingTarget {
+                first_target_rva: 0x100,
+                second_target_rva: 0x104,
+            })
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x100..0x108].try_into().unwrap()),
+            initial_a
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x108..0x110].try_into().unwrap()),
+            initial_b
+        );
+    }
+
+    #[test]
+    fn rejects_cross_block_overlapping_dir64_targets() {
+        let mut img = [0u8; 0x2000];
+        let initial = 0x0000_0000_0000_4000u64;
+        img[0x0FFC..0x1004].copy_from_slice(&initial.to_le_bytes());
+
+        let mut reloc = [0u8; 20];
+        // Block 0: page_rva = 0x0000, DIR64 at 0x0FFC -> [0x0FFC, 0x1004)
+        reloc[0..4].copy_from_slice(&0x0000u32.to_le_bytes());
+        reloc[4..8].copy_from_slice(&10u32.to_le_bytes());
+        reloc[8..10].copy_from_slice(&((10u16 << 12) | 0x0FFC).to_le_bytes());
+        // Block 1: page_rva = 0x1000, DIR64 at 0x0000 -> [0x1000, 0x1008)
+        reloc[10..14].copy_from_slice(&0x1000u32.to_le_bytes());
+        reloc[14..18].copy_from_slice(&10u32.to_le_bytes());
+        reloc[18..20].copy_from_slice(&((10u16 << 12) | 0x0000).to_le_bytes());
+
+        assert_eq!(
+            apply_base_relocations(&mut img, &reloc, 0, 0x1000),
+            Err(RelocError::OverlappingTarget {
+                first_target_rva: 0x0FFC,
+                second_target_rva: 0x1000,
+            })
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x0FFC..0x1004].try_into().unwrap()),
+            initial
+        );
+    }
+
+    #[test]
+    fn allows_adjacent_non_overlapping_dir64_targets() {
+        let mut img = [0u8; 0x1000];
+        let a = 0x0000_0000_0000_1000u64;
+        let b = 0x0000_0000_0000_2000u64;
+        img[0x100..0x108].copy_from_slice(&a.to_le_bytes());
+        img[0x108..0x110].copy_from_slice(&b.to_le_bytes());
+
+        let mut reloc = [0u8; 12];
+        reloc[0..4].copy_from_slice(&0u32.to_le_bytes());
+        reloc[4..8].copy_from_slice(&12u32.to_le_bytes());
+        reloc[8..10].copy_from_slice(&((10u16 << 12) | 0x100).to_le_bytes());
+        reloc[10..12].copy_from_slice(&((10u16 << 12) | 0x108).to_le_bytes());
+
+        let stats = apply_base_relocations(&mut img, &reloc, 0, 0x5000).expect("adjacent valid");
+        assert_eq!(
+            stats,
+            RelocStats {
+                blocks: 1,
+                dir64_applied: 2,
+                absolute_skipped: 0,
+            }
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x100..0x108].try_into().unwrap()),
+            a + 0x5000
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x108..0x110].try_into().unwrap()),
+            b + 0x5000
+        );
+    }
+
+    #[test]
+    fn zero_delta_still_rejects_duplicate_dir64_target() {
+        let mut img = [0u8; 0x1000];
+        let mut reloc = [0u8; 12];
+        reloc[0..4].copy_from_slice(&0u32.to_le_bytes());
+        reloc[4..8].copy_from_slice(&12u32.to_le_bytes());
+        reloc[8..10].copy_from_slice(&((10u16 << 12) | 0x100).to_le_bytes());
+        reloc[10..12].copy_from_slice(&((10u16 << 12) | 0x100).to_le_bytes());
+
+        assert_eq!(
+            apply_base_relocations(&mut img, &reloc, 0x1000, 0x1000),
+            Err(RelocError::OverlappingTarget {
+                first_target_rva: 0x100,
+                second_target_rva: 0x100,
             })
         );
     }
