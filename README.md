@@ -6,7 +6,7 @@
 
 ## Project status
 
-The status below reflects the merged implementation state as of 29 December 2026. Every validation label is limited to the exact test scope listed. It does not imply production readiness or completion of the full long-term stage.
+The status below reflects the merged implementation state as of 2 January 2027. Every validation label is limited to the exact test scope listed. It does not imply production readiness or completion of the full long-term stage.
 
 | Stage | Delivered scope | Current status |
 |---|---|---|
@@ -27,6 +27,10 @@ The status below reflects the merged implementation state as of 29 December 2026
 | **10 — Security and clean-room gate** | SMEP/SMAP, audited user-memory access, fuzzing, Miri, and complete policy validation. | **PLANNED** — SMEP/SMAP remain explicitly deferred. |
 | **11 — AURORA daily-driver UX** | Mature compositor, window management, accessibility, and measured UI reliability. | **PLANNED** — separate from the ZERO OS kernel. |
 | **12 — Safe installer and release 1.0** | Live USB installer, signed A/B updates, reproducible release artifacts, and rollback. | **PLANNED**. |
+
+### TRIAD-0 assurance workstream
+
+TRIAD-0 is a complementary engineering-assurance roadmap, separate from the product-stage roadmap above. As of 2 January 2027, **Phase 0 (workspace unsafe-budget gate), Phase 1 (static-mut budget and policy reconciliation), and Phase 2 (crate-level unsafe prohibition for every budget-0 crate) are DONE**. Phase 3 (host-only differential oracle) and Phase 4 (Kani/Verus evaluation) remain **DEFERRED**; Phase 5 (incremental removal of historical kernel `static mut` declarations and further supply-chain hardening) is **OPTIONAL**. See the [TRIAD-0 Blueprint](docs/TRIAD-0_BLUEPRINT_v1.0.md) and [Global Deferred-Work Ledger](todo/DEFERRED_WORK.md) for scope and closure gates.
 
 For volatile GitHub state, including the current main SHA, merged PRs, CI run IDs, branch list, and repository ruleset, see the dated [Repository Status Snapshot](docs/REPO_STATUS_SNAPSHOT.md). Do not treat that snapshot as a live dashboard.
 
