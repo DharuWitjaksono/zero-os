@@ -227,6 +227,12 @@ D1 and D2 are **CLOSED / VALIDATED** for the library-level contracts described b
 
 **Closure boundary:** D1/D2 are validated at the `zero-pe` library layer only. The kernel does not yet consume these routines, and this record does not claim Stage 8c-1 end-to-end QEMU execution, general PE runtime compatibility, or formal proof.
 
+## 4.4 DOC4: cargo-deny advisory and dev-dependency audit (2 January 2027)
+
+DOC4 is **CLOSED / VALIDATED** by PR #63. The workflow now runs `cargo-deny check advisories licenses sources`; `deny.toml` records `ignore = []`, `unsound = "all"`, `unmaintained = "all"`, and `include-dev = true`. Post-merge CI #409 (run [53279265704](https://github.com/DharuWitjaksono/zero-os/actions/runs/53279265704)) passed 7/7 on `main` at `313df34a290e75309333a26013e86a48fdada92b`.
+
+This closes the cargo-deny advisory/license/source-check task only. It does not establish that every dependency is vulnerability-free, nor does it close DOC5 (`SECURITY.md`) or D4 (Kani/Verus evaluation for `crates/cap` and `crates/vmm`); both remain **DEFERRED** in the Global Deferred-Work Ledger.
+
 ## 5. TRIAD-0 Roadmap (One PR = One Target)
 
 TRIAD-0 is an independent assurance workstream and may proceed after its named prerequisites are met. It has no deadline and must not combine unrelated subsystems in one PR (per `docs/PR_MERGE_SOP_v1.3.md`).
