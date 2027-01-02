@@ -1,8 +1,8 @@
 use proptest::prelude::*;
 use zero_pe::{
     apply_base_relocations, build_stage8b_fixture, parse_stage8c_directories,
-    validate_base_relocations, validate_stage8b_layout, DataDirectory, MappingPlan,
-    Pe32PlusHeader, STAGE8B_FIXTURE_LEN, STAGE8C_HELLO_PE,
+    validate_base_relocations, validate_stage8b_layout, DataDirectory, MappingPlan, Pe32PlusHeader,
+    STAGE8B_FIXTURE_LEN, STAGE8C_HELLO_PE,
 };
 
 fn exercise_parser_surface(bytes: &[u8]) {
