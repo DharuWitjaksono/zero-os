@@ -1,6 +1,6 @@
 # ZERO OS Repository Status Snapshot
 
-**Observation date:** 31 December 2026 (UTC)  
+**Observation date:** 2 January 2027 (Asia/Jakarta, WIB)  
 **Repository:** `DharuWitjaksono/zero-os`  
 **Snapshot type:** dated GitHub checkpoint, not a live dashboard. Query GitHub again before merge, release, or branch-cleanup decisions.
 
@@ -9,45 +9,69 @@
 | Item | Observed state |
 |---|---|
 | Default branch | `main` |
-| Main SHA | `3dbfaa5ee277c482bbd11ec91841a625d10c32c9` |
-| Commit count | NOT RE-VERIFIED — the live repository/PR/Actions metadata inspected for this refresh exposes the current head but not the branch-history total. The previously expected count of 178 is not asserted as independently verified here. |
-| Visibility / license | Public / MIT (repository metadata; re-check for legal decisions) |
-| Open pull requests | 0 (GitHub open-PR search, re-queried for this snapshot) |
-| Retained historical branch | `docs/reconcile-audit-stage-0-6` — confirmed present; do not delete |
-| Latest verified post-merge workflow | CI #378 — PASS, 7/7, push workflow on `main` at `3dbfaa5`; run [52824621793](https://github.com/DharuWitjaksono/zero-os/actions/runs/52824621793) |
+| Main SHA | `8916e3fcde335e297f26ccebc8adf49837c06727` |
+| Latest main commit | `feat(triad-2): forbid unsafe_code in remaining 7 budget-0 crates (#56)` |
+| Commit count | NOT RE-VERIFIED — the checks in this refresh establish the branch head but do not establish the total main-history count. |
+| Visibility / license | Public repository; MIT license file is present. |
+| Open pull requests | 0 (GitHub open-PR search re-queried for this snapshot). |
+| Remote branches observed | `main` and `docs/reconcile-audit-stage-0-6` only in the complete branch-list response at observation. |
+| Retained historical branch | `docs/reconcile-audit-stage-0-6` — confirmed present; preserve it and do not delete. |
+| Latest verified post-merge workflow | CI #386 — PASS, 7/7, push workflow on `main` at `8916e3fcde335e297f26ccebc8adf49837c06727`; run [53220091067](https://github.com/DharuWitjaksono/zero-os/actions/runs/53220091067). |
 
-The #378 `rust-checks` log independently records `origin/main` at `3dbfaa5ee277c482bbd11ec91841a625d10c32c9` and the checked-out `HEAD` at the same SHA. The seven successful jobs were `rust-checks` and the six RG-01 QEMU matrix targets.
+The #386 push workflow head SHA matches the current `main` HEAD. Its seven successful jobs are `rust-checks` and the six RG-01 QEMU matrix targets (1, 2, and 4 CPUs at 1024M and 2048M).
 
-The remote branch check above confirms the specifically retained historical branch only. It is not a complete remote-branch inventory. Repository ruleset settings and open-issue count were not re-queried and are intentionally not asserted.
+### Repository settings and ruleset observed
+
+- Repository setting `delete_branch_on_merge`: `true`; squash merging is enabled.
+- Active ruleset: `protect-main` (ID `30558850`), targeting the default branch.
+- Required status checks are strict and contain exactly: `rust-checks`, `rg01-qemu-matrix (1, 1024M)`, `rg01-qemu-matrix (1, 2048M)`, `rg01-qemu-matrix (2, 1024M)`, `rg01-qemu-matrix (2, 2048M)`, `rg01-qemu-matrix (4, 1024M)`, and `rg01-qemu-matrix (4, 2048M)`.
+- The ruleset also requires pull requests and prohibits branch deletion and non-fast-forward updates. Its required approval count is `0`; code-owner approval and review-thread resolution are not required by this ruleset. There are no bypass actors.
+- The branch API reports `main` as protected. The parked historical branch remains unprotected.
+
+This is an observation of the current ruleset and repository settings, not a claim that every desired governance control is enabled. The ruleset configuration is authoritative for the live merge operation.
 
 ## 2. Recent merged changes and exact CI evidence
 
 | PR | Merge commit | Merged at (UTC / WIB) | Scope | Post-merge CI on `main` |
 |---|---|---|---|---|
-| [#49 — TRIAD-0 Blueprint v1.0](https://github.com/DharuWitjaksono/zero-os/pull/49) | `70a6cf41974ac8f749f836da9941832f1c867ab9` | 29 Dec 2026 23:45:11 UTC / 30 Dec 2026 06:45:11 WIB | Adds the three-layer engineering-assurance blueprint. | #371 — PASS, run [52639479113](https://github.com/DharuWitjaksono/zero-os/actions/runs/52639479113). |
+| [#49 — TRIAD-0 Blueprint v1.0](https://github.com/DharuWitjaksono/zero-os/pull/49) | `70a6cf41974f79786a29b5b9c41d17a8b38e6615` | 29 Dec 2026 23:45:11 UTC / 30 Dec 2026 06:45:11 WIB | Adds the three-layer engineering-assurance blueprint. | #371 — PASS, run [52639479113](https://github.com/DharuWitjaksono/zero-os/actions/runs/52639479113). |
 | [#50 — static-mut budget and raw-identifier correction](https://github.com/DharuWitjaksono/zero-os/pull/50) | `cc0840a6b303468f5b498fe3366f860b29fd2c7b` | 29 Dec 2026 23:58:36 UTC / 30 Dec 2026 06:58:36 WIB | Adds `[static_mut_budget]` enforcement and excludes raw identifiers such as `r#unsafe` from the unsafe-token count. | #373 — PASS, 7/7, run [52641476500](https://github.com/DharuWitjaksono/zero-os/actions/runs/52641476500). |
 | [#51 — TRIAD-0 and repository administration reconciliation](https://github.com/DharuWitjaksono/zero-os/pull/51) | `6f99b6d346a91f744e955bc7637190a74f6071dc` | 30 Dec 2026 15:27:08 UTC / 30 Dec 2026 22:27:08 WIB | Registers TRIAD-0 and reconciles documentation, phase tracking, and repository administration. | #376 — PASS, 7/7, push run [52780688267](https://github.com/DharuWitjaksono/zero-os/actions/runs/52780688267). |
-| [#52 — TRIAD documentation corrections](https://github.com/DharuWitjaksono/zero-os/pull/52) | `3dbfaa5ee277c482bbd11ec91841a625d10c32c9` | 30 Dec 2026 19:34:22 UTC / 31 Dec 2026 02:34:22 WIB | Corrects the maintained TRIAD documentation's edition, sources, and language; closes DOC11 and DOC12. | #378 — PASS, 7/7, push run [52824621793](https://github.com/DharuWitjaksono/zero-os/actions/runs/52824621793). |
+| [#52 — TRIAD documentation corrections](https://github.com/DharuWitjaksono/zero-os/pull/52) | `3dbfaa5ee277c482bbd11ec91841a625d10c32c9` | 30 Dec 2026 19:34:22 UTC / 31 Dec 2026 02:34:22 WIB | Corrects maintained TRIAD documentation's edition, sources, and language; closes DOC11 and DOC12. | #378 — PASS, 7/7, push run [52824621793](https://github.com/DharuWitjaksono/zero-os/actions/runs/52824621793). |
+| [#53 — repository snapshot refresh](https://github.com/DharuWitjaksono/zero-os/pull/53) | `28abfcb73da32929f1b7348810a93b6f5dd4b370` | 31 Dec 2026 00:58:45 UTC / 31 Dec 2026 07:58:45 WIB | Refreshes the dated repository snapshot. | #380 — PASS, 7/7, push run [52874846635](https://github.com/DharuWitjaksono/zero-os/actions/runs/52874846635). |
+| [#54 — TRIAD-1 require_forbid policy clarification](https://github.com/DharuWitjaksono/zero-os/pull/54) | `c59d8dd39090e8d13202173e27ea524bb1d4ddd2` | 31 Dec 2026 01:28:30 UTC / 31 Dec 2026 08:28:30 WIB | Clarifies the default `[require_forbid]` comment and closes TRIAD-1 in the deferred-work ledger. | #382 — PASS, 7/7, push run [52878842853](https://github.com/DharuWitjaksono/zero-os/actions/runs/52878842853). |
+| [#55 — Rattle-inspired Pillar III documentation](https://github.com/DharuWitjaksono/zero-os/pull/55) | `f33cf620824a6251eefc42cfcfae8997041ab0ff` | 1 Jan 2027 06:23:50 UTC / 1 Jan 2027 13:23:50 WIB | Expands the Rattle/AnTT conceptual architecture and proof/evidence boundaries in the TRIAD-0 blueprint. | #384 — PASS, 7/7, push run [53100185503](https://github.com/DharuWitjaksono/zero-os/actions/runs/53100185503). |
+| [#56 — TRIAD-2 budget-0 crate enforcement](https://github.com/DharuWitjaksono/zero-os/pull/56) | `8916e3fcde335e297f26ccebc8adf49837c06727` | 2 Jan 2027 00:02:00 UTC / 2 Jan 2027 07:02:00 WIB | Adds `#![forbid(unsafe_code)]` to the seven remaining budget-0 crates and enables all 15 budget-0 crates in `[require_forbid]`. | #386 — PASS, 7/7, push run [53220091067](https://github.com/DharuWitjaksono/zero-os/actions/runs/53220091067). |
 
-CI attribution is commit- and event-specific. Runs #376 and #378 are post-merge push workflows on `main`. Their seven successful jobs prove only the checks that actually ran on their respective commits.
+All post-merge runs shown above are push workflows on `main` at their respective merge commits. PR CI and post-merge CI are distinct evidence.
+
+### Latest CI #386 evidence boundary
+
+- Event: `push`; branch: `main`; head SHA: `8916e3fcde335e297f26ccebc8adf49837c06727`.
+- Result: 7/7 successful, 0 failed, 0 pending.
+- Successful jobs: `rust-checks` and all six `rg01-qemu-matrix` combinations (1, 2, and 4 CPUs at 1024M and 2048M).
+- PR #56's pull-request workflow #385 also passed 7/7 on head SHA `9868cc219dfdf9e1b8b73e51797689602309d02e`; it is not the post-merge run.
 
 ### CI #378 evidence boundary
 
 - The `cargo-deny` action log shows the exact command `check licenses sources --all-features`. It did not run the `advisories` check.
 - DOC4 remains open in the deferred-work ledger for a future cargo-deny advisory-check run.
 - No Kani or Verus job/step ran in this workflow.
-- A 7/7 workflow result does not establish formal verification or complete any TRIAD-0 phase by itself.
+- A 7/7 workflow result does not establish formal verification or complete a TRIAD-0 phase by itself.
 
 ## 3. TRIAD-0 documentation and phase status
 
 | Item | Observed status | Evidence boundary |
 |---|---|---|
-| TRIAD-0 documentation baseline | MERGED | PRs #49, #51, and #52 update and reconcile maintained documentation. |
-| Phase 0 — workspace unsafe-budget gate | DONE | The gate covers all 26 workspace members; PRs #47/#48 established the gate and coverage. |
-| Phase 1 — static-mut budget and raw-identifier handling | PARTIALLY COMPLETE | PR #50 implements the budget gate and raw-identifier exclusion. TRIAD-1 remains open for the outstanding `[require_forbid]` configuration/comment review. |
-| Phase 2 — budget-0 crate attribute readiness | NOT STARTED / NOT VERIFIED | Seven budget-0 crates still have `require_forbid = false` in the current `docs/unsafe_budget.toml`. No crate-by-crate closure or `#![forbid(unsafe_code)]` readiness claim is made. |
-| Phase 3 — proptest/goblin differential oracle | DEFERRED | Dependency graph, lockfile, and cargo-deny result remain unverified. |
-| Phase 4 — Kani/Verus formal verification | DEFERRED | CI #378 did not run Kani or Verus; isolated workflow and measured runner cost remain future work. |
+| TRIAD-0 documentation baseline | MERGED | PRs #49, #51, #52, and #55 maintain and reconcile the assurance blueprint. |
+| Phase 0 — workspace unsafe-budget gate | DONE | PRs #47/#48 established the gate; the PR #56 record reports the check covering 26/26 workspace members. Rerun after workspace membership or counting-rule changes. |
+| Phase 1 — static-mut budget and policy reconciliation | DONE | PR #50 implements the budget gate and raw-identifier exclusion; PR #54 clarifies the `[require_forbid]` default/comment policy and closes TRIAD-1. |
+| Phase 2 — budget-0 crate attribute enforcement | DONE | PR #56 adds the attribute to the seven remaining eligible crates and enables all 15/15 budget-0 crates in `[require_forbid]`. The PR record reports 26/26 workspace members checked and 50/50 targeted crate tests passed. |
+| Phase 3 — proptest/goblin differential oracle | DEFERRED | Dependency graph, lockfile, and cargo-deny result remain unverified; see D3. |
+| Phase 4 — Kani/Verus formal verification | DEFERRED | No Kani/Verus proof result is claimed. The isolated workflow and measured runner cost remain future work; see D4. |
+| Phase 5 — optional hardening | OPTIONAL | Incremental removal of historical `static mut` declarations and supply-chain improvements remain optional follow-on work. |
+
+The PR #56 result does not mean the kernel contains no `unsafe`: its recorded `zero-kernel` baseline remains 155 `unsafe` occurrences and 18 `static mut` declarations. The budget-0 crate prohibition is a scoped policy result, not a whole-kernel unsafe-removal claim.
 
 The evidence labels are not interchangeable: **IMPLEMENTED != BUILT != TESTED != VALIDATED**. Each status must remain scoped to its recorded evidence.
 
@@ -75,11 +99,12 @@ The existing RG-01 QEMU matrix is not a Stage 8c-1 end-to-end test. HOST-TESTED 
 ## 6. Interpretation limits
 
 - This is a dated checkpoint, not a live dashboard.
-- The current main SHA, PR #51/#52 merge metadata, open-PR count, retained historical branch, and post-merge CI #376/#378 were re-queried for this snapshot.
-- The commit count is intentionally not asserted because the inspected GitHub metadata did not expose a verified main-history total.
-- Ruleset settings, open-issue count, and complete remote branch inventory were not re-queried.
-- A green workflow applies only to the exact commit, event, and checks executed.
+- Main SHA, open-PR count, the two-branch inventory, ruleset ID/settings, repository merge settings, PR #53–#56 metadata, and the latest post-merge CI were re-queried for this snapshot.
+- The main-history commit count and open-issue count were not independently re-verified and are intentionally not asserted.
+- The listed branch inventory is the complete response returned for the repository's branch-list request at observation; preserve `docs/reconcile-audit-stage-0-6`.
+- Ruleset observations are point-in-time settings; re-query before every merge.
+- A green workflow applies only to its exact commit, event, and checks executed.
 - CI #378 ran cargo-deny license/source checks only; it did not run advisory checks, Kani, or Verus.
-- No Phase 2 crate-level `forbid(unsafe_code)` readiness claim is made.
+- Phase 2 closes the budget-0 crate-attribute rollout only; it does not close TRIAD-0 Phases 3 or 4.
 - No cargo-deny PASS claim is made for advisory checks.
-- Preserve `docs/reconcile-audit-stage-0-6`; no branch deletion is authorized by this snapshot.
+- No Kani or Verus proof result is claimed.
