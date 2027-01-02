@@ -10,11 +10,9 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 
 - D1 | Before Stage 8c-2 connects base-relocation processing to the kernel | `crates/zero-pe/src/reloc.rs`
 - D2 | Before Stage 8c-2 connects import resolution and IAT population to the kernel | `crates/zero-pe/src/import.rs`
-- D3 | Before or alongside closing D1/D2 in Stage 8c-2; add `proptest` (shrinking + replay seed) as host-only dev-dependency for `zero-pe` parser | `crates/zero-pe/Cargo.toml`
 - D4 | Post-Stage 8c-1; evaluate `Kani` / `Verus` for capability and page table invariants | `crates/cap`, `crates/vmm`
 - DOC4 | Next dedicated CI/configuration hardening PR; run cargo-deny advisory checks before merge | `deny.toml`, `.github/workflows/ci.yml`
 - DOC5 | Before the project advertises a supported external vulnerability-reporting process | `SECURITY.md`
-- DOC6 | Next repository-settings review; decide whether to enable automatic deletion of merged source branches | GitHub repository setting `delete_branch_on_merge`
 - DOC7 | Before the next architecture decision is added | `docs/adr/README.md`, `docs/adr/ADR_TEMPLATE.md`, DMA and test-only PE-loader ADRs
 - DOC9 | Next CI hardening PR; pin third-party Actions to full commit SHAs and set explicit job timeouts | `.github/workflows/ci.yml`
 - DOC10 | Before regenerating or integrating the compiler-produced fixture into the kernel; record and verify the exact compiler version in its provenance | `crates/zero-pe/fixtures/stage8c_hello.rs`, `crates/zero-pe/src/fixture_8c.rs`
@@ -28,7 +26,9 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 - DOC8 | Closed by registering the retained historical blueprint | `docs/DOCUMENTATION_INDEX.md`
 - DOC11 | Closed by the TRIAD-0 documentation correction: remove the incorrect Edition 2024 label, correct the edition-aware lint explanation, remove stale SHA/CI attribution, add the Rattle primary reference, and classify the Gemini report as secondary research input | `docs/TRIAD-0_BLUEPRINT_v1.0.md`
 - DOC12 | Closed by converting maintained TRIAD-0 blueprint content to professional US English | `docs/TRIAD-0_BLUEPRINT_v1.0.md`
-- TRIAD-1 | Closed by PR #54: the `[require_forbid]` default/comment policy was clarified and the workspace check matched 25/25 members at that checkpoint | `docs/unsafe_budget.toml`
+- D3 | Closed by PR #58: pin `proptest 1.12.0` and `goblin 0.10.7` as `zero-pe` test-only dev-dependencies and lock the graph; CI #393 visibly passed all five required parser/differential tests with `0 ignored` and passed `cargo-deny check licenses sources`; post-merge CI #394 passed 7/7 | `crates/zero-pe/Cargo.toml`, `Cargo.lock`, `crates/zero-pe/tests/parser_properties.rs`, `crates/zero-pe/tests/differential_goblin.rs`
+- DOC6 | Closed after repository-settings verification confirmed `delete_branch_on_merge: true`; automatic deletion of merged source branches is already enabled | GitHub repository setting `delete_branch_on_merge`
+- TRIAD-1 | Closed by PR #54: the `[require_forbid]` default/comment policy was clarified; the later PR #56 workspace-gate run reports 26/26 workspace members checked | `docs/unsafe_budget.toml`
 - TRIAD-2 | Closed by PR #56: the seven remaining budget-0 crates gained `#![forbid(unsafe_code)]`; all 15 budget-0 crates are enabled in `[require_forbid]`. The PR record reports the unsafe-budget script passing across 26/26 workspace members and 50/50 targeted crate tests | `crates/arch`, `crates/boot-info`, `crates/cap`, `crates/pmm`, `crates/shm`, `crates/zero-compositor`, `crates/zero-shell`, `docs/unsafe_budget.toml`
 
 ## Ledger maintenance
