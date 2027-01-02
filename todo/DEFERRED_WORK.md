@@ -19,10 +19,8 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 - DOC9 | Next CI hardening PR; pin third-party Actions to full commit SHAs and set explicit job timeouts | `.github/workflows/ci.yml`
 - DOC10 | Before regenerating or integrating the compiler-produced fixture into the kernel; record and verify the exact compiler version in its provenance | `crates/zero-pe/fixtures/stage8c_hello.rs`, `crates/zero-pe/src/fixture_8c.rs`
 
-- TRIAD-1 | CLOSED (comment clarified; 25/25 workspace members match) | `docs/unsafe_budget.toml`
-- TRIAD-2 | Before TRIAD-0 Phase 2 closure; complete crate-by-crate readiness review and attribute decision | `crates/arch`, `crates/boot-info`, `crates/cap`, `crates/pmm`, `crates/shm`, `crates/zero-compositor`, `crates/zero-shell`
 
-## Recently closed during documentation reconciliation
+## Recently closed items
 
 - DOC1 | Closed by the Stage 8c-1 status/specification reconciliation | `README.md`, `docs/MASTER_BLUEPRINT_v2.5.md`, `docs/stage-08c-1-pe-loader-spec.md`, `todo/stage-08-win-compat-locked.md`
 - DOC2 | Closed by moving volatile branch/PR/ruleset observations into the dated snapshot | `docs/REPO_STATUS_SNAPSHOT.md`, `docs/REPO_ADMINISTRATION.md`, `todo/stage-08-win-compat-locked.md`
@@ -30,6 +28,8 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 - DOC8 | Closed by registering the retained historical blueprint | `docs/DOCUMENTATION_INDEX.md`
 - DOC11 | Closed by the TRIAD-0 documentation correction: remove the incorrect Edition 2024 label, correct the edition-aware lint explanation, remove stale SHA/CI attribution, add the Rattle primary reference, and classify the Gemini report as secondary research input | `docs/TRIAD-0_BLUEPRINT_v1.0.md`
 - DOC12 | Closed by converting maintained TRIAD-0 blueprint content to professional US English | `docs/TRIAD-0_BLUEPRINT_v1.0.md`
+- TRIAD-1 | Closed by PR #54: the `[require_forbid]` default/comment policy was clarified and the workspace check matched 25/25 members at that checkpoint | `docs/unsafe_budget.toml`
+- TRIAD-2 | Closed by PR #56: the seven remaining budget-0 crates gained `#![forbid(unsafe_code)]`; all 15 budget-0 crates are enabled in `[require_forbid]`. The PR record reports the unsafe-budget script passing across 26/26 workspace members and 50/50 targeted crate tests | `crates/arch`, `crates/boot-info`, `crates/cap`, `crates/pmm`, `crates/shm`, `crates/zero-compositor`, `crates/zero-shell`, `docs/unsafe_budget.toml`
 
 ## Ledger maintenance
 
