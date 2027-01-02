@@ -206,7 +206,26 @@ PR-head CI #393 (run [53236055305](https://github.com/DharuWitjaksono/zero-os/ac
 
 The same CI run passed `cargo-deny check licenses sources`; it did not run the `advisories` check. Post-merge CI #394 (run [53238642230](https://github.com/DharuWitjaksono/zero-os/actions/runs/53238642230)) passed 7/7 jobs on `main` at `9fcacfb45c542e3fd0289a916ac3c6d5ab0b67cc`.
 
-**Status:** Phase 3 / D3 is **DONE / VALIDATED** for the host-side parser property and Goblin differential test scope. This does not integrate relocation/import processing into the kernel or close D1/D2; those remain separate Stage 8c-2 gates.
+**Status:** Phase 3 / D3 is **DONE / VALIDATED** for the host-side parser property and Goblin differential test scope. This does not integrate relocation/import processing into the kernel. D1 and D2 are now separately **CLOSED / VALIDATED** for their `zero-pe` library overlap-validation contracts; see Section 4.3. Kernel integration and Stage 8c-1 end-to-end execution remain unvalidated.
+
+## 4.3 D1 and D2: Relocation-target and IAT-write overlap validation (2 January 2027)
+
+D1 and D2 are **CLOSED / VALIDATED** for the library-level contracts described below. Validation means the named `zero-pe` routines reject the documented overlapping ranges before image mutation, within the host-test and CI scope recorded here. It does not mean the routines are integrated into the kernel, that general PE compatibility is complete, or that Stage 8c-1 has a QEMU/Ring 3 execution path.
+
+### D1 — DIR64 relocation target overlap (`crates/zero-pe/src/reloc.rs`)
+
+- **PR #60** merged at `b18f1db5b091f2f9c4af625b715ea3ea0dd54290` (2 January 2027, 04:57:39 UTC). It adds fail-closed detection of duplicate and partially overlapping 8-byte DIR64 fixup targets in pass 1, before image mutation, using zero-allocation `no_std` logic.
+- Five regression cases cover duplicate targets, partial overlap, cross-block overlap, adjacent non-overlap, and duplicate targets when `delta == 0`.
+- **PR CI #397** passed 7/7 on head `81b9cfef658d193fb803ae572959ff7865e37ff5` (run [53249047321](https://github.com/DharuWitjaksono/zero-os/actions/runs/53249047321), 4m35s). **Post-merge CI #398** passed 7/7 on merge commit `b18f1db5b091f2f9c4af625b715ea3ea0dd54290` (run [53251123921](https://github.com/DharuWitjaksono/zero-os/actions/runs/53251123921), 4m34s).
+- **[LOW / DEFER]** The prior-entry overlap scan can be O(N²). Revisit only if future workloads need to process PE32+ images containing tens of thousands of relocations; this is not a current closure blocker.
+
+### D2 — Import/IAT write overlap (`crates/zero-pe/src/import.rs`)
+
+- **PR #61** merged at `c640e1ab790652582b54be3cf5b74fc3bec3bdcf` (2 January 2027, 08:10:11 UTC). Validation rejects IAT writes that overlap the import directory, ILT slots (including terminators), DLL/symbol-name bytes, or other IAT write slots.
+- **PR CI #399** passed 7/7 on the initial head `c3ab8d85d9dc5f05872198f569c939236bc478bb` (run [53252993667](https://github.com/DharuWitjaksono/zero-os/actions/runs/53252993667), 4m27s). The P2 review finding on repeated quadratic thunk/name rescans was addressed by follow-up commit `9790cadfb12459c103c434ee05ae7d22f9a6d400`: validation now checks contiguous descriptor ranges with O(T × D + D²) work, zero allocation, `no_std`, and `#![forbid(unsafe_code)]`; the added `validates_large_import_table_without_quadratic_rescan` regression covers 10,000 imports. The Graphify P2 thread is resolved/outdated.
+- **Final-head PR CI #400** passed 7/7 (run [53263492122](https://github.com/DharuWitjaksono/zero-os/actions/runs/53263492122), 4m45s). **Post-merge CI #401** passed 7/7 on `main` at `c640e1ab790652582b54be3cf5b74fc3bec3bdcf` (run [53270427180](https://github.com/DharuWitjaksono/zero-os/actions/runs/53270427180), 4m33s).
+
+**Closure boundary:** D1/D2 are validated at the `zero-pe` library layer only. The kernel does not yet consume these routines, and this record does not claim Stage 8c-1 end-to-end QEMU execution, general PE runtime compatibility, or formal proof.
 
 ## 5. TRIAD-0 Roadmap (One PR = One Target)
 
@@ -217,7 +236,7 @@ TRIAD-0 is an independent assurance workstream and may proceed after its named p
 | **Phase 0** | `DONE` | Fail-closed unsafe-budget gate covering all `26/26` workspace members (PRs #47–#48). | The configured workspace-member gate passes fail-closed; consult the PR records for the original evidence and rerun the gate after workspace membership or counting-rule changes. Cross-stage deferred items D1–D4 are tracked separately in the Global Deferred-Work Ledger and are not Phase 0 closure criteria. |
 | **Phase 1** | `DONE` | `[static_mut_budget]` enforcement, raw-identifier exclusion, and the `[require_forbid]` policy/comment review. | PR #50 implements the budget gate and raw-identifier exclusion; PR #54 clarifies the default enforcement comment and closes TRIAD-1. Phase 1 closes the policy review; the seven remaining crate attributes were tracked separately under Phase 2. The historical `zero-kernel` baseline remains `18` `static mut` declarations. |
 | **Phase 2** | `DONE` | All `15/15` budget-`0` crates declare `#![forbid(unsafe_code)]`, and all 15 are enabled in `[require_forbid]`. | PR #56 adds the attribute to the seven remaining crates and sets all 15 entries to `true`. Its recorded checks report `check_unsafe_budget.sh` PASS across `26/26` workspace members and `15/15` budget-`0` crates, plus `50/50` targeted crate tests. This does not remove `unsafe` from the kernel: the recorded `zero-kernel` baseline remains `155` `unsafe` occurrences and `18` `static mut` declarations. |
-| **Phase 3** | `DONE / VALIDATED` | Host-side `proptest 1.12.0` and `goblin 0.10.7` parser/differential oracle in `crates/zero-pe`. | PR #58 locks the test-only dev-dependencies and graph; PR CI #393 visibly passes all five required tests with `0 ignored` and passes `cargo-deny check licenses sources`; post-merge CI #394 passes 7/7. This validates the host-test scope only. D1/D2 remain separate kernel-integration gates. |
+| **Phase 3** | `DONE / VALIDATED` | Host-side `proptest 1.12.0` and `goblin 0.10.7` parser/differential oracle in `crates/zero-pe`. | PR #58 locks the test-only dev-dependencies and graph; PR CI #393 visibly passes all five required tests with `0 ignored` and passes `cargo-deny check licenses sources`; post-merge CI #394 passes 7/7. This validates the host-test scope only. D1/D2 are separately CLOSED / VALIDATED for library-level overlap checks by PRs #60/#61 (Section 4.3); kernel integration remains unvalidated. |
 | **Phase 4** | `DEFERRED (D4)` | Dedicated `triad-verify.yml`: Kani for a `cap` invariant, then evaluate Verus for `vmm`. | Keep formal-toolchain installation separate from ZERO OS `rust-toolchain.toml` `1.101.0`; begin with one capability invariant and measure runner cost. |
 | **Phase 5** | `OPTIONAL` | Incremental removal of the 18 historical `static mut` declarations and supply-chain improvements. | Follow the refactoring order in Section 3; add action pinning, artifact provenance, and explicit disabled-feature documentation where needed. |
 
