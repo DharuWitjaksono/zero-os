@@ -1,4 +1,5 @@
 #![no_std]
+#![forbid(unsafe_code)]
 
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
