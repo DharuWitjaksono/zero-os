@@ -8,7 +8,7 @@
 | **Pinned compiler** | `Rust 1.101.0` |
 | **Local clone reference** | `E:\zero-os` |
 | **Project cadence** | Hobby project; no deadline |
-| **Document date** | 31 December 2026 |
+| **Document date** | 2 January 2027 |
 | **SOP Acuan** | `docs/PR_MERGE_SOP_v1.3.md` |
 
 ## TRIAD-0 Three-Layer Architecture
@@ -199,8 +199,8 @@ TRIAD-0 is an independent assurance workstream and may proceed after its named p
 | Phase | Status | Main deliverable | Acceptance criteria / evidence |
 | --- | --- | --- | --- |
 | **Phase 0** | `DONE` | Unsafe-budget gate covering all `26/26` workspace members (PRs #47–#48) and ledger items D1–D4. | The configured workspace-member gate passes fail-closed; consult the PR records for the original evidence and rerun the gate after workspace membership or counting-rule changes. |
-| **Phase 1** | `PARTIALLY COMPLETE` | `[static_mut_budget]` plus raw-identifier handling; remaining work is the `[require_forbid]` configuration/comment review. | PR #50 implements the budget gate and raw-identifier exclusion; the historical `zero-kernel` baseline is `18`. Do not mark Phase 1 complete until the remaining configuration review and evidence are closed. |
-| **Phase 2** | `NOT STARTED / NOT VERIFIED` | Add `#![forbid(unsafe_code)]` to the seven eligible budget-`0` crates. | Review `arch`, `boot-info`, `cap`, `pmm`, `shm`, `zero-compositor`, and `zero-shell` individually; only then consider `require_forbid = true`. |
+| **Phase 1** | `DONE` | `[static_mut_budget]` enforcement, raw-identifier exclusion, and the `[require_forbid]` policy/comment review. | PR #50 implements the budget gate and raw-identifier exclusion; PR #54 clarifies the default enforcement comment and closes TRIAD-1. Phase 1 closes the policy review; the seven remaining crate attributes were tracked separately under Phase 2. The historical `zero-kernel` baseline remains `18` `static mut` declarations. |
+| **Phase 2** | `DONE` | All `15/15` budget-`0` crates declare `#![forbid(unsafe_code)]`, and all 15 are enabled in `[require_forbid]`. | PR #56 adds the attribute to the seven remaining crates and sets all 15 entries to `true`. Its recorded checks report `check_unsafe_budget.sh` PASS across `26/26` workspace members and `15/15` budget-`0` crates, plus `50/50` targeted crate tests. This does not remove `unsafe` from the kernel: the recorded `zero-kernel` baseline remains `155` `unsafe` occurrences and `18` `static mut` declarations. |
 | **Phase 3** | `DEFERRED (D3)` | Host-only `proptest 1.12.0` and `goblin 0.10.7` oracle in `crates/zero-pe`. | Lock the intended graph, verify `cargo-deny`, and confirm the target-specific development-dependency boundary. Coordinate with D1/D2 before connecting parser results to the kernel. |
 | **Phase 4** | `DEFERRED (D4)` | Dedicated `triad-verify.yml`: Kani for a `cap` invariant, then evaluate Verus for `vmm`. | Keep formal-toolchain installation separate from ZERO OS `rust-toolchain.toml` `1.101.0`; begin with one capability invariant and measure runner cost. |
 | **Phase 5** | `OPTIONAL` | Incremental removal of the 18 historical `static mut` declarations and supply-chain improvements. | Follow the refactoring order in Section 3; add action pinning, artifact provenance, and explicit disabled-feature documentation where needed. |
