@@ -9,7 +9,6 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 ## Open [DEFER] items
 
 - D4 | Post-Stage 8c-1; evaluate `Kani` / `Verus` for capability and page table invariants | `crates/cap`, `crates/vmm`
-- DOC4 | Next dedicated CI/configuration hardening PR; run cargo-deny advisory checks before merge | `deny.toml`, `.github/workflows/ci.yml`
 - DOC5 | Before the project advertises a supported external vulnerability-reporting process | `SECURITY.md`
 - DOC7 | Before the next architecture decision is added | `docs/adr/README.md`, `docs/adr/ADR_TEMPLATE.md`, DMA and test-only PE-loader ADRs
 - DOC9 | Next CI hardening PR; pin third-party Actions to full commit SHAs and set explicit job timeouts | `.github/workflows/ci.yml`
@@ -20,6 +19,7 @@ Items remain open until the stated gate is satisfied and the implementation/veri
 
 - D1 | CLOSED / VALIDATED by PR #60: fail-closed rejection of duplicate and overlapping DIR64 fixup targets before image mutation; five regression tests; PR CI #397 PASS 7/7 (run 53249047321) and post-merge CI #398 PASS 7/7 on `b18f1db5b091f2f9c4af625b715ea3ea0dd54290` (run 53251123921). [LOW / DEFER] The prior-entry overlap scan may be O(N²); revisit only for PE32+ workloads with tens of thousands of relocations. Library-validation scope only; no kernel integration claimed | `crates/zero-pe/src/reloc.rs`
 - D2 | CLOSED / VALIDATED by PR #61: reject IAT writes overlapping the import directory, ILTs, DLL/symbol names, or other IAT slots. PR CI #399 PASS 7/7 (initial head, run 53252993667); follow-up `9790cad` resolves the P2 quadratic-rescan finding with contiguous descriptor-range checks and a 10,000-import regression; final-head PR CI #400 PASS 7/7 (run 53263492122); post-merge CI #401 PASS 7/7 on `c640e1ab790652582b54be3cf5b74fc3bec3bdcf` (run 53270427180, 4m33s). Library-validation scope only; no kernel integration or Stage 8c-1 QEMU execution claimed | `crates/zero-pe/src/import.rs`
+- DOC4 | CLOSED / VALIDATED by PR #63: enables `cargo-deny check advisories licenses sources`; `deny.toml` sets `ignore = []`, `unsound = "all"`, `unmaintained = "all"`, and `include-dev = true`; post-merge CI #409 PASS 7/7 on `313df34a290e75309333a26013e86a48fdada92b` (run 53279265704). This closes the configured cargo-deny check scope only; it is not a claim that all dependencies are vulnerability-free | `deny.toml`, `.github/workflows/ci.yml`
 - DOC1 | Closed by the Stage 8c-1 status/specification reconciliation | `README.md`, `docs/MASTER_BLUEPRINT_v2.5.md`, `docs/stage-08c-1-pe-loader-spec.md`, `todo/stage-08-win-compat-locked.md`
 - DOC2 | Closed by moving volatile branch/PR/ruleset observations into the dated snapshot | `docs/REPO_STATUS_SNAPSHOT.md`, `docs/REPO_ADMINISTRATION.md`, `todo/stage-08-win-compat-locked.md`
 - DOC3 | Closed by linking the global ledger and adding the active-path parser/loader closure check | `.github/pull_request_template.md`, `todo/DEFERRED_WORK.md`

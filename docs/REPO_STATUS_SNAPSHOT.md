@@ -1,7 +1,7 @@
 # ZERO OS Repository Status Snapshot
 
 **Observation date:** 2 January 2027 (Asia/Jakarta, WIB)  
-**Observation scope:** `main` after PR #61 was merged and post-merge CI #401 completed; branch inventory and open-PR count below are point-in-time values from that observation.  
+**Observation scope:** `main` after PRs #64 and #63 were merged and post-merge CI #409 completed. This snapshot records the named PR/CI evidence below; branch inventory and open-PR count are not re-asserted here.  
 **Repository:** `DharuWitjaksono/zero-os`  
 **Snapshot type:** dated GitHub checkpoint, not a live dashboard. Query GitHub again before merge, release, or branch-cleanup decisions.
 
@@ -10,16 +10,16 @@
 | Item | Observed state |
 |---|---|
 | Default branch | `main` |
-| Main SHA | `c640e1ab790652582b54be3cf5b74fc3bec3bdcf` |
-| Latest main commit | `fix(zero-pe): reject overlapping IAT writes against import metadata (D2) (#61)` |
+| Main SHA | `313df34a290e75309333a26013e86a48fdada92b` |
+| Latest main commit | `chore(ci): enable cargo-deny advisories and dev license audit (DOC4) (#63)` |
 | Commit count | NOT RE-VERIFIED — the checks in this refresh establish the branch head but do not establish the total main-history count. |
 | Visibility / license | Public repository; MIT license file is present. |
 | Open pull requests | 0 at observation, after PR #61 merged. |
 | Remote branches observed | `main` and `docs/reconcile-audit-stage-0-6` only; merged PR #60/#61 source branches are absent from the current branch listing. |
 | Retained historical branch | `docs/reconcile-audit-stage-0-6` — confirmed present; preserve it and do not delete. |
-| Latest verified post-merge workflow | CI #401 — PASS, 7/7 (0 failed, 0 pending), push workflow on `main` at `c640e1ab790652582b54be3cf5b74fc3bec3bdcf`; run [53270427180](https://github.com/DharuWitjaksono/zero-os/actions/runs/53270427180), duration 4m33s. |
+| Latest verified post-merge workflow | CI #409 — PASS, 7/7 (0 failed, 0 pending), push workflow on `main` at `313df34a290e75309333a26013e86a48fdada92b`; run [53279265704](https://github.com/DharuWitjaksono/zero-os/actions/runs/53279265704). |
 
-The #401 push workflow head SHA matches the current `main` HEAD. Its seven successful jobs are `rust-checks` and the six RG-01 QEMU matrix targets (1, 2, and 4 CPUs at 1024M and 2048M).
+The #409 push workflow head SHA matches the `main` checkpoint recorded above. Its seven successful jobs are `rust-checks` and the six RG-01 QEMU matrix targets (1, 2, and 4 CPUs at 1024M and 2048M).
 
 ### Repository settings and ruleset observed
 
@@ -46,13 +46,15 @@ This is an observation of the current ruleset and repository settings, not a cla
 | [#58 — TRIAD-3 proptest/Goblin differential oracle](https://github.com/DharuWitjaksono/zero-os/pull/58) | `9fcacfb45c542e3fd0289a916ac3c6d5ab0b67cc` | 2 Jan 2027 02:55:07 UTC / 2 Jan 2027 09:55:07 WIB | Adds pinned `proptest` / `goblin` dev-dependencies and five named parser/differential tests; all five were visibly executed and passed in PR CI #393. | #394 — PASS, 7/7, push run [53238642230](https://github.com/DharuWitjaksono/zero-os/actions/runs/53238642230). |
 | [#60 — D1 DIR64 relocation overlap validation](https://github.com/DharuWitjaksono/zero-os/pull/60) | `b18f1db5b091f2f9c4af625b715ea3ea0dd54290` | 2 Jan 2027 04:57:39 UTC / 2 Jan 2027 11:57:39 WIB | Rejects duplicate and partially overlapping DIR64 fixup targets before image mutation; adds five regression tests. | PR CI #397 — PASS, 7/7, run [53249047321](https://github.com/DharuWitjaksono/zero-os/actions/runs/53249047321), 4m35s; post-merge CI #398 — PASS, 7/7, run [53251123921](https://github.com/DharuWitjaksono/zero-os/actions/runs/53251123921), 4m34s. |
 | [#61 — D2 import/IAT overlap validation](https://github.com/DharuWitjaksono/zero-os/pull/61) | `c640e1ab790652582b54be3cf5b74fc3bec3bdcf` | 2 Jan 2027 08:10:11 UTC / 2 Jan 2027 15:10:11 WIB | Rejects IAT writes overlapping import metadata, ILTs, DLL/symbol names, and other IAT slots; follow-up removes repeated quadratic thunk/name rescans and adds a 10,000-import scale regression. | PR CI #399 — PASS, 7/7, run [53252993667](https://github.com/DharuWitjaksono/zero-os/actions/runs/53252993667), 4m27s (initial revision); final-head PR CI #400 — PASS, 7/7, run [53263492122](https://github.com/DharuWitjaksono/zero-os/actions/runs/53263492122), 4m45s; post-merge CI #401 — PASS, 7/7, run [53270427180](https://github.com/DharuWitjaksono/zero-os/actions/runs/53270427180), 4m33s. |
+| [#64 — smoltcp / heapless dependency upgrade](https://github.com/DharuWitjaksono/zero-os/pull/64) | `d85f084669e8e1a4c92f7f52fbc0e336862edc72` | 2 Jan 2027 | Upgrades smoltcp `0.12.0` → `0.14.0` and heapless `0.8.0` → `0.9.4` for virtio-net and `Cargo.lock`. | PR CI — PASS, 7/7, run [53276110348](https://github.com/DharuWitjaksono/zero-os/actions/runs/53276110348); post-merge CI #407 — PASS, 7/7. |
+| [#63 — DOC4 cargo-deny advisory and dev-license audit](https://github.com/DharuWitjaksono/zero-os/pull/63) | `313df34a290e75309333a26013e86a48fdada92b` | 2 Jan 2027 | Enables `cargo-deny check advisories licenses sources`; `deny.toml` sets `ignore = []`, `unsound = "all"`, `unmaintained = "all"`, and `include-dev = true`. | Post-merge CI #409 — PASS, 7/7, run [53279265704](https://github.com/DharuWitjaksono/zero-os/actions/runs/53279265704). |
 
 All post-merge runs shown above are push workflows on `main` at their respective merge commits. PR CI and post-merge CI are distinct evidence.
 
-### Latest CI #401 evidence boundary
+### Latest CI #409 evidence boundary
 
-- Event: `push`; branch: `main`; head SHA: `c640e1ab790652582b54be3cf5b74fc3bec3bdcf`.
-- Result: 7/7 successful, 0 failed, 0 pending; run duration 4m33s (08:10:13–08:14:46 UTC).
+- Event: `push`; branch: `main`; head SHA: `313df34a290e75309333a26013e86a48fdada92b`.
+- Result: 7/7 successful, 0 failed, 0 pending; run [53279265704](https://github.com/DharuWitjaksono/zero-os/actions/runs/53279265704).
 - Successful jobs: `rust-checks` and all six `rg01-qemu-matrix` combinations (1, 2, and 4 CPUs at 1024M and 2048M).
 
 ### D1/D2 overlap-validation closure evidence (2 January 2027)
@@ -69,8 +71,7 @@ All post-merge runs shown above are push workflows on `main` at their respective
 
 ### CI #378 evidence boundary
 
-- The `cargo-deny` action log shows the exact command `check licenses sources --all-features`. It did not run the `advisories` check.
-- DOC4 remains open in the deferred-work ledger for a future cargo-deny advisory-check run.
+- The earlier CI #378 run used `check licenses sources --all-features` and did not run advisory checks. DOC4 was subsequently closed by PR #63: the workflow now runs `cargo-deny check advisories licenses sources`, with post-merge CI #409 passing 7/7 on `313df34`.
 - No Kani or Verus job/step ran in this workflow.
 - A 7/7 workflow result does not establish formal verification or complete a TRIAD-0 phase by itself.
 
@@ -114,9 +115,9 @@ The existing RG-01 QEMU matrix is not a Stage 8c-1 end-to-end test. HOST-TESTED 
 ## 6. Interpretation limits
 
 - This is a dated checkpoint, not a live dashboard.
-- Main SHA, zero-open-PR count, the two-branch inventory, ruleset ID/settings, repository merge settings, PR #53–#61 metadata, and the latest post-merge CI were re-queried for this snapshot.
+- Main SHA, zero-open-PR count, the two-branch inventory, ruleset ID/settings, repository merge settings, PR #53–#64 metadata, and the latest post-merge CI were re-queried for this snapshot.
 - The main-history commit count and open-issue count were not independently re-verified and are intentionally not asserted.
-- The listed branch inventory and zero-open-PR count were re-queried after PR #61 merged; preserve `docs/reconcile-audit-stage-0-6`.
+- The retained branch `docs/reconcile-audit-stage-0-6` must be preserved. This refresh does not re-assert the remote branch inventory or open-PR count.
 - Ruleset observations are point-in-time settings; re-query before every merge.
 - A green workflow applies only to its exact commit, event, and checks executed.
 - CI #393 for PR #58 ran cargo-deny license/source checks only; it did not run advisory checks. No Kani or Verus proof result is claimed.
