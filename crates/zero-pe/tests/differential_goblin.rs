@@ -57,8 +57,7 @@ fn assert_zero_pe_matches_goblin(bytes: &[u8]) {
             "section {index} raw offset"
         );
         assert_eq!(
-            section.characteristics,
-            other.characteristics,
+            section.characteristics, other.characteristics,
             "section {index} characteristics"
         );
     }
