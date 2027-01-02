@@ -82,6 +82,209 @@ pub enum ImportError {
         descriptor_index: usize,
         thunk_index: usize,
     },
+    OverlappingRegion {
+        iat_rva: u32,
+        other_rva: u32,
+    },
+}
+
+fn ranges_overlap(
+    a_start: usize,
+    a_len: usize,
+    b_start: usize,
+    b_len: usize,
+) -> Result<bool, ImportError> {
+    if a_len == 0 || b_len == 0 {
+        return Ok(false);
+    }
+    let a_end = a_start
+        .checked_add(a_len)
+        .ok_or(ImportError::ArithmeticOverflow)?;
+    let b_end = b_start
+        .checked_add(b_len)
+        .ok_or(ImportError::ArithmeticOverflow)?;
+    Ok(a_start < b_end && b_start < a_end)
+}
+
+fn check_range_no_overlap(
+    iat_rva: usize,
+    iat_len: usize,
+    other_rva: usize,
+    other_len: usize,
+) -> Result<(), ImportError> {
+    if ranges_overlap(iat_rva, iat_len, other_rva, other_len)? {
+        return Err(ImportError::OverlappingRegion {
+            iat_rva: iat_rva as u32,
+            other_rva: other_rva as u32,
+        });
+    }
+    Ok(())
+}
+
+struct DescriptorLayout {
+    ilt_base: usize,
+    ilt_len: usize,
+    iat_base: usize,
+    iat_len: usize,
+    name_rva: usize,
+    name_len: usize,
+}
+
+fn read_descriptor_layout(
+    image: &[u8],
+    dir_start: usize,
+    desc_idx: usize,
+) -> Result<DescriptorLayout, ImportError> {
+    let desc_off = dir_start + desc_idx * IMPORT_DESCRIPTOR_LEN;
+    let ilt_base =
+        read_u32_le(image, desc_off).map_err(|_| ImportError::ArithmeticOverflow)? as usize;
+    let name_rva =
+        read_u32_le(image, desc_off + 12).map_err(|_| ImportError::ArithmeticOverflow)?;
+    let iat_base =
+        read_u32_le(image, desc_off + 16).map_err(|_| ImportError::ArithmeticOverflow)? as usize;
+    let dll_name = read_cstr_ascii(image, name_rva)?;
+
+    let mut thunk_count = 0usize;
+    loop {
+        let ilt_rva = ilt_base
+            .checked_add(
+                thunk_count
+                    .checked_mul(IMPORT_THUNK64_LEN)
+                    .ok_or(ImportError::ArithmeticOverflow)?,
+            )
+            .ok_or(ImportError::ArithmeticOverflow)?;
+        if read_u64_le_at(image, ilt_rva)? == 0 {
+            break;
+        }
+        thunk_count = thunk_count
+            .checked_add(1)
+            .ok_or(ImportError::ArithmeticOverflow)?;
+    }
+
+    let iat_len = thunk_count
+        .checked_mul(IMPORT_THUNK64_LEN)
+        .ok_or(ImportError::ArithmeticOverflow)?;
+    // Includes the terminating zero ILT entry.
+    let ilt_len = thunk_count
+        .checked_add(1)
+        .ok_or(ImportError::ArithmeticOverflow)?
+        .checked_mul(IMPORT_THUNK64_LEN)
+        .ok_or(ImportError::ArithmeticOverflow)?;
+
+    Ok(DescriptorLayout {
+        ilt_base,
+        ilt_len,
+        iat_base,
+        iat_len,
+        name_rva: name_rva as usize,
+        name_len: dll_name.len() + 1,
+    })
+}
+
+/// Ensure no written IAT range overlaps the import directory, any ILT table
+/// (including its terminator), any DLL/symbol string (including Hint + NUL),
+/// or any other descriptor's written IAT range.
+///
+/// Treats each descriptor's written IAT and ILT as contiguous byte ranges so
+/// validation scales as `O(T * D + D^2)` rather than `O(T^2)` in the thunk
+/// count `T` (linear in `T` for a single DLL with thousands of imports), with
+/// zero heap allocation (`#![no_std]`).
+fn validate_iat_non_overlapping(
+    image: &[u8],
+    import_dir: DataDirectory,
+    descriptor_count: usize,
+) -> Result<(), ImportError> {
+    let dir_start = import_dir.virtual_address as usize;
+    let dir_len = import_dir.size as usize;
+
+    for write_desc_idx in 0..descriptor_count {
+        let write_layout = read_descriptor_layout(image, dir_start, write_desc_idx)?;
+        if write_layout.iat_len == 0 {
+            continue;
+        }
+
+        // Written IAT range must not overlap the import directory itself.
+        check_range_no_overlap(
+            write_layout.iat_base,
+            write_layout.iat_len,
+            dir_start,
+            dir_len,
+        )?;
+
+        // Check written IAT range against every descriptor's metadata and IAT.
+        for other_desc_idx in 0..descriptor_count {
+            let other_layout = if other_desc_idx == write_desc_idx {
+                DescriptorLayout {
+                    ilt_base: write_layout.ilt_base,
+                    ilt_len: write_layout.ilt_len,
+                    iat_base: write_layout.iat_base,
+                    iat_len: write_layout.iat_len,
+                    name_rva: write_layout.name_rva,
+                    name_len: write_layout.name_len,
+                }
+            } else {
+                read_descriptor_layout(image, dir_start, other_desc_idx)?
+            };
+
+            check_range_no_overlap(
+                write_layout.iat_base,
+                write_layout.iat_len,
+                other_layout.name_rva,
+                other_layout.name_len,
+            )?;
+            check_range_no_overlap(
+                write_layout.iat_base,
+                write_layout.iat_len,
+                other_layout.ilt_base,
+                other_layout.ilt_len,
+            )?;
+            if other_desc_idx != write_desc_idx {
+                check_range_no_overlap(
+                    write_layout.iat_base,
+                    write_layout.iat_len,
+                    other_layout.iat_base,
+                    other_layout.iat_len,
+                )?;
+            }
+
+            // Check every IMAGE_IMPORT_BY_NAME of `other_desc_idx` once against
+            // this descriptor's contiguous written IAT range.
+            let mut thunk_idx = 0usize;
+            loop {
+                let ilt_rva = other_layout
+                    .ilt_base
+                    .checked_add(
+                        thunk_idx
+                            .checked_mul(IMPORT_THUNK64_LEN)
+                            .ok_or(ImportError::ArithmeticOverflow)?,
+                    )
+                    .ok_or(ImportError::ArithmeticOverflow)?;
+                let ilt_entry = read_u64_le_at(image, ilt_rva)?;
+                if ilt_entry == 0 {
+                    break;
+                }
+
+                let hint_name_rva =
+                    u32::try_from(ilt_entry).map_err(|_| ImportError::ArithmeticOverflow)?;
+                let name_field_rva = hint_name_rva
+                    .checked_add(IMPORT_BY_NAME_HINT_LEN as u32)
+                    .ok_or(ImportError::ArithmeticOverflow)?;
+                let sym_name = read_cstr_ascii(image, name_field_rva)?;
+                check_range_no_overlap(
+                    write_layout.iat_base,
+                    write_layout.iat_len,
+                    hint_name_rva as usize,
+                    IMPORT_BY_NAME_HINT_LEN + sym_name.len() + 1,
+                )?;
+
+                thunk_idx = thunk_idx
+                    .checked_add(1)
+                    .ok_or(ImportError::ArithmeticOverflow)?;
+            }
+        }
+    }
+
+    Ok(())
 }
 
 fn read_u64_le_at(buf: &[u8], offset: usize) -> Result<u64, ImportError> {
@@ -270,6 +473,8 @@ pub fn validate_imports(
     if !saw_null_terminator {
         return Err(ImportError::MissingNullDescriptor);
     }
+
+    validate_iat_non_overlapping(image, import_dir, stats.descriptors)?;
 
     Ok(stats)
 }
@@ -499,6 +704,186 @@ mod tests {
         assert_eq!(
             resolve_imports(&mut img, dir, TEST_ALLOWLIST),
             Err(ImportError::NameMissingNullTerminator { rva: 0x200 })
+        );
+    }
+
+    #[test]
+    fn rejects_iat_overlapping_import_directory_and_leaves_image_unchanged() {
+        let (mut img, dir) = build_valid_import_image();
+        // Point IAT into the import directory at 0x120 (within [0x100, 0x128)).
+        write_u32(&mut img, 0x110, 0x120);
+        let snapshot = img;
+
+        assert_eq!(
+            resolve_imports(&mut img, dir, TEST_ALLOWLIST),
+            Err(ImportError::OverlappingRegion {
+                iat_rva: 0x120,
+                other_rva: 0x100,
+            })
+        );
+        assert_eq!(img, snapshot);
+    }
+
+    #[test]
+    fn rejects_iat_overlapping_ilt_and_leaves_image_unchanged() {
+        let (mut img, dir) = build_valid_import_image();
+        // Point IAT to partially overlap ILT slot 0 ([0x180, 0x188)).
+        write_u32(&mut img, 0x110, 0x184);
+        let snapshot = img;
+
+        assert_eq!(
+            resolve_imports(&mut img, dir, TEST_ALLOWLIST),
+            Err(ImportError::OverlappingRegion {
+                iat_rva: 0x184,
+                other_rva: 0x180,
+            })
+        );
+        assert_eq!(img, snapshot);
+    }
+
+    #[test]
+    fn rejects_iat_overlapping_dll_or_symbol_name() {
+        let (mut img, dir) = build_valid_import_image();
+        // Point IAT to overlap DLL name "KERNEL32.DLL\0" at 0x200.
+        write_u32(&mut img, 0x110, 0x208);
+        let snapshot = img;
+        assert_eq!(
+            resolve_imports(&mut img, dir, TEST_ALLOWLIST),
+            Err(ImportError::OverlappingRegion {
+                iat_rva: 0x208,
+                other_rva: 0x200,
+            })
+        );
+        assert_eq!(img, snapshot);
+
+        let (mut img, dir) = build_valid_import_image();
+        // Point IAT to overlap IMAGE_IMPORT_BY_NAME for "WriteFile\0" at 0x220.
+        write_u32(&mut img, 0x110, 0x224);
+        let snapshot = img;
+        assert_eq!(
+            resolve_imports(&mut img, dir, TEST_ALLOWLIST),
+            Err(ImportError::OverlappingRegion {
+                iat_rva: 0x224,
+                other_rva: 0x220,
+            })
+        );
+        assert_eq!(img, snapshot);
+    }
+
+    #[test]
+    fn rejects_overlapping_iat_slots_across_descriptors() {
+        let mut img = [0u8; 0x400];
+        // Descriptor 0 at 0x100
+        write_u32(&mut img, 0x100, 0x180); // ILT0
+        write_u32(&mut img, 0x10C, 0x200); // DLL0
+        write_u32(&mut img, 0x110, 0x1C0); // IAT0
+                                           // Descriptor 1 at 0x114
+        write_u32(&mut img, 0x114, 0x198); // ILT1
+        write_u32(&mut img, 0x120, 0x200); // DLL1 (shared read-only string is allowed)
+        write_u32(&mut img, 0x124, 0x1C4); // IAT1 overlaps IAT0 [0x1C0, 0x1C8)
+
+        write_u64(&mut img, 0x180, 0x220);
+        write_u64(&mut img, 0x188, 0);
+        write_u64(&mut img, 0x198, 0x240);
+        write_u64(&mut img, 0x1A0, 0);
+        write_bytes(&mut img, 0x200, b"KERNEL32.DLL\0");
+        write_bytes(&mut img, 0x222, b"WriteFile\0");
+        write_bytes(&mut img, 0x242, b"ExitProcess\0");
+
+        let dir = DataDirectory {
+            virtual_address: 0x100,
+            size: 60, // 2 descriptors + 1 null descriptor
+        };
+        let snapshot = img;
+
+        assert_eq!(
+            resolve_imports(&mut img, dir, TEST_ALLOWLIST),
+            Err(ImportError::OverlappingRegion {
+                iat_rva: 0x1C0,
+                other_rva: 0x1C4,
+            })
+        );
+        assert_eq!(img, snapshot);
+    }
+
+    #[test]
+    fn allows_adjacent_non_overlapping_iat_and_ilt() {
+        let (mut img, dir) = build_valid_import_image();
+        // ILT occupies [0x180, 0x198); place IAT immediately adjacent at 0x198.
+        write_u32(&mut img, 0x110, 0x198);
+        write_u64(&mut img, 0x198, 0x220);
+        write_u64(&mut img, 0x1A0, 0x240);
+        write_u64(&mut img, 0x1A8, 0);
+
+        let stats = resolve_imports(&mut img, dir, TEST_ALLOWLIST).expect("adjacent allowed");
+        assert_eq!(
+            stats,
+            ImportStats {
+                descriptors: 1,
+                symbols_resolved: 2,
+            }
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x198..0x1A0].try_into().unwrap()),
+            0x0000_7FFF_0001_0010
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[0x1A0..0x1A8].try_into().unwrap()),
+            0x0000_7FFF_0001_0020
+        );
+    }
+
+    #[test]
+    fn validates_large_import_table_without_quadratic_rescan() {
+        extern crate std;
+        const COUNT: usize = 10_000;
+        let dir_rva = 0x100usize;
+        let dll_rva = 0x140usize;
+        let sym_rva = 0x160usize;
+        let ilt_rva = 0x200usize;
+        let table_bytes = (COUNT + 1) * IMPORT_THUNK64_LEN;
+        let iat_rva = ilt_rva + table_bytes;
+        let image_len = iat_rva + table_bytes;
+
+        let mut img = std::vec![0u8; image_len];
+        // Descriptor 0 + null terminator descriptor.
+        write_u32(&mut img, dir_rva, ilt_rva as u32);
+        write_u32(&mut img, dir_rva + 12, dll_rva as u32);
+        write_u32(&mut img, dir_rva + 16, iat_rva as u32);
+        write_bytes(&mut img, dll_rva, b"KERNEL32.DLL\0");
+        write_bytes(&mut img, sym_rva + IMPORT_BY_NAME_HINT_LEN, b"WriteFile\0");
+
+        for i in 0..COUNT {
+            let off = i * IMPORT_THUNK64_LEN;
+            write_u64(&mut img, ilt_rva + off, sym_rva as u64);
+            write_u64(&mut img, iat_rva + off, sym_rva as u64);
+        }
+
+        let dir = DataDirectory {
+            virtual_address: dir_rva as u32,
+            size: (2 * IMPORT_DESCRIPTOR_LEN) as u32,
+        };
+        let stats = resolve_imports(&mut img, dir, TEST_ALLOWLIST).expect("large table resolves");
+        assert_eq!(
+            stats,
+            ImportStats {
+                descriptors: 1,
+                symbols_resolved: COUNT,
+            }
+        );
+        assert_eq!(
+            u64::from_le_bytes(img[iat_rva..iat_rva + 8].try_into().unwrap()),
+            0x0000_7FFF_0001_0010
+        );
+        let last_off = iat_rva + (COUNT - 1) * IMPORT_THUNK64_LEN;
+        assert_eq!(
+            u64::from_le_bytes(img[last_off..last_off + 8].try_into().unwrap()),
+            0x0000_7FFF_0001_0010
+        );
+        let term_off = iat_rva + COUNT * IMPORT_THUNK64_LEN;
+        assert_eq!(
+            u64::from_le_bytes(img[term_off..term_off + 8].try_into().unwrap()),
+            0
         );
     }
 }
