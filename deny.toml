@@ -1,7 +1,14 @@
-# Clean-room dependency & license policy for ZERO OS (cargo-deny schema v2).
+# Clean-room dependency, advisory & license policy for ZERO OS (cargo-deny schema v2).
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+ignore = []
 
 [licenses]
 version = 2
+include-dev = true
 allow = [
     "MIT",
     "Apache-2.0",

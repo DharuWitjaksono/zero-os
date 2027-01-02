@@ -60,10 +60,10 @@ jobs:
           cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features "qemu-debug-exit,desktop" -- -D warnings
           cargo clippy --locked -p zero-kernel --target x86_64-unknown-none --features desktop -- -D warnings
 
-      - name: License & Source Policy (cargo-deny)
+      - name: Advisory, License & Source Policy (cargo-deny)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          command: check licenses sources
+          command: check advisories licenses sources
 
   rg01-qemu-matrix:
     needs: rust-checks
