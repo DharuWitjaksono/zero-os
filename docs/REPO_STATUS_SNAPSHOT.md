@@ -1,6 +1,7 @@
 # ZERO OS Repository Status Snapshot
 
 **Observation date:** 2 January 2027 (Asia/Jakarta, WIB)  
+**Observation scope:** `main` immediately before creation of the documentation follow-up branch for PR #57; branch and open-PR counts below are point-in-time values from that observation.  
 **Repository:** `DharuWitjaksono/zero-os`  
 **Snapshot type:** dated GitHub checkpoint, not a live dashboard. Query GitHub again before merge, release, or branch-cleanup decisions.
 
@@ -13,8 +14,8 @@
 | Latest main commit | `feat(triad-2): forbid unsafe_code in remaining 7 budget-0 crates (#56)` |
 | Commit count | NOT RE-VERIFIED — the checks in this refresh establish the branch head but do not establish the total main-history count. |
 | Visibility / license | Public repository; MIT license file is present. |
-| Open pull requests | 0 (GitHub open-PR search re-queried for this snapshot). |
-| Remote branches observed | `main` and `docs/reconcile-audit-stage-0-6` only in the complete branch-list response at observation. |
+| Open pull requests | 0 on `main` at observation, before PR #57 was opened. |
+| Remote branches observed | `main` and `docs/reconcile-audit-stage-0-6` only in the complete branch-list response at observation, before the PR #57 branch was created. |
 | Retained historical branch | `docs/reconcile-audit-stage-0-6` — confirmed present; preserve it and do not delete. |
 | Latest verified post-merge workflow | CI #386 — PASS, 7/7, push workflow on `main` at `8916e3fcde335e297f26ccebc8adf49837c06727`; run [53220091067](https://github.com/DharuWitjaksono/zero-os/actions/runs/53220091067). |
 
@@ -101,7 +102,7 @@ The existing RG-01 QEMU matrix is not a Stage 8c-1 end-to-end test. HOST-TESTED 
 - This is a dated checkpoint, not a live dashboard.
 - Main SHA, open-PR count, the two-branch inventory, ruleset ID/settings, repository merge settings, PR #53–#56 metadata, and the latest post-merge CI were re-queried for this snapshot.
 - The main-history commit count and open-issue count were not independently re-verified and are intentionally not asserted.
-- The listed branch inventory is the complete response returned for the repository's branch-list request at observation; preserve `docs/reconcile-audit-stage-0-6`.
+- The listed branch inventory and zero-open-PR count predate PR #57's follow-up branch creation; preserve `docs/reconcile-audit-stage-0-6`.
 - Ruleset observations are point-in-time settings; re-query before every merge.
 - A green workflow applies only to its exact commit, event, and checks executed.
 - CI #378 ran cargo-deny license/source checks only; it did not run advisory checks, Kani, or Verus.
